@@ -98,6 +98,12 @@ function formatBytes(size: number | null): string {
                 <p class="mt-1 text-sm leading-snug font-medium text-sm-navy">
                     {{ detail.title }}
                 </p>
+                <span
+                    v-if="detail.event.ended"
+                    class="mt-1.5 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700"
+                >
+                    Event selesai
+                </span>
             </div>
             <div class="flex shrink-0 items-center gap-2">
                 <span
@@ -388,12 +394,12 @@ function formatBytes(size: number | null): string {
                 Terbitkan (perlu dokumen)
             </button>
             <button
-                v-if="detail.status === 'ready'"
+                v-if="detail.actions.canSendMore"
                 type="button"
                 class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-sm-navy px-3 py-2 text-[13px] font-medium text-white transition-colors hover:bg-sm-card"
                 @click="emit('send')"
             >
-                Kirim ke Sponsor
+                Kirim ke Sponsor Baru
             </button>
             <button
                 v-if="detail.actions.canFollowUp"
@@ -412,10 +418,20 @@ function formatBytes(size: number | null): string {
                 Lihat Laporan
             </button>
             <p
-                v-if="detail.status === 'sent' || detail.status === 'waiting'"
+                v-if="detail.event.ended"
+                class="w-full text-[11px] text-amber-700"
+            >
+                Event sudah selesai. Proposal tetap tersimpan, tetapi tidak bisa
+                dikirim ke perusahaan baru.
+            </p>
+            <p
+                v-else-if="
+                    detail.status === 'sent' || detail.status === 'waiting'
+                "
                 class="w-full text-[11px] text-gray-400"
             >
-                Menunggu respons sponsor.
+                Menunggu respons sponsor. Kamu masih bisa mengirim ke perusahaan
+                lain sampai tanggal event selesai.
             </p>
             <p
                 v-if="detail.status === 'approved'"

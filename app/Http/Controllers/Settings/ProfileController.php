@@ -5,8 +5,11 @@ namespace App\Http\Controllers\Settings;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
+use App\Models\CompanyProfile;
+use App\Models\Kategori;
 use App\Models\Review;
 use App\Models\User;
+use App\Services\CompanyPresenter;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -66,9 +69,45 @@ class ProfileController extends Controller
             ];
         })->values();
 
+        /*
+         * Profil perusahaan digabung ke halaman ini (bukan halaman terpisah).
+         * Hanya akun perusahaan yang menerima props tambahan ini.
+         */
+        $companyProfile = null;
+        $companyCategories = [];
+        $companyLogoConfig = null;
+
+        if ($user->isCompany()) {
+            $profile = CompanyProfile::query()
+                ->where('idUser', $user->id)
+                ->with('categories')
+                ->first();
+
+            $logo = config('sponsormatch.company_logo');
+
+            $companyProfile = CompanyPresenter::profile($profile);
+            $companyCategories = Kategori::query()
+                ->orderBy('name')
+                ->get()
+                ->map(fn (Kategori $kategori) => [
+                    'id' => (int) $kategori->idKategori,
+                    'name' => $kategori->name,
+                    'description' => $kategori->deskripsiKategori,
+                ])
+                ->values()
+                ->all();
+            $companyLogoConfig = [
+                'max_kb' => $logo['max_kb'],
+                'extensions' => $logo['extensions'],
+            ];
+        }
+
         return Inertia::render('profile/Index', [
             'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            'companyProfile' => $companyProfile,
+            'companyCategories' => $companyCategories,
+            'companyLogoConfig' => $companyLogoConfig,
             'profilePhoto' => [
                 'maxSizeKb' => $photo['max_kb'],
                 'extensions' => $photo['extensions'],

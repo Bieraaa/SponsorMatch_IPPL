@@ -109,4 +109,14 @@ class TrackingPipeline extends Model
     {
         return $this->hasOne(EventReport::class, 'idTracking', 'idTracking');
     }
+
+    /**
+     * Konfirmasi bentuk bantuan (dana/barang/jasa) beserta bukti.
+     *
+     * @return HasOne<SupportConfirmation, $this>
+     */
+    public function supportConfirmation(): HasOne
+    {
+        return $this->hasOne(SupportConfirmation::class, 'idTracking', 'idTracking');
+    }
 }

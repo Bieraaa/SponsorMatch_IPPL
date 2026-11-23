@@ -89,4 +89,20 @@ return [
         'directory' => 'posts',
     ],
 
+    /*
+    |--------------------------------------------------------------------------
+    | Bukti bantuan sponsor
+    |--------------------------------------------------------------------------
+    | Bukti transfer (dana), berita serah terima (barang), atau bukti
+    | bantuan jasa. File disimpan privat (disk `local`) dan hanya bisa
+    | diunduh oleh perusahaan penerima proposal.
+    */
+    'support_proof' => [
+        'disk' => 'local',
+        'max_kb' => (int) env('SUPPORT_PROOF_MAX_KB', 5120),
+        'extensions' => ['pdf', 'jpg', 'jpeg', 'png'],
+        'mimetypes' => ['application/pdf', 'image/jpeg', 'image/png'],
+        'directory' => 'support-proofs',
+    ],
+
 ];

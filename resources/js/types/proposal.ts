@@ -27,11 +27,36 @@ export type ProposalStat = {
     change: number | null;
 };
 
-/** Data grafik tren (dua seri). */
+/** Perusahaan tujuan pengiriman pada grafik yang difilter per proposal. */
+export type ProposalTrendCompany = {
+    trackingId: number;
+    companyName: string;
+    stage: string;
+    sentAt: string | null;
+};
+
+/** Data grafik tren (dua seri + detail bila difilter per proposal). */
 export type ProposalTrend = {
     labels: string[];
     sent: number[];
     approved: number[];
+    totalSent: number;
+    proposal: {
+        id: number;
+        title: string;
+        endDate: string | null;
+        ended: boolean;
+    } | null;
+    companies: ProposalTrendCompany[];
+};
+
+/** Opsi dropdown filter grafik per proposal. */
+export type ProposalChartOption = {
+    id: number;
+    title: string;
+    endDate: string | null;
+    ended: boolean;
+    sentCount: number;
 };
 
 /** Periode grafik yang tersedia. */
@@ -69,6 +94,11 @@ export type ProposalRow = {
     kategori: string | null;
     eventName: string;
     eventDate: string | null;
+    /** Tanggal selesai event (proposal.end_date). */
+    eventEndDate: string | null;
+    /** Event sudah lewat → tidak bisa kirim ke sponsor baru. */
+    eventEnded: boolean;
+    canSendMore: boolean;
     sponsorName: string | null;
     sponsorIndustry: string | null;
     sponsorInitials: string;
@@ -103,6 +133,8 @@ export type ProposalDetail = {
         kategori: string | null;
         date: string | null;
         endDate: string | null;
+        /** Tanda "Event selesai" setelah tanggal event lewat. */
+        ended: boolean;
         location: string;
         targetAudience: string;
         estimatedParticipant: number | null;
@@ -138,6 +170,7 @@ export type ProposalDetail = {
     actions: {
         hasReport: boolean;
         canFollowUp: boolean;
+        canSendMore: boolean;
         trackingId: number | null;
     };
 };
@@ -168,6 +201,7 @@ export type ProposalFilters = {
     periode: ProposalPeriod;
     perPage: number;
     kategori: number | null;
+    chartProposal: number | null;
 };
 
 /** Opsi kategori event (untuk form & filter). */

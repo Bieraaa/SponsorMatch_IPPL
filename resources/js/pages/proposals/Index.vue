@@ -9,6 +9,7 @@ import ProposalTable from '@/components/proposals/ProposalTable.vue';
 import ProposalTrendChart from '@/components/proposals/ProposalTrendChart.vue';
 import { index as proposalsIndex } from '@/routes/proposals';
 import type {
+    ProposalChartOption,
     ProposalDetail,
     ProposalFilters,
     ProposalKategori,
@@ -34,6 +35,7 @@ import type {
 const props = defineProps<{
     stats: ProposalStat[];
     chart: ProposalTrend;
+    chartProposals: ProposalChartOption[];
     followUps: FollowUpPayload;
     proposals: ProposalPagination;
     selectedProposal: ProposalDetail | null;
@@ -99,6 +101,7 @@ const query = computed(() =>
         periode: props.filters.periode,
         per_page: props.filters.perPage,
         kategori: props.filters.kategori ?? undefined,
+        chart_proposal: props.filters.chartProposal ?? undefined,
     }),
 );
 
@@ -147,6 +150,24 @@ function changePeriode(periode: ProposalPeriod): void {
         },
     );
 }
+
+/** Filter grafik ke satu jenis proposal (null = agregat semua proposal). */
+function changeChartProposal(proposalId: number | null): void {
+    router.get(
+        proposalsIndex().url,
+        {
+            ...query.value,
+            chart_proposal: proposalId ?? undefined,
+            selected: props.selectedProposal?.id,
+        },
+        {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            only: ['chart', 'filters'],
+        },
+    );
+}
 </script>
 
 <template>
@@ -191,7 +212,9 @@ function changePeriode(periode: ProposalPeriod): void {
                 <ProposalTrendChart
                     :trend="chart"
                     :periode="filters.periode"
+                    :chart-proposals="chartProposals"
                     @update:periode="changePeriode"
+                    @update:proposal="changeChartProposal"
                 />
                 <ProposalFollowUpPanel :follow-ups="followUps" />
             </div>

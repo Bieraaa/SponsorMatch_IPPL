@@ -5,9 +5,9 @@ import {
     Building2,
     CalendarDays,
     CheckCircle2,
+    Eye,
     MapPin,
     Megaphone,
-    Send,
     Sparkles,
 } from '@lucide/vue';
 import { computed } from 'vue';
@@ -16,16 +16,15 @@ import type { ProposalRecommendationItem } from '@/types/recommendation';
 /**
  * Kartu rekomendasi proposal EO untuk perusahaan.
  *
- * Tombol "Ajukan Penawaran" hanya memicu event; halaman induk yang
- * mengirim request ke backend (membuat tracking lalu membuka alur
- * penawaran sponsor yang sudah ada).
+ * Tombol "Lihat Proposal" membuka detail proposal langsung di halaman
+ * (tanpa unduh dokumen). Konfirmasi bantuan dilakukan dari modal detail.
  */
 const props = defineProps<{
     recommendation: ProposalRecommendationItem;
 }>();
 
 const emit = defineEmits<{
-    interest: [recommendation: ProposalRecommendationItem];
+    view: [recommendation: ProposalRecommendationItem];
 }>();
 
 const scoreTone = computed(() => {
@@ -195,38 +194,31 @@ const budget = computed(() => {
             </ul>
         </div>
 
+        <div
+            v-if="recommendation.support_confirmation"
+            class="mt-3 flex items-center gap-1.5 rounded-lg border border-emerald-200 bg-emerald-50 px-2.5 py-2 text-[11px] font-medium text-emerald-800"
+        >
+            <CheckCircle2 class="h-3.5 w-3.5 shrink-0" />
+            Bantuan dikonfirmasi:
+            {{ recommendation.support_confirmation.summary }}
+        </div>
+
         <div class="mt-4 flex items-center gap-2">
-            <Link
-                :href="
-                    recommendation.tracking_id
-                        ? `/sponsor/proposals/${recommendation.tracking_id}`
-                        : '/company/recommendations'
-                "
-                class="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-gray-200 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
-                :class="{
-                    'pointer-events-none opacity-60':
-                        !recommendation.tracking_id,
-                }"
-            >
-                Lihat Penawaran
-            </Link>
             <button
                 type="button"
-                :disabled="recommendation.already_contacted"
-                class="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-sm-red text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark disabled:cursor-not-allowed disabled:opacity-60"
-                @click="emit('interest', recommendation)"
+                class="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-sm-red px-3 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
+                @click="emit('view', recommendation)"
             >
-                <CheckCircle2
-                    v-if="recommendation.already_contacted"
-                    class="h-3.5 w-3.5"
-                />
-                <Send v-else class="h-3.5 w-3.5" />
-                {{
-                    recommendation.already_contacted
-                        ? 'Sudah Diajukan'
-                        : 'Ajukan Penawaran'
-                }}
+                <Eye class="h-3.5 w-3.5" />
+                Lihat Proposal
             </button>
+            <Link
+                v-if="recommendation.tracking_id"
+                :href="`/sponsor/proposals/${recommendation.tracking_id}`"
+                class="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-gray-200 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+            >
+                Buka Penawaran
+            </Link>
         </div>
     </article>
 </template>

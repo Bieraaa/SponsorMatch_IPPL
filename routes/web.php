@@ -288,6 +288,8 @@ Route::middleware(['auth', 'verified:otp.show'])->prefix('sponsor')->name('spons
     Route::get('proposals/{tracking}', [App\Http\Controllers\Sponsor\ProposalController::class, 'show'])->name('proposals.show');
     Route::post('proposals/{tracking}/offer', [App\Http\Controllers\Sponsor\ProposalController::class, 'offer'])->name('proposals.offer');
     Route::post('proposals/{tracking}/respond', [App\Http\Controllers\Sponsor\ProposalController::class, 'respond'])->name('proposals.respond');
+    Route::post('proposals/{tracking}/bukti', [App\Http\Controllers\Sponsor\ProposalController::class, 'uploadProof'])->name('proposals.proof.store');
+    Route::get('proposals/{tracking}/bukti', [App\Http\Controllers\Sponsor\ProposalController::class, 'downloadProof'])->name('proposals.proof.show');
     Route::get('proposals/{proposal}/dokumen', [App\Http\Controllers\Sponsor\ProposalController::class, 'download'])->name('proposals.dokumen');
 });
 

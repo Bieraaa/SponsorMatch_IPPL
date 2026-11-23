@@ -112,10 +112,14 @@ export type ProposalRecommendationItem = {
     location: string | null;
     start_date: string | null;
     end_date: string | null;
+    /** Tanda event sudah selesai (end_date lewat). */
+    event_ended: boolean;
+    target_audience: string | null;
     budget_min: number;
     budget_max: number;
     need_type: string | null;
     benefits: string | null;
+    document_available: boolean;
     score: number;
     source: 'profile' | 'campaign';
     source_label: string;
@@ -130,7 +134,18 @@ export type ProposalRecommendationItem = {
     } | null;
     already_contacted: boolean;
     tracking_id: number | null;
+    tracking_stage: string | null;
+    can_confirm: boolean;
+    support_confirmation: {
+        support_type: string;
+        summary: string;
+        has_proof: boolean;
+    } | null;
+    support_types: string[];
 };
+
+/** Bentuk bantuan yang bisa dikonfirmasi perusahaan. */
+export type SupportType = 'Dana' | 'Barang' | 'Jasa';
 
 export type ProposalRecommendationPagination = {
     data: ProposalRecommendationItem[];

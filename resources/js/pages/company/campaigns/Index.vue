@@ -164,7 +164,7 @@ onMounted(() => {
 
                 <div class="flex flex-wrap items-center gap-2">
                     <Link
-                        href="/company/profile"
+                        href="/settings/profile"
                         class="inline-flex h-10 shrink-0 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
                     >
                         Profil Perusahaan

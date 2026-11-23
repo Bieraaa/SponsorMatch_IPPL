@@ -13,10 +13,11 @@ import {
 } from '@lucide/vue';
 import { computed, nextTick, ref } from 'vue';
 import ProposalRecommendationCard from '@/components/recommendations/ProposalRecommendationCard.vue';
+import ProposalRecommendationDetailDialog from '@/components/recommendations/ProposalRecommendationDetailDialog.vue';
 import SponsorPagination from '@/components/recommendations/SponsorPagination.vue';
+import { edit as profileEdit } from '@/routes/profile';
 import {
     index as companyRecommendationsIndex,
-    interest as companyRecommendationsInterest,
     refresh as companyRecommendationsRefresh,
 } from '@/routes/company/recommendations';
 import { index as sponsorProposalsIndex } from '@/routes/sponsor/proposals';
@@ -32,8 +33,8 @@ import type {
  * - Hasil matching dihitung & disimpan di server (tabel `matches`,
  *   direction company_to_eo). Halaman hanya menerima maksimal 6 kartu per
  *   halaman lewat pagination server, bukan seluruh data.
- * - Tombol "Ajukan Penawaran" membuat tracking lalu membuka halaman
- *   penawaran sponsor yang sudah ada.
+ * - Tombol "Lihat Proposal" membuka isi proposal di dialog dan
+ *   mengonfirmasi bentuk bantuan (dana/barang/jasa) tanpa unduh dokumen.
  */
 const props = defineProps<{
     recommendations: ProposalRecommendationPagination;
@@ -47,8 +48,16 @@ const props = defineProps<{
 }>();
 
 const loading = ref(false);
-const processingId = ref<number | null>(null);
 const listTop = ref<HTMLElement | null>(null);
+
+/** Dialog "Lihat Proposal" + konfirmasi bantuan. */
+const detailOpen = ref(false);
+const selected = ref<ProposalRecommendationItem | null>(null);
+
+function openDetail(item: ProposalRecommendationItem): void {
+    selected.value = item;
+    detailOpen.value = true;
+}
 
 const summary = computed(() =>
     props.recommendations.total === 0
@@ -62,7 +71,7 @@ const quickActions = [
     {
         label: 'Profil Perusahaan',
         icon: Building2,
-        href: '/company/profile',
+        href: profileEdit().url,
     },
     { label: 'Campaign Saya', icon: Megaphone, href: '/company/campaigns' },
     {
@@ -109,29 +118,6 @@ function refreshRecommendations(): void {
             preserveScroll: true,
             onFinish: () => {
                 loading.value = false;
-            },
-        },
-    );
-}
-
-/**
- * Ajukan penawaran → server menyiapkan tracking lalu mengarahkan ke halaman
- * penawaran sponsor yang sudah ada.
- */
-function submitInterest(item: ProposalRecommendationItem): void {
-    if (item.already_contacted) {
-        return;
-    }
-
-    processingId.value = item.proposal_id;
-
-    router.post(
-        companyRecommendationsInterest(item.proposal_id).url,
-        { campaign_id: item.campaign?.id ?? null },
-        {
-            preserveScroll: true,
-            onFinish: () => {
-                processingId.value = null;
             },
         },
     );
@@ -203,7 +189,7 @@ function submitInterest(item: ProposalRecommendationItem): void {
                             industri) agar AI dapat mencocokkan proposal EO.
                         </p>
                         <Link
-                            href="/company/profile"
+                            :href="profileEdit().url"
                             class="inline-flex shrink-0 items-center justify-center rounded-lg bg-sm-red px-3 py-2 text-[11px] font-semibold text-white transition-colors hover:bg-sm-red-dark"
                         >
                             Lengkapi Profil
@@ -220,7 +206,7 @@ function submitInterest(item: ProposalRecommendationItem): void {
                             opsional.
                         </p>
                         <Link
-                            href="/company/profile"
+                            :href="profileEdit().url"
                             class="inline-flex shrink-0 items-center justify-center rounded-lg border border-sm-navy/20 bg-white px-3 py-2 text-[11px] font-semibold text-sm-navy transition-colors hover:bg-gray-50"
                         >
                             Atur Minat Kategori
@@ -265,20 +251,8 @@ function submitInterest(item: ProposalRecommendationItem): void {
                                 v-for="item in recommendations.data"
                                 :key="item.proposal_id"
                                 :recommendation="item"
-                                @interest="submitInterest"
+                                @view="openDetail"
                             />
-                        </div>
-
-                        <div
-                            v-if="processingId !== null"
-                            class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-white/60 backdrop-blur-[1px]"
-                        >
-                            <span
-                                class="inline-flex items-center gap-2 rounded-full bg-white px-4 py-2 text-xs font-semibold text-sm-navy shadow"
-                            >
-                                <Loader2 class="h-4 w-4 animate-spin" />
-                                Menyiapkan halaman penawaran...
-                            </span>
                         </div>
                     </div>
 
@@ -323,7 +297,7 @@ function submitInterest(item: ProposalRecommendationItem): void {
                         :href="
                             profile.is_complete
                                 ? '/company/campaigns'
-                                : '/company/profile'
+                                : profileEdit().url
                         "
                         class="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
                     >
@@ -378,5 +352,10 @@ function submitInterest(item: ProposalRecommendationItem): void {
                 </section>
             </aside>
         </div>
+
+        <ProposalRecommendationDetailDialog
+            v-model:open="detailOpen"
+            :recommendation="selected"
+        />
     </div>
 </template>

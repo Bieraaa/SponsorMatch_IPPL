@@ -19,6 +19,7 @@ import type { Component } from 'vue';
 import {
     dokumen,
     index as proposalsIndex,
+    send as sendForm,
     tindakLanjut,
 } from '@/routes/proposals';
 import type {
@@ -178,6 +179,13 @@ function download(row: ProposalRow): void {
 function followUp(row: ProposalRow): void {
     if (row.trackingId) {
         router.post(tindakLanjut(row.trackingId), {}, { preserveScroll: true });
+    }
+}
+
+/** Buka form kirim ke sponsor BARU (hanya selama event belum selesai). */
+function sendToSponsor(row: ProposalRow): void {
+    if (row.canSendMore) {
+        window.location.href = sendForm(row.id).url;
     }
 }
 
@@ -422,6 +430,12 @@ function linkLabel(label: string): string {
                             <p class="text-[11px] text-gray-500">
                                 {{ formatDate(row.eventDate) }}
                             </p>
+                            <span
+                                v-if="row.eventEnded"
+                                class="mt-1 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-1.5 py-0.5 text-[10px] font-semibold text-amber-700"
+                            >
+                                Event selesai
+                            </span>
                         </td>
                         <td class="px-3 py-3">
                             <div class="flex items-center gap-2">
@@ -514,6 +528,15 @@ function linkLabel(label: string): string {
                                 >
                                     <Send class="size-3.5" />
                                 </button>
+                                <button
+                                    v-if="row.canSendMore"
+                                    type="button"
+                                    class="inline-flex size-7 items-center justify-center rounded-md border border-gray-200 text-gray-500 transition-colors hover:bg-gray-50 hover:text-sm-navy"
+                                    title="Kirim ke sponsor baru"
+                                    @click.stop="sendToSponsor(row)"
+                                >
+                                    <Megaphone class="size-3.5" />
+                                </button>
                             </div>
                         </td>
                     </tr>
@@ -557,6 +580,13 @@ function linkLabel(label: string): string {
                         {{ row.statusLabel }}
                     </span>
                 </div>
+
+                <span
+                    v-if="row.eventEnded"
+                    class="mt-2 inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700"
+                >
+                    Event selesai
+                </span>
 
                 <dl class="mt-3 space-y-1.5 text-[11px]">
                     <div class="flex justify-between gap-2">

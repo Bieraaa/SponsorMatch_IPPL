@@ -137,37 +137,16 @@ class CompanyProfileController extends Controller
     }
 
     /**
-     * Form edit profil milik perusahaan yang login.
+     * Profil perusahaan sudah digabung ke halaman Pengaturan Akun.
+     *
+     * Route lama tetap dipertahankan sebagai redirect agar tautan/bookmark
+     * lama tidak menghasilkan 404.
      */
-    public function edit(Request $request): Response
+    public function edit(Request $request): RedirectResponse
     {
-        $user = $request->user();
+        abort_unless($request->user()->isCompany(), 403, 'Halaman ini khusus akun perusahaan.');
 
-        abort_unless($user->isCompany(), 403, 'Halaman ini khusus akun perusahaan.');
-
-        $profile = CompanyProfile::query()
-            ->where('idUser', $user->id)
-            ->with('categories')
-            ->first();
-
-        $logo = config('sponsormatch.company_logo');
-
-        return Inertia::render('companies/Edit', [
-            'profile' => CompanyPresenter::profile($profile),
-            'categories' => Kategori::query()
-                ->orderBy('name')
-                ->get()
-                ->map(fn (Kategori $kategori) => [
-                    'id' => (int) $kategori->idKategori,
-                    'name' => $kategori->name,
-                    'description' => $kategori->deskripsiKategori,
-                ])
-                ->values(),
-            'logoConfig' => [
-                'max_kb' => $logo['max_kb'],
-                'extensions' => $logo['extensions'],
-            ],
-        ]);
+        return to_route('profile.edit');
     }
 
     /**
@@ -214,6 +193,6 @@ class CompanyProfileController extends Controller
             'message' => 'Profil perusahaan berhasil disimpan.',
         ]);
 
-        return to_route('company.profile.edit');
+        return to_route('profile.edit');
     }
 }

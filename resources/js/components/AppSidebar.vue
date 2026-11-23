@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import {
-    Building2,
     CreditCard,
     FileText,
     Handshake,
@@ -24,7 +23,6 @@ import {
 } from '@/components/ui/sidebar';
 import { dashboard } from '@/routes';
 import { index as campaignsIndex } from '@/routes/company/campaigns';
-import { edit as companyProfileEdit } from '@/routes/company/profile';
 import { index as companyRecommendationsIndex } from '@/routes/company/recommendations';
 import { index as offersIndex } from '@/routes/offers';
 import { index as postsIndex } from '@/routes/posts';
@@ -80,11 +78,6 @@ const mainNavItems = computed<NavItem[]>(() => {
                 title: 'Campaign Saya',
                 href: campaignsIndex(),
                 icon: Megaphone,
-            },
-            {
-                title: 'Profil Perusahaan',
-                href: companyProfileEdit(),
-                icon: Building2,
             },
             {
                 title: 'Rekomendasi Event',

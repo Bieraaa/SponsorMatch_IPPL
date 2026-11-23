@@ -404,8 +404,10 @@ class ProposalLifecycleTest extends TestCase
             'benefits' => 'Logo utama, booth',
             'file_path' => '',
             'status' => 'published',
-            'start_date' => '2026-11-01',
-            'end_date' => '2026-11-03',
+            // Event masih berjalan relatif terhadap "sekarang" supaya
+            // pengiriman proposal ke sponsor baru tidak diblokir.
+            'start_date' => now()->addWeeks(2)->toDateString(),
+            'end_date' => now()->addWeeks(3)->toDateString(),
             ...$attributes,
         ]);
     }

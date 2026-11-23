@@ -54,6 +54,14 @@ class ProposalController extends Controller
 
         $perPage = in_array($perPage, [10, 25, 50], true) ? $perPage : self::PER_PAGE;
 
+        // Filter grafik per proposal (opsional). Hanya proposal milik user
+        // yang boleh dipakai supaya query tidak bisa membaca data orang lain.
+        $chartProposals = $this->proposals->chartProposals($user);
+        $chartProposalId = (int) $request->query('chart_proposal', 0);
+        $chartProposalId = collect($chartProposals)->contains('id', $chartProposalId)
+            ? $chartProposalId
+            : null;
+
         $query = $this->proposals->baseQuery($user, $search);
 
         // Nomor urut proposal milik user ini (1, 2, 3, ...), dihitung dari
@@ -104,7 +112,8 @@ class ProposalController extends Controller
 
         return Inertia::render('proposals/Index', [
             'stats' => $this->proposals->stats($user, $periode),
-            'chart' => $this->proposals->trend($user, $periode),
+            'chart' => $this->proposals->trend($user, $periode, $chartProposalId),
+            'chartProposals' => $chartProposals,
             'followUps' => $followUps,
             'proposals' => [
                 'data' => $rows,
@@ -127,6 +136,7 @@ class ProposalController extends Controller
                 'periode' => $periode,
                 'perPage' => $perPage,
                 'kategori' => $request->query('kategori') ? (int) $request->query('kategori') : null,
+                'chartProposal' => $chartProposalId,
             ],
             'pdfConfig' => [
                 'max_kb' => (int) config('sponsormatch.pdf.max_kb', 30720),
@@ -228,12 +238,22 @@ class ProposalController extends Controller
     /**
      * Form/pilihan sponsor untuk mengirim proposal.
      */
-    public function showSendForm(Request $request, Proposal $proposal): Response
+    public function showSendForm(Request $request, Proposal $proposal): Response|RedirectResponse
     {
         $user = $request->user();
 
         if ((int) $proposal->idUser !== (int) $user->id) {
             abort(403);
+        }
+
+        // Event sudah selesai → tidak boleh dikirim ke sponsor baru lagi.
+        if ($this->proposals->eventEnded($proposal)) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Event proposal ini sudah selesai. Proposal tidak bisa dikirim ke perusahaan baru.',
+            ]);
+
+            return to_route('proposals.index', ['selected' => $proposal->idProposal]);
         }
 
         $sentTo = $proposal->trackings()->pluck('company_user_id')->all();
@@ -259,6 +279,8 @@ class ProposalController extends Controller
                 'nomor' => (string) ($this->proposals->numbersFor($user)[$proposal->idProposal] ?? 1),
                 'title' => $proposal->title,
                 'kategori' => $proposal->kategori?->name,
+                'endDate' => $proposal->end_date?->format('Y-m-d'),
+                'eventEnded' => false,
             ],
             'sponsors' => $sponsors,
         ]);
@@ -273,6 +295,15 @@ class ProposalController extends Controller
 
         if ((int) $proposal->idUser !== (int) $user->id) {
             abort(403);
+        }
+
+        if ($this->proposals->eventEnded($proposal)) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Event proposal ini sudah selesai. Proposal tidak bisa dikirim ke perusahaan baru.',
+            ]);
+
+            return back();
         }
 
         $validated = $request->validate([
@@ -302,6 +333,27 @@ class ProposalController extends Controller
 
             return back();
         }
+
+        // Sponsor yang sudah pernah dikirimi proposal ini tidak dikirimi
+        // ulang — cukup di-follow up. Hanya sponsor BARU yang diproses.
+        $alreadySent = $proposal->trackings()
+            ->whereIn('company_user_id', $sponsors)
+            ->pluck('company_user_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
+        $newSponsors = array_values(array_diff($sponsors, $alreadySent));
+
+        if ($newSponsors === []) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Semua perusahaan yang dipilih sudah pernah dikirimi proposal ini. Gunakan tombol follow-up pada proposal tersebut.',
+            ]);
+
+            return back();
+        }
+
+        $sponsors = $newSponsors;
 
         $campaign = null;
 

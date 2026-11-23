@@ -408,7 +408,7 @@ const companyQuickActions: CompanyQuickAction[] = [
         icon: Upload,
         href: '/company/campaigns?create=1',
     },
-    { label: 'Profil Perusahaan', icon: FileText, href: '/company/profile' },
+    { label: 'Profil Perusahaan', icon: FileText, href: '/settings/profile' },
     {
         label: 'Proposal Masuk',
         icon: Handshake,

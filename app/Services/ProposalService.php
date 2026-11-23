@@ -41,6 +41,29 @@ class ProposalService
     private const FOLLOW_UP_LIMIT = 5;
 
     /**
+     * Apakah tanggal event proposal sudah lewat?
+     *
+     * Batasnya akhir hari `end_date`, sehingga pada hari terakhir event EO
+     * masih boleh mengirim proposal ke sponsor baru.
+     */
+    public function eventEnded(Proposal $proposal): bool
+    {
+        $end = $proposal->end_date;
+
+        return $end !== null && $end->copy()->endOfDay()->isPast();
+    }
+
+    /**
+     * Proposal masih boleh dikirim ke sponsor BARU bila sudah terbit dan
+     * eventnya belum selesai. Sponsor yang sudah pernah dikirimi hanya bisa
+     * di-follow up.
+     */
+    public function canSendMore(Proposal $proposal): bool
+    {
+        return $proposal->status !== 'draft' && ! $this->eventEnded($proposal);
+    }
+
+    /**
      * Ekspresi SQL status proposal yang diturunkan dari tracking & offer.
      *
      * @param  string  $alias  nama tabel/alias proposal pada query
@@ -190,7 +213,7 @@ class ProposalService
         return $counts;
     }
 
-        /**
+    /**
      * Hitung proposal per tahap pipeline untuk Dashboard EO.
      *
      * Memakai statusSql() supaya tiap proposal dihitung SATU kali dan angkanya
@@ -321,9 +344,13 @@ class ProposalService
      * Untuk periode > 30 hari, data harian digabung per minggu supaya
      * grafik tetap terbaca.
      *
+     * `$proposalId` (opsional) memfilter grafik ke SATU proposal saja,
+     * sehingga EO bisa melihat "proposal A dikirim berapa kali bulan ini
+     * dan ke perusahaan mana".
+     *
      * @return array<string, mixed>
      */
-    public function trend(User $user, int $days = 30): array
+    public function trend(User $user, int $days = 30, ?int $proposalId = null): array
     {
         $now = Carbon::now();
         $from = $now->copy()->subDays($days - 1)->startOfDay();
@@ -334,8 +361,9 @@ class ProposalService
             $now,
             't.createdAt',
             fn ($query) => $query
-                ->selectRaw('date(t.createdAt) as d, count(distinct t.idProposal) as c')
+                ->selectRaw('date(t.createdAt) as d, count(distinct t.idTracking) as c')
                 ->groupByRaw('date(t.createdAt)'),
+            $proposalId,
         );
 
         $approved = $this->dailySeries(
@@ -348,8 +376,9 @@ class ProposalService
                     $join->on('ao.idTracking', '=', 't.idTracking')->where('ao.status', 'accepted');
                 })
                 ->where(fn ($q) => $q->whereIn('t.stage', ['deal', 'done'])->orWhereNotNull('ao.idOffer'))
-                ->selectRaw('date(t.updatedAt) as d, count(distinct t.idProposal) as c')
+                ->selectRaw('date(t.updatedAt) as d, count(distinct t.idTracking) as c')
                 ->groupByRaw('date(t.updatedAt)'),
+            $proposalId,
         );
 
         $labels = [];
@@ -366,9 +395,23 @@ class ProposalService
                 $buckets[$key] ??= ['label' => $date->copy()->startOfWeek()->format('d M'), 'sent' => 0, 'approved' => 0];
             }
 
-            foreach ($buckets as $key => $bucket) {
-                $buckets[$key]['sent'] += $sent[$key] ?? 0;
-                $buckets[$key]['approved'] += $approved[$key] ?? 0;
+            // Data harian dipetakan ke awal minggunya. Kunci `$sent` adalah
+            // tanggal pengiriman (bisa hari apa saja), bukan selalu Senin,
+            // jadi tidak boleh dicari langsung dengan kunci bucket.
+            foreach ($sent as $date => $count) {
+                $key = Carbon::parse($date)->startOfWeek()->toDateString();
+
+                if (isset($buckets[$key])) {
+                    $buckets[$key]['sent'] += $count;
+                }
+            }
+
+            foreach ($approved as $date => $count) {
+                $key = Carbon::parse($date)->startOfWeek()->toDateString();
+
+                if (isset($buckets[$key])) {
+                    $buckets[$key]['approved'] += $count;
+                }
             }
 
             foreach ($buckets as $bucket) {
@@ -386,11 +429,66 @@ class ProposalService
             }
         }
 
+        $selected = null;
+
+        if ($proposalId !== null) {
+            $proposal = Proposal::query()
+                ->where('idUser', $user->id)
+                ->where('idProposal', $proposalId)
+                ->first();
+
+            $selected = $proposal !== null
+                ? [
+                    'id' => (int) $proposal->idProposal,
+                    'title' => $proposal->title,
+                    'endDate' => $proposal->end_date?->format('Y-m-d'),
+                    'ended' => $this->eventEnded($proposal),
+                ]
+                : null;
+        }
+
         return [
             'labels' => $labels,
             'sent' => $sentValues,
             'approved' => $approvedValues,
+            'totalSent' => array_sum($sentValues),
+            'proposal' => $selected,
+            'companies' => $proposalId === null
+                ? []
+                : $this->sentCompanies($user, $from, $now, $proposalId),
         ];
+    }
+
+    /**
+     * Daftar perusahaan tujuan pengiriman proposal pada periode grafik.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    private function sentCompanies(User $user, Carbon $from, Carbon $to, int $proposalId): array
+    {
+        return DB::table('trackingpipeline as t')
+            ->join('proposal as p', 'p.idProposal', '=', 't.idProposal')
+            ->join('users as u', 'u.id', '=', 't.company_user_id')
+            ->leftJoin('company_profiles as cp', 'cp.idUser', '=', 'u.id')
+            ->where('p.idUser', $user->id)
+            ->where('t.idProposal', $proposalId)
+            ->whereBetween('t.createdAt', [$from, $to])
+            ->orderByDesc('t.createdAt')
+            ->select([
+                't.idTracking as trackingId',
+                't.createdAt as sentAt',
+                't.stage',
+                DB::raw('COALESCE(cp.companyName, u.name) as companyName'),
+            ])
+            ->get()
+            ->map(fn ($row) => [
+                'trackingId' => (int) $row->trackingId,
+                'companyName' => (string) $row->companyName,
+                'stage' => (string) $row->stage,
+                'sentAt' => $row->sentAt,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -399,11 +497,18 @@ class ProposalService
      * @param  callable(\Illuminate\Database\Query\Builder): \Illuminate\Database\Query\Builder  $shape
      * @return array<string, int>
      */
-    private function dailySeries(User $user, Carbon $from, Carbon $to, string $dateColumn, callable $shape): array
-    {
+    private function dailySeries(
+        User $user,
+        Carbon $from,
+        Carbon $to,
+        string $dateColumn,
+        callable $shape,
+        ?int $proposalId = null,
+    ): array {
         $rows = DB::table('trackingpipeline as t')
             ->join('proposal as p', 'p.idProposal', '=', 't.idProposal')
             ->where('p.idUser', $user->id)
+            ->when($proposalId !== null, fn ($query) => $query->where('t.idProposal', $proposalId))
             ->whereNotNull($dateColumn)
             ->whereBetween($dateColumn, [$from, $to])
             ->tap($shape)
@@ -416,6 +521,30 @@ class ProposalService
         }
 
         return $series;
+    }
+
+    /**
+     * Opsi filter grafik: seluruh proposal milik EO beserta status event.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function chartProposals(User $user): array
+    {
+        return Proposal::query()
+            ->where('idUser', $user->id)
+            ->withCount('trackings')
+            ->orderByDesc('createdAt')
+            ->orderByDesc('idProposal')
+            ->get()
+            ->map(fn (Proposal $proposal) => [
+                'id' => (int) $proposal->idProposal,
+                'title' => $proposal->title,
+                'endDate' => $proposal->end_date?->format('Y-m-d'),
+                'ended' => $this->eventEnded($proposal),
+                'sentCount' => (int) $proposal->trackings_count,
+            ])
+            ->values()
+            ->all();
     }
 
     /**
@@ -575,6 +704,9 @@ class ProposalService
             'kategori' => $proposal->kategori?->name,
             'eventName' => $tracking?->campaign?->title ?? $proposal->title,
             'eventDate' => ($tracking?->campaign?->periodStart ?? $proposal->start_date)?->format('Y-m-d'),
+            'eventEndDate' => $proposal->end_date?->format('Y-m-d'),
+            'eventEnded' => $this->eventEnded($proposal),
+            'canSendMore' => $this->canSendMore($proposal),
             'sponsorName' => $profile?->companyName ?? $company?->name,
             'sponsorIndustry' => $profile?->industry,
             'sponsorInitials' => $this->initials($profile?->companyName ?? $company?->name ?? '?'),
@@ -662,6 +794,7 @@ class ProposalService
                 'kategori' => $campaign?->kategori?->name ?? $proposal->kategori?->name,
                 'date' => ($campaign?->periodStart ?? $proposal->start_date)?->format('Y-m-d'),
                 'endDate' => ($campaign?->periodEnd ?? $proposal->end_date)?->format('Y-m-d'),
+                'ended' => $this->eventEnded($proposal),
                 'location' => $proposal->location,
                 'targetAudience' => $proposal->target_audience,
                 'estimatedParticipant' => $campaign?->estimatedParticipant,
@@ -700,6 +833,7 @@ class ProposalService
             'actions' => [
                 'hasReport' => $tracking?->report !== null,
                 'canFollowUp' => $tracking !== null && $this->followUpAction($tracking) !== null,
+                'canSendMore' => $this->canSendMore($proposal),
                 'trackingId' => $tracking?->idTracking,
             ],
         ];

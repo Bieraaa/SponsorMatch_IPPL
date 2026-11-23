@@ -6,7 +6,9 @@ use App\Http\Controllers\Controller;
 use App\Models\Offer;
 use App\Models\Proposal;
 use App\Models\ProposalViewLog;
+use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -30,6 +32,7 @@ class ProposalController extends Controller
 
         return back();
     }
+
     public function index(Request $request): Response
     {
         $user = $this->sponsor($request);
@@ -81,9 +84,13 @@ class ProposalController extends Controller
             'proposal.kategori',
             'offers' => fn ($query) => $query->orderByDesc('createdAt'),
             'followUps',
+            'supportConfirmation',
+            'campaign',
         ]);
 
         $proposal = $tracking->proposal;
+        $support = $tracking->supportConfirmation;
+        $proofConfig = config('sponsormatch.support_proof');
 
         // Catat kunjungan sponsor (sekali per sponsor per proposal).
         $alreadyViewed = ProposalViewLog::query()
@@ -127,6 +134,29 @@ class ProposalController extends Controller
                 'eoName' => $proposal->user?->name,
                 'documentAvailable' => $this->documentExists($proposal),
             ],
+            'campaignTitle' => $tracking->campaign?->title,
+            'support' => $support !== null
+                ? [
+                    'supportType' => $support->support_type,
+                    'summary' => $support->summary(),
+                    'amount' => $support->amount === null ? null : (int) $support->amount,
+                    'itemName' => $support->item_name,
+                    'serviceForm' => $support->service_form,
+                    'notes' => $support->notes,
+                    'confirmedAt' => $support->createdAt?->toIso8601String(),
+                    'proof' => [
+                        'available' => filled($support->proof_path),
+                        'label' => $support->proof_label,
+                        'uploadedAt' => $support->proof_uploaded_at?->toIso8601String(),
+                        'url' => filled($support->proof_path) ? route('sponsor.proposals.proof.show', $tracking) : null,
+                    ],
+                ]
+                : null,
+            'supportTypes' => ['Dana', 'Barang', 'Jasa'],
+            'proofConfig' => [
+                'max_kb' => (int) ($proofConfig['max_kb'] ?? 5120),
+                'extensions' => $proofConfig['extensions'] ?? ['pdf', 'jpg', 'jpeg', 'png'],
+            ],
             'offers' => $tracking->offers->map(fn (Offer $offer) => [
                 'id' => $offer->idOffer,
                 'fromSponsor' => (int) $offer->from_user_id === (int) $user->id,
@@ -150,9 +180,13 @@ class ProposalController extends Controller
         }
 
         $validated = $request->validate([
-            'support_type' => ['required', 'string', 'in:Dana,Produk,Dana & produk,Jasa'],
-            'amount' => ['required', 'integer', 'min:1'],
+            'support_type' => ['required', 'string', 'in:Dana,Barang,Jasa,Produk,Dana & produk'],
+            'amount' => ['nullable', 'required_unless:support_type,Barang,Jasa', 'integer', 'min:1'],
+            'detail' => ['nullable', 'required_if:support_type,Barang,Jasa', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'amount.required_unless' => 'Nominal bantuan wajib diisi untuk bentuk dana/produk.',
+            'detail.required_if' => 'Isi nama barang atau bentuk jasa bantuan.',
         ]);
 
         DB::transaction(function () use ($tracking, $user, $validated) {
@@ -160,8 +194,9 @@ class ProposalController extends Controller
                 'idTracking' => $tracking->idTracking,
                 'from_user_id' => $user->id,
                 'support_type' => $validated['support_type'],
-                'amount' => $validated['amount'],
+                'amount' => isset($validated['amount']) ? (int) $validated['amount'] : null,
                 'description' => $validated['message'] ?? null,
+                'benefits' => $validated['detail'] ?? null,
                 'status' => 'pending',
             ]);
 
@@ -195,6 +230,26 @@ class ProposalController extends Controller
             $tracking->offers()
                 ->where('status', 'pending')
                 ->update(['status' => $accepted ? 'accepted' : 'rejected']);
+
+            /*
+             * Saat disetujui, siapkan konfirmasi bantuan agar form bukti
+             * langsung tersedia. Bentuk bantuan diambil dari penawaran
+             * terakhir bila ada; tanpa penawaran, konfirmasi dibuat kosong
+             * dan bisa dilengkapi lewat form bukti.
+             */
+            if ($accepted && ! $tracking->supportConfirmation()->exists()) {
+                $offer = $tracking->offers()->orderByDesc('createdAt')->first();
+
+                SupportConfirmation::create([
+                    'idTracking' => $tracking->idTracking,
+                    'support_type' => $this->normalizeSupportType($offer?->support_type),
+                    'amount' => $offer?->amount,
+                    'item_name' => $offer?->support_type === 'Barang' ? $offer?->benefits : null,
+                    'service_form' => $offer?->support_type === 'Jasa' ? $offer?->benefits : null,
+                    'notes' => $offer?->description,
+                    'confirmed_by' => $tracking->company_user_id,
+                ]);
+            }
         });
 
         return $this->success($accepted ? 'Proposal disetujui. Kolaborasi siap dijalankan.' : 'Proposal ditolak.');
@@ -224,9 +279,95 @@ class ProposalController extends Controller
     }
 
     /**
+     * Unggah bukti bantuan SETELAH konfirmasi bentuk bantuan tersimpan.
+     *
+     * Bukti bisa berupa bukti transfer (dana), berita serah terima
+     * (barang), atau bukti bantuan jasa.
+     */
+    public function uploadProof(Request $request, TrackingPipeline $tracking): RedirectResponse
+    {
+        $user = $this->sponsor($request);
+        $this->authorizeTracking($tracking, $user->id);
+
+        $tracking->loadMissing('supportConfirmation');
+        $support = $tracking->supportConfirmation;
+
+        if ($support === null) {
+            return $this->error('Konfirmasi bentuk bantuan terlebih dahulu sebelum mengunggah bukti.');
+        }
+
+        if (! in_array($tracking->stage, ['deal', 'waiting_report', 'done'], true)) {
+            return $this->error('Bukti hanya dapat diunggah setelah bantuan dikonfirmasi.');
+        }
+
+        $config = config('sponsormatch.support_proof');
+
+        $validated = $request->validate([
+            'proof' => [
+                'required',
+                'file',
+                'mimes:'.implode(',', $config['extensions']),
+                'max:'.$config['max_kb'],
+            ],
+            'proof_label' => ['nullable', 'string', 'max:100'],
+        ], [
+            'proof.required' => 'Pilih file bukti terlebih dahulu.',
+            'proof.mimes' => 'Bukti harus berupa PDF atau gambar (JPG/PNG).',
+            'proof.max' => 'Ukuran bukti maksimal '
+                .round($config['max_kb'] / 1024)
+                .' MB.',
+        ]);
+
+        $oldPath = $support->proof_path;
+        $path = $request->file('proof')->store($config['directory'], $config['disk'] ?? 'local');
+
+        if ($path === false) {
+            return $this->error('Bukti gagal disimpan. Silakan coba lagi.');
+        }
+
+        $support->update([
+            'proof_path' => $path,
+            'proof_label' => filled($validated['proof_label'] ?? null)
+                ? trim((string) $validated['proof_label'])
+                : 'Bukti bantuan',
+            'proof_uploaded_at' => now(),
+        ]);
+
+        if (filled($oldPath) && $oldPath !== $path) {
+            Storage::disk($config['disk'] ?? 'local')->delete($oldPath);
+        }
+
+        return $this->success('Bukti bantuan berhasil diunggah.');
+    }
+
+    /**
+     * Unduh bukti bantuan (hanya untuk perusahaan penerima proposal).
+     */
+    public function downloadProof(Request $request, TrackingPipeline $tracking): StreamedResponse|RedirectResponse
+    {
+        $user = $this->sponsor($request);
+        $this->authorizeTracking($tracking, $user->id);
+
+        $tracking->loadMissing('supportConfirmation');
+        $path = (string) ($tracking->supportConfirmation?->proof_path ?? '');
+
+        if ($path === '') {
+            return $this->error('Bukti bantuan belum diunggah.');
+        }
+
+        $disk = config('sponsormatch.support_proof.disk', 'local');
+
+        if (! Storage::disk($disk)->exists($path)) {
+            return $this->error('File bukti tidak ditemukan di server.');
+        }
+
+        return Storage::disk($disk)->download($path);
+    }
+
+    /**
      * Pastikan akun yang mengakses benar-benar sponsor (perusahaan).
      */
-    private function sponsor(Request $request): \App\Models\User
+    private function sponsor(Request $request): User
     {
         $user = $request->user();
 
@@ -262,6 +403,19 @@ class ProposalController extends Controller
             'done' => 'Selesai',
             'rejected' => 'Ditolak',
             default => $stage,
+        };
+    }
+
+    /**
+     * Samakan jenis dukungan lama (Produk/Dana & produk) ke tiga bentuk
+     * bantuan yang dipakai pada konfirmasi & bukti.
+     */
+    private function normalizeSupportType(?string $type): string
+    {
+        return match ($type) {
+            'Barang', 'Produk' => 'Barang',
+            'Jasa' => 'Jasa',
+            default => 'Dana',
         };
     }
 

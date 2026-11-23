@@ -10,6 +10,7 @@ import {
     Upload,
 } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref } from 'vue';
+import CompanyProfileForm from '@/components/company/CompanyProfileForm.vue';
 import DeleteUser from '@/components/DeleteUser.vue';
 import InputError from '@/components/InputError.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -20,6 +21,11 @@ import { Spinner } from '@/components/ui/spinner';
 import { getInitials } from '@/composables/useInitials';
 import { update as updateProfile } from '@/routes/profile';
 import { send } from '@/routes/verification';
+import type {
+    CampaignCategoryOption,
+    CompanyProfileForm as CompanyProfileFormData,
+    UploadConfig,
+} from '@/types/company';
 
 /**
  * Halaman Profil / Pengaturan Akun (Figma "Profil", 19 Okt 2026).
@@ -66,10 +72,17 @@ const props = withDefaults(
         ratingSummary?: RatingSummary;
         reviews?: ProfileReview[];
         activeCollaborationCount?: number;
+        /** Profil perusahaan (hanya untuk akun sponsor). */
+        companyProfile?: CompanyProfileFormData | null;
+        companyCategories?: CampaignCategoryOption[];
+        companyLogoConfig?: UploadConfig | null;
     }>(),
     {
         mustVerifyEmail: false,
         status: null,
+        companyProfile: null,
+        companyCategories: () => [],
+        companyLogoConfig: null,
         profilePhoto: () => ({
             maxSizeKb: 2048,
             extensions: ['jpg', 'jpeg', 'png'],
@@ -656,6 +669,15 @@ const inputClass =
                     </div>
                 </form>
             </div>
+
+            <!-- ===================== Profil Perusahaan (sponsor) ===================== -->
+            <CompanyProfileForm
+                v-if="companyProfile && companyLogoConfig"
+                class="mt-6"
+                :profile="companyProfile"
+                :categories="companyCategories"
+                :logo-config="companyLogoConfig"
+            />
 
             <!-- ===================== Rating & Ulasan ===================== -->
             <section

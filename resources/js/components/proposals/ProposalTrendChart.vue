@@ -1,6 +1,10 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import type { ProposalPeriod, ProposalTrend } from '@/types/proposal';
+import type {
+    ProposalChartOption,
+    ProposalPeriod,
+    ProposalTrend,
+} from '@/types/proposal';
 
 /**
  * Grafik tren proposal sponsorship (SVG ringan, tanpa library eksternal).
@@ -12,10 +16,12 @@ import type { ProposalPeriod, ProposalTrend } from '@/types/proposal';
 const props = defineProps<{
     trend: ProposalTrend;
     periode: ProposalPeriod;
+    chartProposals: ProposalChartOption[];
 }>();
 
 const emit = defineEmits<{
     'update:periode': [value: ProposalPeriod];
+    'update:proposal': [value: number | null];
 }>();
 
 /** Dimensi viewBox SVG (lebar x tinggi). */
@@ -36,6 +42,27 @@ const labels = computed(() => props.trend?.labels ?? []);
 const sent = computed(() => props.trend?.sent ?? []);
 const approved = computed(() => props.trend?.approved ?? []);
 const total = computed(() => labels.value.length);
+const selectedProposal = computed(() => props.trend?.proposal ?? null);
+const totalSent = computed(() => props.trend?.totalSent ?? 0);
+const companies = computed(() => props.trend?.companies ?? []);
+
+function formatDate(value: string | null): string {
+    if (!value) {
+        return '-';
+    }
+
+    return new Date(value).toLocaleDateString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+    });
+}
+
+function onProposalChange(event: Event): void {
+    const value = (event.target as HTMLSelectElement).value;
+
+    emit('update:proposal', value === '' ? null : Number(value));
+}
 
 /** Nilai maksimum sumbu Y, dibulatkan ke angka yang enak dibaca. */
 const maxValue = computed(() => {
@@ -134,35 +161,79 @@ function onLeave(): void {
 
 <template>
     <section class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm">
-        <header class="flex flex-wrap items-start justify-between gap-3">
-            <div>
-                <h2 class="text-[15px] font-semibold text-sm-navy">
-                    Tren Proposal Sponsorship ({{ periode }} Hari Terakhir)
-                </h2>
-                <p class="mt-0.5 text-xs text-gray-500">
-                    Perbandingan proposal terkirim dan proposal disetujui.
-                </p>
+        <header class="space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-3">
+                <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-2">
+                        <h2 class="text-[15px] font-semibold text-sm-navy">
+                            Tren Proposal Sponsorship ({{ periode }} Hari
+                            Terakhir)
+                        </h2>
+                        <span
+                            v-if="selectedProposal?.ended"
+                            class="inline-flex items-center rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-semibold text-amber-700"
+                        >
+                            Event selesai
+                        </span>
+                    </div>
+                    <p class="mt-0.5 text-xs text-gray-500">
+                        {{
+                            selectedProposal
+                                ? `Pengiriman proposal “${selectedProposal.title}” per tanggal.`
+                                : 'Perbandingan proposal terkirim dan proposal disetujui.'
+                        }}
+                    </p>
+                </div>
+
+                <div
+                    class="flex items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1"
+                    role="group"
+                    aria-label="Pilih periode grafik"
+                >
+                    <button
+                        v-for="item in periods"
+                        :key="item.value"
+                        type="button"
+                        class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
+                        :class="
+                            periode === item.value
+                                ? 'bg-sm-navy text-white shadow-sm'
+                                : 'text-gray-500 hover:text-sm-navy'
+                        "
+                        @click="emit('update:periode', item.value)"
+                    >
+                        {{ item.label }}
+                    </button>
+                </div>
             </div>
 
-            <div
-                class="flex items-center gap-1 rounded-lg border border-gray-200 bg-gray-50 p-1"
-                role="group"
-                aria-label="Pilih periode grafik"
-            >
-                <button
-                    v-for="item in periods"
-                    :key="item.value"
-                    type="button"
-                    class="rounded-md px-2.5 py-1 text-xs font-medium transition-colors"
-                    :class="
-                        periode === item.value
-                            ? 'bg-sm-navy text-white shadow-sm'
-                            : 'text-gray-500 hover:text-sm-navy'
-                    "
-                    @click="emit('update:periode', item.value)"
+            <div class="flex flex-wrap items-center gap-2">
+                <label
+                    for="chart-proposal"
+                    class="text-[11px] font-medium text-gray-500"
                 >
-                    {{ item.label }}
-                </button>
+                    Filter jenis proposal
+                </label>
+                <select
+                    id="chart-proposal"
+                    :value="selectedProposal?.id ?? ''"
+                    class="h-9 w-full max-w-xs rounded-lg border border-gray-200 bg-white px-2.5 text-[12px] text-sm-navy focus:border-sm-navy focus:outline-none"
+                    @change="onProposalChange"
+                >
+                    <option value="">Semua proposal (agregat)</option>
+                    <option
+                        v-for="option in chartProposals"
+                        :key="option.id"
+                        :value="option.id"
+                    >
+                        #{{ option.id }} · {{ option.title }}
+                        {{ option.ended ? '(selesai)' : '' }}
+                    </option>
+                </select>
+                <span v-if="selectedProposal" class="text-[11px] text-gray-500">
+                    {{ totalSent }} pengiriman ·
+                    {{ companies.length }} perusahaan
+                </span>
             </div>
         </header>
 
@@ -315,6 +386,39 @@ function onLeave(): void {
                     Disetujui: {{ hoverState.approved }}
                 </p>
             </div>
+        </div>
+
+        <!-- Rincian tujuan pengiriman (hanya saat difilter per proposal) -->
+        <div
+            v-if="selectedProposal"
+            class="mt-4 rounded-xl border border-gray-100 bg-gray-50/60 p-3"
+        >
+            <div class="flex flex-wrap items-center justify-between gap-2">
+                <p class="text-[12px] font-semibold text-sm-navy">
+                    Dikirim ke perusahaan
+                </p>
+                <p class="text-[11px] text-gray-500">
+                    Event berakhir {{ formatDate(selectedProposal.endDate) }}
+                </p>
+            </div>
+
+            <ul v-if="companies.length" class="mt-2 space-y-1.5">
+                <li
+                    v-for="company in companies"
+                    :key="company.trackingId"
+                    class="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-white px-2.5 py-2 text-[11px]"
+                >
+                    <span class="font-medium text-sm-navy">
+                        {{ company.companyName }}
+                    </span>
+                    <span class="text-gray-500">
+                        {{ formatDate(company.sentAt) }} · {{ company.stage }}
+                    </span>
+                </li>
+            </ul>
+            <p v-else class="mt-2 text-[11px] text-gray-400">
+                Belum ada pengiriman pada periode ini.
+            </p>
         </div>
     </section>
 </template>

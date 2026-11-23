@@ -2,12 +2,15 @@
 import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
     ArrowLeft,
+    BadgeCheck,
     CalendarDays,
     Check,
     Download,
     FileText,
     MapPin,
+    Paperclip,
     Target,
+    Upload,
     Wallet,
     X,
 } from '@lucide/vue';
@@ -39,6 +42,22 @@ type Tracking = {
     sentAt: string | null;
 };
 
+type Support = {
+    supportType: string;
+    summary: string;
+    amount: number | null;
+    itemName: string | null;
+    serviceForm: string | null;
+    notes: string | null;
+    confirmedAt: string | null;
+    proof: {
+        available: boolean;
+        label: string | null;
+        uploadedAt: string | null;
+        url: string | null;
+    };
+};
+
 type Proposal = {
     id: number;
     title: string;
@@ -68,6 +87,13 @@ const props = defineProps<{
     tracking: Tracking;
     proposal: Proposal;
     offers: Offer[];
+    campaignTitle: string | null;
+    support: Support | null;
+    supportTypes: string[];
+    proofConfig: {
+        max_kb: number;
+        extensions: string[];
+    };
 }>();
 
 const page = usePage<{ errors: Record<string, string> }>();
@@ -75,8 +101,16 @@ const errors = computed(() => page.props.errors ?? {});
 
 const supportType = ref('Dana');
 const amount = ref<number | null>(null);
+const supportDetail = ref('');
 const message = ref('');
 const submitting = ref(false);
+
+/** Bukti bantuan (baru tersedia setelah konfirmasi). */
+const proofInput = ref<HTMLInputElement | null>(null);
+const proofFile = ref<File | null>(null);
+const proofLabel = ref('');
+const proofError = ref<string | null>(null);
+const proofUploading = ref(false);
 
 /** Tracking yang sudah final tidak bisa diubah lagi. */
 const isFinal = computed(() =>
@@ -112,13 +146,18 @@ function sendOffer(): void {
         offerRoute(props.tracking.id),
         {
             support_type: supportType.value,
-            amount: amount.value,
+            amount: supportType.value === 'Dana' ? amount.value : null,
+            detail:
+                supportType.value === 'Dana'
+                    ? null
+                    : supportDetail.value || null,
             message: message.value || null,
         },
         {
             preserveScroll: true,
             onSuccess: () => {
                 amount.value = null;
+                supportDetail.value = '';
                 message.value = '';
             },
             onFinish: () => {
@@ -126,6 +165,64 @@ function sendOffer(): void {
             },
         },
     );
+}
+
+const proofAccept = computed(() =>
+    props.proofConfig.extensions.map((ext) => `.${ext}`).join(','),
+);
+
+function pickProof(): void {
+    proofInput.value?.click();
+}
+
+function onProofChange(event: Event): void {
+    const input = event.target as HTMLInputElement;
+    proofFile.value = input.files?.[0] ?? null;
+    proofError.value = null;
+}
+
+function submitProof(): void {
+    if (!proofFile.value) {
+        proofError.value = 'Pilih file bukti terlebih dahulu.';
+        return;
+    }
+
+    proofUploading.value = true;
+
+    router.post(
+        `/sponsor/proposals/${props.tracking.id}/bukti`,
+        {
+            proof: proofFile.value,
+            proof_label:
+                proofLabel.value ||
+                (props.support?.supportType === 'Dana'
+                    ? 'Bukti transfer'
+                    : props.support?.supportType === 'Barang'
+                      ? 'Berita serah terima'
+                      : 'Bukti bantuan jasa'),
+        },
+        {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => {
+                proofFile.value = null;
+                proofLabel.value = '';
+
+                if (proofInput.value) {
+                    proofInput.value.value = '';
+                }
+            },
+            onFinish: () => {
+                proofUploading.value = false;
+            },
+        },
+    );
+}
+
+function openProof(): void {
+    if (props.support?.proof.url) {
+        window.location.href = props.support.proof.url;
+    }
 }
 
 function respond(action: 'accept' | 'reject'): void {
@@ -291,8 +388,10 @@ const offerStatusStyle: Record<string, string> = {
                                 class="flex flex-wrap items-center justify-between gap-2"
                             >
                                 <p class="text-[13px] font-medium text-sm-navy">
-                                    {{ item.supportType }} –
-                                    {{ formatRupiah(item.amount) }}
+                                    {{ item.supportType }}
+                                    <span v-if="item.amount">
+                                        – {{ formatRupiah(item.amount) }}
+                                    </span>
                                 </p>
                                 <span
                                     class="rounded-full border px-2 py-0.5 text-[11px] font-medium"
@@ -375,6 +474,132 @@ const offerStatusStyle: Record<string, string> = {
                     </p>
                 </section>
 
+                <!-- Konfirmasi bantuan + bukti penyaluran -->
+                <section
+                    v-if="support"
+                    class="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm"
+                >
+                    <h2
+                        class="flex items-center gap-2 text-[15px] font-semibold text-sm-navy"
+                    >
+                        <BadgeCheck class="size-4 text-emerald-600" />
+                        Bantuan Dikonfirmasi
+                    </h2>
+                    <p
+                        class="mt-2 rounded-lg bg-emerald-50 px-3 py-2 text-[12px] font-medium text-emerald-800"
+                    >
+                        {{ support.summary }}
+                    </p>
+                    <p
+                        v-if="support.notes"
+                        class="mt-2 text-[11px] leading-relaxed text-gray-500"
+                    >
+                        {{ support.notes }}
+                    </p>
+
+                    <div
+                        v-if="support.proof.available"
+                        class="mt-3 rounded-xl border border-gray-200 p-3"
+                    >
+                        <p
+                            class="flex items-center gap-1.5 text-[12px] font-medium text-sm-navy"
+                        >
+                            <Paperclip class="size-3.5 text-gray-400" />
+                            {{ support.proof.label ?? 'Bukti bantuan' }}
+                        </p>
+                        <p class="mt-0.5 text-[11px] text-gray-500">
+                            Diunggah
+                            {{ formatDate(support.proof.uploadedAt) }}
+                        </p>
+                        <button
+                            type="button"
+                            class="mt-2 inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 px-2.5 text-[11px] font-medium text-sm-navy transition-colors hover:bg-gray-50"
+                            @click="openProof"
+                        >
+                            <Download class="size-3.5" />
+                            Lihat Bukti
+                        </button>
+                    </div>
+
+                    <div class="mt-3 border-t border-gray-100 pt-3">
+                        <h3 class="text-[12px] font-semibold text-sm-navy">
+                            {{
+                                support.proof.available
+                                    ? 'Ganti Bukti Bantuan'
+                                    : 'Unggah Bukti Bantuan'
+                            }}
+                        </h3>
+                        <p
+                            class="mt-0.5 text-[11px] leading-relaxed text-gray-500"
+                        >
+                            {{
+                                support.supportType === 'Dana'
+                                    ? 'Unggah bukti transfer dana.'
+                                    : support.supportType === 'Barang'
+                                      ? 'Unggah berita serah terima barang.'
+                                      : 'Unggah bukti bantuan jasa.'
+                            }}
+                            PDF/JPG/PNG, maks.
+                            {{ (proofConfig.max_kb / 1024).toFixed(0) }} MB.
+                        </p>
+
+                        <input
+                            ref="proofInput"
+                            type="file"
+                            class="hidden"
+                            :accept="proofAccept"
+                            @change="onProofChange"
+                        />
+
+                        <div class="mt-2 space-y-2">
+                            <input
+                                v-model="proofLabel"
+                                type="text"
+                                maxlength="100"
+                                class="h-9 w-full rounded-lg border border-gray-200 px-2.5 text-[12px] text-sm-navy"
+                                :placeholder="
+                                    support.supportType === 'Dana'
+                                        ? 'Bukti transfer'
+                                        : support.supportType === 'Barang'
+                                          ? 'Berita serah terima'
+                                          : 'Bukti bantuan jasa'
+                                "
+                            />
+                            <button
+                                type="button"
+                                class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-[12px] font-medium text-sm-navy transition-colors hover:bg-gray-50"
+                                @click="pickProof"
+                            >
+                                <Upload class="size-3.5" />
+                                {{
+                                    proofFile
+                                        ? proofFile.name
+                                        : 'Pilih File Bukti'
+                                }}
+                            </button>
+                            <p
+                                v-if="proofError"
+                                class="text-[11px] text-red-600"
+                            >
+                                {{ proofError }}
+                            </p>
+                            <button
+                                type="button"
+                                class="inline-flex h-9 w-full items-center justify-center gap-1.5 rounded-lg bg-emerald-600 text-[12px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-60"
+                                :disabled="proofUploading"
+                                @click="submitProof"
+                            >
+                                <Upload class="size-3.5" />
+                                {{
+                                    proofUploading
+                                        ? 'Mengunggah...'
+                                        : 'Unggah Bukti'
+                                }}
+                            </button>
+                        </div>
+                    </div>
+                </section>
+
                 <section
                     v-if="!isFinal"
                     class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
@@ -395,15 +620,17 @@ const offerStatusStyle: Record<string, string> = {
                                 v-model="supportType"
                                 class="mt-1 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px] text-sm-navy"
                             >
-                                <option value="Dana">Dana</option>
-                                <option value="Produk">Produk</option>
-                                <option value="Dana & produk">
-                                    Dana & produk
+                                <option
+                                    v-for="type in supportTypes"
+                                    :key="type"
+                                    :value="type"
+                                >
+                                    {{ type }}
                                 </option>
-                                <option value="Jasa">Jasa</option>
                             </select>
                         </label>
                         <label
+                            v-if="supportType === 'Dana'"
                             class="block text-[11px] font-medium text-gray-600"
                         >
                             Nominal (Rp)
@@ -415,11 +642,38 @@ const offerStatusStyle: Record<string, string> = {
                                 placeholder="Contoh: 25000000"
                             />
                         </label>
+                        <label
+                            v-else
+                            class="block text-[11px] font-medium text-gray-600"
+                        >
+                            {{
+                                supportType === 'Barang'
+                                    ? 'Nama barang bantuan'
+                                    : 'Bentuk bantuan jasa'
+                            }}
+                            <input
+                                v-model="supportDetail"
+                                type="text"
+                                maxlength="255"
+                                class="mt-1 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px] text-sm-navy"
+                                :placeholder="
+                                    supportType === 'Barang'
+                                        ? 'Contoh: 50 unit hamper'
+                                        : 'Contoh: diskon 20% untuk peserta'
+                                "
+                            />
+                        </label>
                         <p
                             v-if="errors.amount"
                             class="text-[11px] text-red-600"
                         >
                             {{ errors.amount }}
+                        </p>
+                        <p
+                            v-if="errors.detail"
+                            class="text-[11px] text-red-600"
+                        >
+                            {{ errors.detail }}
                         </p>
                         <label
                             class="block text-[11px] font-medium text-gray-600"

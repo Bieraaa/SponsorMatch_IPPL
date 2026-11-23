@@ -3,8 +3,10 @@
 namespace App\Http\Controllers;
 
 use App\Models\Campaign;
+use App\Models\Offer;
 use App\Models\Proposal;
 use App\Models\SponsorMatch;
+use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyMatchingService;
@@ -13,6 +15,7 @@ use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -24,12 +27,16 @@ use Inertia\Response;
  *   → Gemini → validasi → simpan di `matches` (direction company_to_eo)
  *   → tampilkan 6 per halaman.
  *
- * Tombol "Ajukan Penawaran" memakai alur yang SUDAH ADA: membuat/menemukan
- * baris `trackingpipeline` lalu membuka halaman penawaran sponsor. Tidak ada
- * jalur penawaran baru yang menduplikasi fitur lama.
+ * Tombol "Lihat Proposal" menampilkan isi proposal langsung di halaman
+ * (tanpa unduh). Saat perusahaan mengonfirmasi bantuan, sistem mencatat
+ * bentuk bantuan (dana/barang/jasa) di `support_confirmations`, lalu
+ * bukti transfer / berita serah terima / bukti jasa diunggah setelahnya.
  */
 class CompanyRecommendationController extends Controller
 {
+    /** Bentuk bantuan yang didukung pada konfirmasi perusahaan. */
+    public const SUPPORT_TYPES = ['Dana', 'Barang', 'Jasa'];
+
     public function __construct(
         private readonly CompanyMatchingService $matching,
     ) {}
@@ -99,12 +106,11 @@ class CompanyRecommendationController extends Controller
     }
 
     /**
-     * Ajukan penawaran atas proposal yang direkomendasikan.
+     * Konfirmasi bantuan atas proposal yang direkomendasikan.
      *
-     * Langkah ini hanya menyiapkan `trackingpipeline` (initiatedBy =
-     * Perusahaan). Pengajuan penawaran (nominal, jenis dukungan, pesan)
-     * tetap dilakukan di halaman sponsor/proposals/{tracking} yang sudah
-     * tersedia, sehingga validasi & status pipeline tidak diduplikasi.
+     * Selain menyiapkan `trackingpipeline`, endpoint ini mencatat bentuk
+     * bantuan yang dipilih perusahaan. Bukti penyaluran TIDAK diunggah di
+     * sini — form bukti baru muncul setelah konfirmasi tersimpan.
      */
     public function interest(Request $request, Proposal $proposal): RedirectResponse
     {
@@ -120,8 +126,25 @@ class CompanyRecommendationController extends Controller
 
         abort_unless($proposal->status === 'published' && $proposal->deleteAt === null, 404);
 
+        // Nominal boleh dikirim dengan pemisah ribuan dari browser.
+        $rawAmount = $request->input('amount');
+
+        if (is_string($rawAmount) && preg_replace('/\D/', '', $rawAmount) !== '') {
+            $request->merge(['amount' => (int) preg_replace('/\D/', '', $rawAmount)]);
+        }
+
         $validated = $request->validate([
             'campaign_id' => ['nullable', 'integer', 'exists:campaign,idCampaign'],
+            'support_type' => ['required', 'string', 'in:'.implode(',', self::SUPPORT_TYPES)],
+            'amount' => ['nullable', 'required_if:support_type,Dana', 'integer', 'min:1'],
+            'item_name' => ['nullable', 'required_if:support_type,Barang', 'string', 'max:255'],
+            'service_form' => ['nullable', 'required_if:support_type,Jasa', 'string', 'max:255'],
+            'message' => ['nullable', 'string', 'max:1000'],
+        ], [
+            'support_type.required' => 'Pilih bentuk bantuan terlebih dahulu.',
+            'amount.required_if' => 'Nominal bantuan dana wajib diisi.',
+            'item_name.required_if' => 'Nama barang bantuan wajib diisi.',
+            'service_form.required_if' => 'Bentuk bantuan jasa wajib diisi (mis. diskon 20%).',
         ]);
 
         $campaign = null;
@@ -139,7 +162,41 @@ class CompanyRecommendationController extends Controller
             }
         }
 
-        $tracking = DB::transaction(function () use ($proposal, $company, $campaign): TrackingPipeline {
+        $existing = TrackingPipeline::query()
+            ->where('idProposal', $proposal->idProposal)
+            ->where('company_user_id', $company->id)
+            ->first();
+
+        if ($existing !== null && $existing->supportConfirmation()->exists()) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Bantuan untuk proposal ini sudah dikonfirmasi. Unggah bukti pada halaman detail proposal.',
+            ]);
+
+            return to_route('sponsor.proposals.show', $existing);
+        }
+
+        if ($existing !== null && in_array($existing->stage, ['deal', 'waiting_report', 'done', 'rejected'], true)) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Proposal ini sudah selesai diproses dan tidak bisa dikonfirmasi lagi.',
+            ]);
+
+            return back();
+        }
+
+        $message = filled($validated['message'] ?? null)
+            ? trim((string) $validated['message'])
+            : null;
+
+        $details = match ($validated['support_type']) {
+            'Dana' => 'Bantuan dana Rp'.number_format((int) $validated['amount'], 0, ',', '.'),
+            'Barang' => 'Bantuan barang: '.trim((string) $validated['item_name']),
+            'Jasa' => 'Bantuan jasa: '.trim((string) $validated['service_form']),
+            default => null,
+        };
+
+        $tracking = DB::transaction(function () use ($proposal, $company, $campaign, $validated, $message, $details): TrackingPipeline {
             $tracking = TrackingPipeline::firstOrCreate(
                 [
                     'idProposal' => $proposal->idProposal,
@@ -149,20 +206,56 @@ class CompanyRecommendationController extends Controller
                     'idCampaign' => $campaign?->idCampaign,
                     'stage' => 'sent',
                     'initiatedBy' => 'Perusahaan',
-                    'message' => null,
+                    'message' => $message,
                 ],
             );
 
-            if (! $tracking->wasRecentlyCreated && $campaign !== null && $tracking->idCampaign === null) {
-                $tracking->update(['idCampaign' => $campaign->idCampaign]);
+            $updates = ['stage' => 'deal'];
+
+            if ($campaign !== null && $tracking->idCampaign === null) {
+                $updates['idCampaign'] = $campaign->idCampaign;
             }
+
+            if ($message !== null && blank($tracking->message)) {
+                $updates['message'] = $message;
+            }
+
+            $tracking->update($updates);
+
+            // Tandai penawaran lain yang masih terbuka sebagai ditutup, lalu
+            // catat penawaran yang disetujui sebagai dasar kerja sama.
+            $tracking->offers()
+                ->whereIn('status', ['pending', 'counter'])
+                ->update(['status' => 'rejected', 'rejectReason' => 'Bantuan lain telah dikonfirmasi perusahaan.']);
+
+            Offer::create([
+                'idTracking' => $tracking->idTracking,
+                'from_user_id' => $company->id,
+                'support_type' => $validated['support_type'],
+                'amount' => $validated['support_type'] === 'Dana' ? (int) $validated['amount'] : null,
+                'description' => $message,
+                'benefits' => $details,
+                'status' => 'accepted',
+            ]);
+
+            SupportConfirmation::updateOrCreate(
+                ['idTracking' => $tracking->idTracking],
+                [
+                    'support_type' => $validated['support_type'],
+                    'amount' => $validated['support_type'] === 'Dana' ? (int) $validated['amount'] : null,
+                    'item_name' => $validated['support_type'] === 'Barang' ? trim((string) $validated['item_name']) : null,
+                    'service_form' => $validated['support_type'] === 'Jasa' ? trim((string) $validated['service_form']) : null,
+                    'notes' => $message,
+                    'confirmed_by' => $company->id,
+                ],
+            );
 
             return $tracking;
         });
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => 'Minat Anda dicatat. Lengkapi detail penawaran pada halaman berikut.',
+            'message' => 'Bantuan berhasil dikonfirmasi. Silakan unggah bukti transfer / berita serah terima / bukti jasa pada halaman berikut.',
         ]);
 
         return to_route('sponsor.proposals.show', $tracking);
@@ -201,6 +294,7 @@ class CompanyRecommendationController extends Controller
             ->keyBy('idCampaign');
 
         $trackings = TrackingPipeline::query()
+            ->with('supportConfirmation')
             ->where('company_user_id', $company->id)
             ->whereIn('idProposal', $proposals->keys()->all())
             ->get()
@@ -220,6 +314,8 @@ class CompanyRecommendationController extends Controller
                 $tracking = $trackings->get((int) $proposal->idProposal);
 
                 $source = $campaign !== null ? 'campaign' : 'profile';
+                $support = $tracking?->supportConfirmation;
+                $documentPath = (string) $proposal->file_path;
 
                 return [
                     'proposal_id' => (int) $proposal->idProposal,
@@ -230,10 +326,14 @@ class CompanyRecommendationController extends Controller
                     'location' => $proposal->location,
                     'start_date' => $proposal->start_date?->toDateString(),
                     'end_date' => $proposal->end_date?->toDateString(),
+                    'event_ended' => $proposal->end_date !== null && $proposal->end_date->copy()->endOfDay()->isPast(),
+                    'target_audience' => $proposal->target_audience,
                     'budget_min' => (int) $proposal->budgetMin,
                     'budget_max' => (int) $proposal->budgetMax,
                     'need_type' => $proposal->needType,
                     'benefits' => $proposal->benefits,
+                    'document_available' => $documentPath !== ''
+                        && (Storage::disk('local')->exists($documentPath) || Storage::disk('public')->exists($documentPath)),
                     'score' => (int) $match->score,
                     'source' => $source,
                     'source_label' => $source === 'campaign' ? 'Berdasarkan Campaign' : 'Berdasarkan Profil',
@@ -250,6 +350,17 @@ class CompanyRecommendationController extends Controller
                         : null,
                     'already_contacted' => $tracking !== null,
                     'tracking_id' => $tracking?->idTracking,
+                    'tracking_stage' => $tracking?->stage,
+                    'can_confirm' => $tracking === null
+                        || ($support === null && ! in_array($tracking->stage, ['deal', 'waiting_report', 'done', 'rejected'], true)),
+                    'support_confirmation' => $support !== null
+                        ? [
+                            'support_type' => $support->support_type,
+                            'summary' => $support->summary(),
+                            'has_proof' => filled($support->proof_path),
+                        ]
+                        : null,
+                    'support_types' => self::SUPPORT_TYPES,
                 ];
             })
             ->filter()

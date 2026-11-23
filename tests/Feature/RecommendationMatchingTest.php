@@ -325,7 +325,10 @@ class RecommendationMatchingTest extends TestCase
             ->assertOk();
 
         $response = $this->actingAs($company)
-            ->post(route('company.recommendations.interest', $proposal));
+            ->post(route('company.recommendations.interest', $proposal), [
+                'support_type' => 'Dana',
+                'amount' => 25_000_000,
+            ]);
 
         $tracking = TrackingPipeline::query()
             ->where('idProposal', $proposal->idProposal)
@@ -334,12 +337,16 @@ class RecommendationMatchingTest extends TestCase
 
         $this->assertNotNull($tracking);
         $this->assertSame('Perusahaan', $tracking->initiatedBy);
-        $this->assertSame('sent', $tracking->stage);
+        // Konfirmasi bantuan langsung menandai kerja sama sebagai deal.
+        $this->assertSame('deal', $tracking->stage);
         $response->assertRedirect(route('sponsor.proposals.show', $tracking));
 
         // Menekan tombol dua kali tidak membuat baris tracking ganda.
         $this->actingAs($company)
-            ->post(route('company.recommendations.interest', $proposal))
+            ->post(route('company.recommendations.interest', $proposal), [
+                'support_type' => 'Dana',
+                'amount' => 25_000_000,
+            ])
             ->assertRedirect();
 
         $this->assertSame(1, TrackingPipeline::query()

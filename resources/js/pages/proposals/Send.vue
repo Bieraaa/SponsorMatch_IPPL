@@ -19,6 +19,8 @@ type ProposalInfo = {
     nomor: string;
     title: string;
     kategori: string | null;
+    endDate: string | null;
+    eventEnded: boolean;
 };
 
 const props = defineProps<{
@@ -110,6 +112,22 @@ function submit(): void {
             <p class="mt-2 text-sm text-sm-card/70">
                 {{ proposal.kategori ?? '-' }}
             </p>
+            <p class="mt-1 text-xs text-sm-card/60">
+                Event berakhir
+                {{
+                    proposal.endDate
+                        ? new Date(proposal.endDate).toLocaleDateString(
+                              'id-ID',
+                              {
+                                  day: '2-digit',
+                                  month: 'long',
+                                  year: 'numeric',
+                              },
+                          )
+                        : '-'
+                }}. Kamu masih bisa mengirim ke perusahaan baru sampai tanggal
+                tersebut selesai.
+            </p>
         </header>
 
         <section
@@ -123,8 +141,9 @@ function submit(): void {
                         Pilih Sponsor
                     </h2>
                     <p class="mt-1 text-xs text-gray-500">
-                        Kirim proposal ini ke sponsor terpilih. Sponsor yang
-                        belum pernah dikirimi bisa dipilih.
+                        Pilih perusahaan yang BELUM pernah dikirimi. Perusahaan
+                        yang sudah menerima proposal ini hanya bisa di-follow up
+                        dari halaman Proposal Saya.
                     </p>
                 </div>
                 <input
