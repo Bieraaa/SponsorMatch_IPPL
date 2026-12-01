@@ -1,5 +1,6 @@
 import { createInertiaApp } from '@inertiajs/vue3';
 import { initializeTheme } from '@/composables/useAppearance';
+import AdminLayout from '@/layouts/AdminLayout.vue';
 import AppLayout from '@/layouts/AppLayout.vue';
 import AuthLayout from '@/layouts/AuthLayout.vue';
 import SettingsLayout from '@/layouts/settings/Layout.vue';
@@ -25,6 +26,13 @@ void createInertiaApp({
             case name === 'auth/register/perusahaan/Index':
             case name === 'auth/otp/Index':
                 return null;
+            // Halaman status & verifikasi adalah halaman berdiri sendiri
+            // (tanpa sidebar fitur yang justru sedang diblokir).
+            case name.startsWith('account/'):
+            case name.startsWith('verification/'):
+                return null;
+            case name.startsWith('admin/'):
+                return AdminLayout;
             case name.startsWith('auth/'):
                 return AuthLayout;
             case name.startsWith('settings/'):

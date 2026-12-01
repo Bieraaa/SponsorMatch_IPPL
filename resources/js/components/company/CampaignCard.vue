@@ -2,6 +2,7 @@
 import {
     CalendarDays,
     Megaphone,
+    Pause,
     Pencil,
     Play,
     Power,
@@ -31,7 +32,10 @@ const props = withDefaults(
 
 const emit = defineEmits<{
     edit: [campaign: CompanyCampaign];
-    status: [campaign: CompanyCampaign, status: 'active' | 'draft' | 'close'];
+    status: [
+        campaign: CompanyCampaign,
+        status: 'active' | 'draft' | 'paused' | 'close',
+    ];
     end: [campaign: CompanyCampaign];
 }>();
 
@@ -59,25 +63,22 @@ const period = computed(
         )}`,
 );
 
-const statusLabel = computed(() => {
-    if (props.campaign.status === 'active' && props.campaign.is_active) {
-        return 'Aktif';
-    }
+const isEnded = computed(() => props.campaign.effective_status === 'ended');
 
-    if (props.campaign.status === 'draft') {
-        return 'Draft';
-    }
-
-    return 'Selesai';
-});
+// Label berasal dari backend: `close` dan campaign kedaluwarsa → "Selesai".
+const statusLabel = computed(() => props.campaign.status_label);
 
 const statusTone = computed(() => {
-    if (props.campaign.status === 'active' && props.campaign.is_active) {
+    if (props.campaign.effective_status === 'active') {
         return 'bg-emerald-50 text-emerald-700';
     }
 
-    if (props.campaign.status === 'draft') {
+    if (props.campaign.effective_status === 'draft') {
         return 'bg-amber-50 text-amber-700';
+    }
+
+    if (props.campaign.effective_status === 'paused') {
+        return 'bg-violet-50 text-violet-700';
     }
 
     return 'bg-gray-100 text-sm-card/70';
@@ -95,7 +96,9 @@ const canActivate = computed(() => {
 });
 
 const isActive = computed(
-    () => props.campaign.status === 'active' && props.campaign.is_active,
+    () =>
+        props.campaign.effective_status === 'active' &&
+        props.campaign.is_active,
 );
 </script>
 
@@ -213,7 +216,7 @@ const isActive = computed(
                 </button>
 
                 <button
-                    v-if="!isActive && campaign.status !== 'close'"
+                    v-if="!isActive && !isEnded"
                     type="button"
                     class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-emerald-600 px-3 text-[11px] font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:opacity-50"
                     :disabled="busy || !canActivate"
@@ -231,6 +234,17 @@ const isActive = computed(
                 <button
                     v-if="isActive"
                     type="button"
+                    class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-violet-200 px-3 text-[11px] font-semibold text-violet-700 transition-colors hover:bg-violet-50 disabled:opacity-50"
+                    :disabled="busy"
+                    @click="emit('status', campaign, 'paused')"
+                >
+                    <Pause class="h-3.5 w-3.5" />
+                    Jeda
+                </button>
+
+                <button
+                    v-if="isActive || campaign.effective_status === 'paused'"
+                    type="button"
                     class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-amber-200 px-3 text-[11px] font-semibold text-amber-700 transition-colors hover:bg-amber-50 disabled:opacity-50"
                     :disabled="busy"
                     @click="emit('status', campaign, 'draft')"
@@ -240,7 +254,7 @@ const isActive = computed(
                 </button>
 
                 <button
-                    v-if="campaign.status !== 'close'"
+                    v-if="!isEnded"
                     type="button"
                     class="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 px-3 text-[11px] font-semibold text-sm-red transition-colors hover:bg-red-50 disabled:opacity-50"
                     :disabled="busy"

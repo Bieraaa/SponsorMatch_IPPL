@@ -26,8 +26,7 @@ class OtpNotification extends Notification
         public string $code,
         public string $purpose = OtpService::PURPOSE_REGISTER,
         public int $ttlSeconds = OtpService::TTL_SECONDS,
-    ) {
-    }
+    ) {}
 
     /**
      * @return array<int, string>

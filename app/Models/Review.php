@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * Ulasan antar pengguna setelah kerja sama (tabel `riviews`).
@@ -21,8 +22,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $to_user_id
  * @property int $rating
  * @property string|null $comment
- * @property \Illuminate\Support\Carbon $createdAt
- * @property \Illuminate\Support\Carbon|null $updateAt
+ * @property Carbon $createdAt
+ * @property Carbon|null $updateAt
  */
 #[Fillable([
     'idTracking',
@@ -68,7 +69,7 @@ class Review extends Model
      */
     public function fromUser(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'from_user_id', 'id') ->withTrashed() ;
+        return $this->belongsTo(User::class, 'from_user_id', 'id')->withTrashed();
     }
 
     /**

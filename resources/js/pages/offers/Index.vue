@@ -15,6 +15,7 @@ import {
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
+import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
 import {
     Dialog,
     DialogContent,
@@ -37,6 +38,19 @@ type OfferItem = {
     description: string | null;
     benefits: string | null;
     reject_reason: string | null;
+    event_ids: number[];
+    events: {
+        id: number;
+        title: string;
+        type: string | null;
+        budget_needed: number | null;
+    }[];
+    available_events: {
+        id: number;
+        title: string;
+        type: string | null;
+        budget_needed: number | null;
+    }[];
     created_at: string | null;
     proposal: {
         id: number;
@@ -73,6 +87,7 @@ const activeFilter = ref<Filter>('all');
 const activeOffer = ref<OfferItem | null>(null);
 const mode = ref<RespondAction>('accept');
 const dialogOpen = ref(false);
+const eventIdsTouched = ref(false);
 
 const form = useForm({
     action: 'accept' as RespondAction,
@@ -81,6 +96,7 @@ const form = useForm({
     amount: '',
     message: '',
     benefits: '',
+    event_ids: [] as number[],
 });
 
 const tabs: { key: Filter; label: string }[] = [
@@ -178,7 +194,11 @@ function openRespond(offer: OfferItem, action: RespondAction): void {
     form.clearErrors();
     form.action = action;
     form.support_type = offer.support_type || 'Dana';
-    form.amount = offer.amount === null ? '' : String(offer.amount);
+    form.amount = offer.amount === null ? '' : formatRupiahInput(offer.amount);
+    form.event_ids = [...offer.event_ids];
+    // Centang awal hanya untuk tampilan. Selama tidak disentuh, payload
+    // counter sengaja TIDAK mengirim `event_ids` agar induk diwarisi.
+    eventIdsTouched.value = false;
     dialogOpen.value = true;
 }
 
@@ -196,6 +216,17 @@ function submit(): void {
     if (activeOffer.value === null) {
         return;
     }
+
+    form.transform((data) => {
+        if (mode.value === 'counter' && !eventIdsTouched.value) {
+            const payload: Record<string, unknown> = { ...data };
+            delete payload.event_ids;
+
+            return payload;
+        }
+
+        return data;
+    });
 
     form.post(respondOffer.url(activeOffer.value.id), {
         preserveScroll: true,
@@ -491,6 +522,21 @@ function submit(): void {
                         </p>
                     </div>
 
+                    <div v-if="offer.events.length > 0" class="mt-3">
+                        <p class="text-[11px] font-semibold text-sm-card">
+                            Rangkaian yang ditawarkan
+                        </p>
+                        <div class="mt-1 flex flex-wrap gap-1.5">
+                            <span
+                                v-for="event in offer.events"
+                                :key="event.id"
+                                class="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700"
+                            >
+                                {{ event.title }}
+                            </span>
+                        </div>
+                    </div>
+
                     <p
                         v-if="offer.reject_reason"
                         class="mt-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-xs text-sm-red"
@@ -580,6 +626,20 @@ function submit(): void {
                         </ul>
                     </div>
 
+                    <div
+                        v-if="activeOffer && activeOffer.events.length > 0"
+                        class="rounded-xl border border-blue-100 bg-blue-50 px-3 py-2 text-[12px] text-blue-800"
+                    >
+                        <p class="font-semibold">Rangkaian yang ditargetkan</p>
+                        <p class="mt-0.5">
+                            {{
+                                activeOffer.events
+                                    .map((event) => event.title)
+                                    .join(', ')
+                            }}
+                        </p>
+                    </div>
+
                     <template v-if="mode === 'accept'">
                         <p
                             class="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-3 text-sm leading-relaxed text-emerald-800"
@@ -651,17 +711,63 @@ function submit(): void {
                                 </label>
                                 <input
                                     id="counter-amount"
-                                    v-model="form.amount"
-                                    type="number"
-                                    min="1"
+                                    :value="formatRupiahInput(form.amount)"
+                                    type="text"
+                                    inputmode="numeric"
                                     class="h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-sm-navy outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
-                                    placeholder="25000000"
+                                    placeholder="25.000.000"
+                                    @input="
+                                        form.amount = rupiahInputDigits(
+                                            ($event.target as HTMLInputElement)
+                                                .value,
+                                        )
+                                    "
                                 />
                                 <InputError
                                     :message="form.errors.amount"
                                     class="mt-1"
                                 />
                             </div>
+                        </div>
+
+                        <div
+                            v-if="
+                                activeOffer &&
+                                activeOffer.available_events.length > 0
+                            "
+                        >
+                            <p class="mb-1 text-xs font-semibold text-sm-navy">
+                                Rangkaian penawaran balik
+                            </p>
+                            <p class="mb-2 text-[11px] text-gray-500">
+                                Tidak menyentuh pilihan = mewarisi target induk.
+                                Kosongkan semua centang untuk menghapus target.
+                            </p>
+                            <div class="space-y-1.5">
+                                <label
+                                    v-for="event in activeOffer.available_events"
+                                    :key="event.id"
+                                    class="flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[12px]"
+                                    :class="
+                                        form.event_ids.includes(event.id)
+                                            ? 'border-sm-red bg-red-50 text-sm-red'
+                                            : 'border-gray-200 text-sm-card'
+                                    "
+                                >
+                                    <input
+                                        v-model="form.event_ids"
+                                        type="checkbox"
+                                        :value="event.id"
+                                        class="mt-0.5 size-3.5 accent-[#D0021B]"
+                                        @change="eventIdsTouched = true"
+                                    />
+                                    <span>{{ event.title }}</span>
+                                </label>
+                            </div>
+                            <InputError
+                                class="mt-1"
+                                :message="form.errors['event_ids']"
+                            />
                         </div>
 
                         <div>

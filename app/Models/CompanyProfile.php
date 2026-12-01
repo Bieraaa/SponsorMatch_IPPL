@@ -14,6 +14,16 @@ use Illuminate\Support\Facades\Storage;
  *
  * Relasi 1:1 dengan `users` — satu akun perusahaan punya tepat satu profil.
  *
+ * @property string $companyName
+ * @property string|null $industry
+ * @property string|null $description
+ * @property string|null $website
+ * @property string|null $logo_path
+ * @property int|null $sponsorship_min
+ * @property int|null $sponsorship_max
+ * @property string|null $event_types
+ * @property string|null $target_audience
+ *
  * ================== KEAMANAN DATA SENSITIF ==================
  * NPWP dan NIB adalah data legal perusahaan yang bersifat sensitif.
  * Keduanya diperlakukan berlapis:
@@ -39,6 +49,8 @@ use Illuminate\Support\Facades\Storage;
     'nib',
     'npwp',
     'industry',
+    'business_form',
+    'is_authorized_representative',
     'campaign_Target',
     'description',
     'website',
@@ -67,6 +79,7 @@ class CompanyProfile extends Model
             'npwp' => 'encrypted',
             'sponsorship_min' => 'integer',
             'sponsorship_max' => 'integer',
+            'is_authorized_representative' => 'boolean',
         ];
     }
 

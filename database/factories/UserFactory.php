@@ -2,6 +2,9 @@
 
 namespace Database\Factories;
 
+use App\Enums\AccountStatus;
+use App\Enums\UserRole;
+use App\Enums\VerificationStatus;
 use App\Models\User;
 use Illuminate\Database\Eloquent\Factories\Factory;
 use Illuminate\Support\Facades\Hash;
@@ -29,7 +32,9 @@ class UserFactory extends Factory
             'email' => fake()->unique()->safeEmail(),
             'email_verified_at' => now(),
             'password' => static::$password ??= Hash::make('password'),
-            'role' => 'eo',
+            'role' => UserRole::EventOrganizer->value,
+            'verification_status' => VerificationStatus::Verified->value,
+            'account_status' => AccountStatus::Active->value,
             'nomor_telepon' => fake()->numerify('08##########'),
             'jabatan' => fake()->jobTitle(),
             'status_subscription' => 'Reguler',
@@ -47,7 +52,46 @@ class UserFactory extends Factory
     public function company(): static
     {
         return $this->state(fn (array $attributes) => [
-            'role' => 'sponsor',
+            'role' => UserRole::Perusahaan->value,
+        ]);
+    }
+
+    /**
+     * Akun admin internal (hanya dibuat lewat seeder di aplikasi nyata).
+     */
+    public function admin(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'role' => UserRole::Admin->value,
+            'verification_status' => VerificationStatus::Verified->value,
+            'account_status' => AccountStatus::Active->value,
+            'isActive' => true,
+        ]);
+    }
+
+    /**
+     * Akun baru yang belum mengajukan verifikasi identitas.
+     */
+    public function unsubmitted(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'verification_status' => VerificationStatus::Unsubmitted->value,
+        ]);
+    }
+
+    public function suspended(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'account_status' => AccountStatus::Suspended->value,
+            'isActive' => false,
+        ]);
+    }
+
+    public function banned(): static
+    {
+        return $this->state(fn (array $attributes) => [
+            'account_status' => AccountStatus::Banned->value,
+            'isActive' => false,
         ]);
     }
 

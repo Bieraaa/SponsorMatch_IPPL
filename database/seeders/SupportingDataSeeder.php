@@ -7,8 +7,7 @@ use Illuminate\Support\Facades\DB;
 
 /**
  * Data contoh tabel pendukung: log tampilan, laporan event, follow-up,
- * notifikasi, bookmark, postingan, percobaan login, kode OTP, dan
- * pemakaian AI.
+ * notifikasi, bookmark, percobaan login, kode OTP, dan pemakaian AI.
  *
  * Sebagian tabel ini murni catatan (append-only) sehingga isinya hanya
  * contoh untuk mengisi tampilan/statistik.
@@ -67,18 +66,6 @@ class SupportingDataSeeder extends Seeder
         DB::table('bookmark')->insert([
             ['idUser' => 4, 'saved_user_id' => 1],
             ['idUser' => 5, 'saved_user_id' => 2],
-        ]);
-
-        // ---------- Post (postingan komunitas) ----------
-        DB::table('post')->insert([
-            [
-                'idUser' => 1, 'description' => 'Terima kasih untuk semua sponsor yang mendukung Festival Musik Nusantara!',
-                'imagePath' => 'posts/festival-preview.jpg', 'createdAt' => now()->subDays(1), 'updateAt' => now()->subDays(1),
-            ],
-            [
-                'idUser' => 5, 'description' => 'Kami membuka pendaftaran proposal untuk program CSR literasi digital.',
-                'imagePath' => null, 'createdAt' => now()->subHours(10), 'updateAt' => now()->subHours(10),
-            ],
         ]);
 
         // ---------- Log percobaan login (audit keamanan) ----------

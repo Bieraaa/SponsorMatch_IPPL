@@ -7,6 +7,7 @@ use App\Models\Offer;
 use App\Models\Proposal;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Services\SubscriptionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -148,6 +149,7 @@ class OfferNegotiationTest extends TestCase
     public function test_recipient_can_send_a_counter_offer_as_a_child_row(): void
     {
         $eo = User::factory()->create();
+        app(SubscriptionService::class)->grant($eo);
         $company = User::factory()->company()->create();
         $tracking = $this->tracking($this->proposal($eo), $company, 'negotiating');
 

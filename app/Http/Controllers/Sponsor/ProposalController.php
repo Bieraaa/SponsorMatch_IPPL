@@ -9,6 +9,9 @@ use App\Models\ProposalViewLog;
 use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Services\FeatureGate;
+use App\Services\OfferEventService;
+use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -19,6 +22,12 @@ use Symfony\Component\HttpFoundation\StreamedResponse;
 
 class ProposalController extends Controller
 {
+    public function __construct(
+        private readonly SubscriptionService $subscriptions,
+        private readonly FeatureGate $gate,
+        private readonly OfferEventService $offerEvents,
+    ) {}
+
     protected function success(string $message): RedirectResponse
     {
         Inertia::flash('toast', ['type' => 'success', 'message' => $message]);
@@ -71,6 +80,7 @@ class ProposalController extends Controller
                 'deal' => $items->whereIn('stage', ['deal', 'waiting_report', 'done'])->count(),
                 'rejected' => $items->where('stage', 'rejected')->count(),
             ],
+            'usage' => $this->subscriptions->usage($user, 'offer_send'),
         ]);
     }
 
@@ -82,7 +92,8 @@ class ProposalController extends Controller
         $tracking->load([
             'proposal.user',
             'proposal.kategori',
-            'offers' => fn ($query) => $query->orderByDesc('createdAt'),
+            'proposal.events',
+            'offers' => fn ($query) => $query->with('events')->orderByDesc('createdAt'),
             'followUps',
             'supportConfirmation',
             'campaign',
@@ -143,6 +154,12 @@ class ProposalController extends Controller
                     'itemName' => $support->item_name,
                     'serviceForm' => $support->service_form,
                     'notes' => $support->notes,
+                    'eventIds' => $support->event_ids ?? [],
+                    'events' => collect($support->event_ids ?? [])
+                        ->map(fn (int $id): ?string => $proposal->events->firstWhere('id', $id)?->title)
+                        ->filter()
+                        ->values()
+                        ->all(),
                     'confirmedAt' => $support->createdAt?->toIso8601String(),
                     'proof' => [
                         'available' => filled($support->proof_path),
@@ -153,6 +170,7 @@ class ProposalController extends Controller
                 ]
                 : null,
             'supportTypes' => ['Dana', 'Barang', 'Jasa'],
+            'eventOptions' => $this->offerEvents->options($proposal),
             'proofConfig' => [
                 'max_kb' => (int) ($proofConfig['max_kb'] ?? 5120),
                 'extensions' => $proofConfig['extensions'] ?? ['pdf', 'jpg', 'jpeg', 'png'],
@@ -165,8 +183,11 @@ class ProposalController extends Controller
                 'status' => $offer->status,
                 'statusLabel' => $this->offerLabel($offer->status),
                 'message' => $offer->description,
+                'eventIds' => $this->offerEvents->idsFor($offer),
+                'events' => $this->offerEvents->targets($offer),
                 'createdAt' => $offer->createdAt?->toIso8601String(),
             ])->values(),
+            'usage' => $this->subscriptions->usage($user, 'offer_send'),
         ]);
     }
 
@@ -179,26 +200,49 @@ class ProposalController extends Controller
             return $this->error('Proposal ini sudah selesai diproses.');
         }
 
+        $proposal = $tracking->proposal;
+        abort_if($proposal === null, 404);
+
+        $rawAmount = $request->input('amount');
+        if (is_string($rawAmount) && preg_replace('/\D/', '', $rawAmount) !== '') {
+            $request->merge(['amount' => (int) preg_replace('/\D/', '', $rawAmount)]);
+        }
+
         $validated = $request->validate([
             'support_type' => ['required', 'string', 'in:Dana,Barang,Jasa,Produk,Dana & produk'],
             'amount' => ['nullable', 'required_unless:support_type,Barang,Jasa', 'integer', 'min:1'],
             'detail' => ['nullable', 'required_if:support_type,Barang,Jasa', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:1000'],
+            ...$this->offerEvents->rules($proposal),
         ], [
             'amount.required_unless' => 'Nominal bantuan wajib diisi untuk bentuk dana/produk.',
             'detail.required_if' => 'Isi nama barang atau bentuk jasa bantuan.',
         ]);
 
-        DB::transaction(function () use ($tracking, $user, $validated) {
-            Offer::create([
+        DB::transaction(function () use ($tracking, $proposal, $user, $validated) {
+            $lockedUser = User::query()
+                ->whereKey($user->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $offer = Offer::create([
                 'idTracking' => $tracking->idTracking,
-                'from_user_id' => $user->id,
+                'from_user_id' => $lockedUser->id,
+                'origin' => 'direct_offer',
                 'support_type' => $validated['support_type'],
                 'amount' => isset($validated['amount']) ? (int) $validated['amount'] : null,
                 'description' => $validated['message'] ?? null,
                 'benefits' => $validated['detail'] ?? null,
                 'status' => 'pending',
             ]);
+
+            $this->offerEvents->sync(
+                $proposal,
+                $offer,
+                $this->offerEvents->normalize($validated['event_ids'] ?? []),
+            );
+
+            $this->gate->consume($lockedUser, 'offer_send', 'offer', $offer->idOffer);
 
             if (in_array($tracking->stage, ['sent', 'viewed'], true)) {
                 $tracking->update(['stage' => 'negotiating']);
@@ -233,22 +277,28 @@ class ProposalController extends Controller
 
             /*
              * Saat disetujui, siapkan konfirmasi bantuan agar form bukti
-             * langsung tersedia. Bentuk bantuan diambil dari penawaran
-             * terakhir bila ada; tanpa penawaran, konfirmasi dibuat kosong
-             * dan bisa dilengkapi lewat form bukti.
+             * langsung tersedia. Target selalu diambil dari pivot offer_events
+             * penawaran terakhir, termasuk bila konfirmasinya sudah ada.
              */
-            if ($accepted && ! $tracking->supportConfirmation()->exists()) {
+            if ($accepted) {
                 $offer = $tracking->offers()->orderByDesc('createdAt')->first();
+                $confirmation = $tracking->supportConfirmation()->first();
 
-                SupportConfirmation::create([
-                    'idTracking' => $tracking->idTracking,
-                    'support_type' => $this->normalizeSupportType($offer?->support_type),
-                    'amount' => $offer?->amount,
-                    'item_name' => $offer?->support_type === 'Barang' ? $offer?->benefits : null,
-                    'service_form' => $offer?->support_type === 'Jasa' ? $offer?->benefits : null,
-                    'notes' => $offer?->description,
-                    'confirmed_by' => $tracking->company_user_id,
-                ]);
+                if ($confirmation === null) {
+                    $confirmation = SupportConfirmation::create([
+                        'idTracking' => $tracking->idTracking,
+                        'support_type' => $this->normalizeSupportType($offer?->support_type),
+                        'amount' => $offer?->amount,
+                        'item_name' => $offer?->support_type === 'Barang' ? $offer?->benefits : null,
+                        'service_form' => $offer?->support_type === 'Jasa' ? $offer?->benefits : null,
+                        'notes' => $offer?->description,
+                        'confirmed_by' => $tracking->company_user_id,
+                    ]);
+                }
+
+                if ($offer !== null) {
+                    $this->offerEvents->recordDeal($confirmation, $offer);
+                }
             }
         });
 

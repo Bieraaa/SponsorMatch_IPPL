@@ -4,6 +4,7 @@ import { useMediaQuery } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import ProposalDetailContent from '@/components/proposals/ProposalDetailContent.vue';
 import {
+    destroy as destroyProposal,
     dokumen,
     publish as publishRoute,
     send as sendForm,
@@ -94,6 +95,25 @@ function followUp(): void {
         router.post(tindakLanjut(trackingId), {}, { preserveScroll: true });
     }
 }
+
+function destroy(): void {
+    if (!props.detail?.actions.canDelete) {
+        return;
+    }
+
+    if (
+        !window.confirm(
+            `Hapus proposal "${props.detail.title}"? Proposal yang sudah dikirim tetapi belum diterima juga akan ikut terhapus.`,
+        )
+    ) {
+        return;
+    }
+
+    router.delete(destroyProposal.url(props.detail.id), {
+        preserveScroll: true,
+        onSuccess: () => emit('close'),
+    });
+}
 </script>
 
 <template>
@@ -151,6 +171,7 @@ function followUp(): void {
                     @toggle-report="showReport = !showReport"
                     @publish="publish"
                     @send="openSend"
+                    @delete="destroy"
                 />
             </div>
         </div>

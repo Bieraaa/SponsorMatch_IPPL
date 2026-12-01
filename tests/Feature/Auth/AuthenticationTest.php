@@ -65,16 +65,17 @@ class AuthenticationTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_inactive_users_can_not_authenticate()
+    public function test_suspended_users_can_authenticate_but_are_sent_to_status_page()
     {
-        $user = User::factory()->create(['isActive' => false]);
+        $user = User::factory()->suspended()->create();
 
-        $this->post(route('login.store'), [
+        $response = $this->post(route('login.store'), [
             'email' => $user->email,
             'password' => 'password',
         ]);
 
-        $this->assertGuest();
+        $this->assertAuthenticatedAs($user);
+        $response->assertRedirect(route('account.status'));
     }
 
     public function test_successful_login_records_last_login_and_attempt()

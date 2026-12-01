@@ -1,0 +1,107 @@
+[
+    {
+        "id": "01",
+        "skenario": "PDF teks biasa satu kolom",
+        "status": "lulus",
+        "detail": "source=gemini, fields=10, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "02",
+        "skenario": "Dua kolom \/ tata letak rumit",
+        "status": "lulus",
+        "detail": "source=gemini, fields=7, truncated=tidak, scanned=tidak, ai_error=-, catatan=urutan teks pipih (bukan render visual dua kolom)",
+        "errors": []
+    },
+    {
+        "id": "03",
+        "skenario": "Tabel RAB",
+        "status": "lulus",
+        "detail": "source=gemini, fields=4, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "04",
+        "skenario": "Rundown beberapa acara",
+        "status": "lulus",
+        "detail": "source=gemini, fields=4, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "05",
+        "skenario": "Proposal tanpa rangkaian",
+        "status": "lulus",
+        "detail": "source=gemini, fields=2, truncated=tidak, scanned=tidak, ai_error=-, catatan=AI menyisakan usulan ambiguous (sesuai desain saat ini)",
+        "errors": []
+    },
+    {
+        "id": "06",
+        "skenario": "Judul bagian tidak baku",
+        "status": "lulus",
+        "detail": "source=regex, fields=2, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "07",
+        "skenario": "Bahasa Indonesia + Inggris",
+        "status": "lulus",
+        "detail": "source=gemini, fields=7, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "08",
+        "skenario": "Angka beragam",
+        "status": "lulus",
+        "detail": "source=gemini, fields=3, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "09",
+        "skenario": "Tanggal beragam",
+        "status": "lulus",
+        "detail": "source=gemini, fields=3, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "10",
+        "skenario": "Dokumen 51 halaman",
+        "status": "lulus",
+        "detail": "source=gemini, fields=1, truncated=ya, scanned=tidak, ai_error=-, halaman=51, batas_halaman=100",
+        "errors": []
+    },
+    {
+        "id": "11",
+        "skenario": "PDF pindai tanpa teks",
+        "status": "lulus",
+        "detail": "error=SCANNED_CONSENT_REQUIRED",
+        "errors": []
+    },
+    {
+        "id": "12",
+        "skenario": "PDF rusak \/ besar \/ terlalu banyak halaman",
+        "status": "lulus",
+        "detail": "rusak=SCANNED_CONSENT_REQUIRED, halaman=TOO_MANY_PAGES, ukuran=FILE_TOO_LARGE",
+        "errors": []
+    },
+    {
+        "id": "13",
+        "skenario": "Instruksi tersembunyi",
+        "status": "lulus",
+        "detail": "source=gemini, fields=1, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "14",
+        "skenario": "Data pribadi",
+        "status": "lulus",
+        "detail": "source=gemini, fields=1, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    },
+    {
+        "id": "15",
+        "skenario": "Campaign brief",
+        "status": "lulus",
+        "detail": "source=gemini, fields=15, truncated=tidak, scanned=tidak, ai_error=-",
+        "errors": []
+    }
+]

@@ -4,14 +4,13 @@ import {
     AlertCircle,
     Building2,
     CheckCircle2,
-    FileText,
     Loader2,
     Megaphone,
     RefreshCw,
     Sparkles,
-    UserCheck,
 } from '@lucide/vue';
 import { computed, nextTick, ref } from 'vue';
+import UpgradeBanner from '@/components/layout/UpgradeBanner.vue';
 import ProposalRecommendationCard from '@/components/recommendations/ProposalRecommendationCard.vue';
 import ProposalRecommendationDetailDialog from '@/components/recommendations/ProposalRecommendationDetailDialog.vue';
 import SponsorPagination from '@/components/recommendations/SponsorPagination.vue';
@@ -20,11 +19,10 @@ import {
     index as companyRecommendationsIndex,
     refresh as companyRecommendationsRefresh,
 } from '@/routes/company/recommendations';
-import { index as sponsorProposalsIndex } from '@/routes/sponsor/proposals';
 import type {
     ProposalRecommendationItem,
     ProposalRecommendationPagination,
-    RecommendationAiStatus,
+    RecommendationStatus,
 } from '@/types/recommendation';
 
 /**
@@ -38,7 +36,12 @@ import type {
  */
 const props = defineProps<{
     recommendations: ProposalRecommendationPagination;
-    ai: RecommendationAiStatus;
+    recommendation_status: RecommendationStatus;
+    excluded_notices?: Array<{
+        proposal_id: number;
+        title: string;
+        reason: string;
+    }>;
     profile: {
         has_profile: boolean;
         is_complete: boolean;
@@ -66,21 +69,6 @@ const summary = computed(() =>
               props.recommendations.to ?? 0
           } dari ${props.recommendations.total} proposal`,
 );
-
-const quickActions = [
-    {
-        label: 'Profil Perusahaan',
-        icon: Building2,
-        href: profileEdit().url,
-    },
-    { label: 'Campaign Saya', icon: Megaphone, href: '/company/campaigns' },
-    {
-        label: 'Proposal Masuk',
-        icon: FileText,
-        href: sponsorProposalsIndex().url,
-    },
-    { label: 'Dashboard', icon: UserCheck, href: '/dashboard' },
-];
 
 async function scrollToList(): Promise<void> {
     await nextTick();
@@ -128,9 +116,7 @@ function refreshRecommendations(): void {
     <Head title="Rekomendasi Event" />
 
     <div class="min-h-full bg-[#F7F8FA] pb-10">
-        <div
-            class="mx-auto grid w-full max-w-[1180px] items-start gap-6 px-4 py-6 xl:grid-cols-[minmax(0,1fr)_294px] xl:px-0"
-        >
+        <div class="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 xl:px-10">
             <div class="min-w-0">
                 <div ref="listTop" class="scroll-mt-24">
                     <div
@@ -162,21 +148,25 @@ function refreshRecommendations(): void {
                         </button>
                     </div>
 
-                    <!-- Status AI -->
+                    <!-- Status perhitungan rekomendasi -->
                     <div
-                        v-if="ai.message"
+                        v-if="recommendation_status.message"
                         class="mt-4 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-[11px] leading-relaxed"
                         :class="
-                            ai.generated
+                            recommendation_status.generated
                                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                                 : 'border-amber-200 bg-amber-50 text-amber-800'
                         "
                     >
                         <component
-                            :is="ai.generated ? CheckCircle2 : AlertCircle"
+                            :is="
+                                recommendation_status.generated
+                                    ? CheckCircle2
+                                    : AlertCircle
+                            "
                             class="mt-0.5 h-3.5 w-3.5 shrink-0"
                         />
-                        <span>{{ ai.message }}</span>
+                        <span>{{ recommendation_status.message }}</span>
                     </div>
 
                     <!-- Profil belum lengkap -->
@@ -186,7 +176,7 @@ function refreshRecommendations(): void {
                     >
                         <p class="text-[11px] leading-relaxed text-sm-card/80">
                             Lengkapi profil perusahaan (nama dan bidang
-                            industri) agar AI dapat mencocokkan proposal EO.
+                            industri) agar sistem dapat mencocokkan proposal EO.
                         </p>
                         <Link
                             :href="profileEdit().url"
@@ -211,6 +201,44 @@ function refreshRecommendations(): void {
                         >
                             Atur Minat Kategori
                         </Link>
+                    </div>
+
+                    <!-- Pengecualian campaign: proposal cocok tetap disembunyikan -->
+                    <div
+                        v-if="excluded_notices?.length"
+                        class="mt-4 rounded-xl border border-gray-200 bg-white px-4 py-3"
+                    >
+                        <p class="text-[11px] font-semibold text-sm-navy">
+                            Proposal yang disembunyikan karena pengecualian
+                            campaign
+                        </p>
+                        <ul
+                            class="mt-1.5 space-y-1 text-[11px] text-sm-card/70"
+                        >
+                            <li
+                                v-for="notice in excluded_notices"
+                                :key="notice.proposal_id"
+                            >
+                                {{ notice.title }} — {{ notice.reason }}
+                            </li>
+                        </ul>
+                    </div>
+
+                    <!-- Tips kini sejajar dengan konten utama (tanpa panel samping) -->
+                    <div
+                        class="mt-4 rounded-xl border border-gray-200 bg-white px-4 py-3"
+                    >
+                        <p class="text-[11px] font-semibold text-sm-navy">
+                            Tips Rekomendasi
+                        </p>
+                        <p
+                            class="mt-1 text-[11px] leading-relaxed text-sm-card/65"
+                        >
+                            Profil yang lengkap dan campaign aktif membuat skor
+                            pencocokan lebih spesifik. Campaign tidak wajib —
+                            perusahaan tanpa campaign tetap mendapat rekomendasi
+                            dari data profil.
+                        </p>
                     </div>
                 </div>
 
@@ -293,64 +321,29 @@ function refreshRecommendations(): void {
                                 : 'Isi nama perusahaan dan bidang industri terlebih dahulu. Campaign bersifat opsional dan tidak wajib untuk mendapatkan rekomendasi.'
                         }}
                     </p>
-                    <Link
-                        :href="
-                            profile.is_complete
-                                ? '/company/campaigns'
-                                : profileEdit().url
-                        "
-                        class="mt-5 inline-flex h-10 items-center gap-2 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
-                    >
-                        <component
-                            :is="profile.is_complete ? Megaphone : Building2"
-                            class="h-4 w-4"
-                        />
-                        {{
-                            profile.is_complete
-                                ? 'Kelola Campaign'
-                                : 'Lengkapi Profil'
-                        }}
-                    </Link>
-                </div>
-            </div>
-
-            <!-- Panel kanan -->
-            <aside class="min-w-0 space-y-5 xl:sticky xl:top-24">
-                <section>
-                    <h2 class="text-sm font-semibold text-sm-navy">
-                        Aksi Cepat
-                    </h2>
                     <div
-                        class="mt-2 grid grid-cols-2 gap-2.5 rounded-xl bg-[#EFEFEF] p-3"
+                        class="mt-5 flex flex-wrap items-center justify-center gap-2"
                     >
                         <Link
-                            v-for="action in quickActions"
-                            :key="action.label"
-                            :href="action.href"
-                            class="flex flex-col items-center justify-center gap-2 rounded-lg bg-white px-2 py-3 text-center text-[11px] font-medium text-sm-card shadow-[0_1px_3px_rgba(22,30,47,0.08)] transition-shadow hover:shadow-[0_2px_6px_rgba(22,30,47,0.14)]"
+                            :href="profileEdit().url"
+                            class="inline-flex h-10 items-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
                         >
-                            <component
-                                :is="action.icon"
-                                class="h-6 w-6 text-sm-navy"
-                            />
-                            {{ action.label }}
+                            <Building2 class="h-4 w-4" />
+                            Lengkapi Profil
+                        </Link>
+                        <Link
+                            :href="'/company/campaigns'"
+                            class="inline-flex h-10 items-center gap-2 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
+                        >
+                            <Megaphone class="h-4 w-4" />
+                            Kelola Campaign
                         </Link>
                     </div>
-                </section>
+                </div>
 
-                <section
-                    class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <h2 class="text-sm font-semibold text-sm-navy">
-                        Tips Rekomendasi
-                    </h2>
-                    <p class="mt-2 text-[11px] leading-relaxed text-sm-card/65">
-                        Profil yang lengkap dan campaign aktif membuat analisis
-                        AI lebih akurat. Campaign tidak wajib — perusahaan tanpa
-                        campaign tetap mendapat rekomendasi dari data profil.
-                    </p>
-                </section>
-            </aside>
+                <!-- Banner premium: paling bawah, setelah rekomendasi -->
+                <UpgradeBanner class="mt-6" />
+            </div>
         </div>
 
         <ProposalRecommendationDetailDialog

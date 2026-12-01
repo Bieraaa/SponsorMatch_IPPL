@@ -111,6 +111,28 @@ class TrackingPipeline extends Model
     }
 
     /**
+     * Masukan/kritik dua arah antara EO dan perusahaan.
+     *
+     * @return HasMany<CollaborationFeedback, $this>
+     */
+    public function feedbacks(): HasMany
+    {
+        return $this->hasMany(CollaborationFeedback::class, 'idTracking', 'idTracking')
+            ->orderBy('createdAt')
+            ->orderBy('idFeedback');
+    }
+
+    /**
+     * Ulasan yang ditulis untuk tracking ini.
+     *
+     * @return HasMany<Review, $this>
+     */
+    public function reviews(): HasMany
+    {
+        return $this->hasMany(Review::class, 'idTracking', 'idTracking');
+    }
+
+    /**
      * Konfirmasi bentuk bantuan (dana/barang/jasa) beserta bukti.
      *
      * @return HasOne<SupportConfirmation, $this>

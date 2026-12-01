@@ -464,6 +464,12 @@ class ProposalRevisionTest extends TestCase
      */
     private function proposal(User $owner, array $attributes = []): Proposal
     {
+        $filePath = $attributes['file_path'] ?? 'proposals/demo.pdf';
+
+        if ($filePath !== '') {
+            Storage::disk('local')->put($filePath, '%PDF-1.4 test');
+        }
+
         return Proposal::create([
             'idUser' => $owner->id,
             'idKategori' => $this->kategori->idKategori,
@@ -475,7 +481,7 @@ class ProposalRevisionTest extends TestCase
             'budgetMin' => 10_000_000,
             'budgetMax' => 50_000_000,
             'benefits' => 'Logo utama, booth',
-            'file_path' => '',
+            'file_path' => $filePath,
             'status' => 'published',
             'start_date' => now()->addWeek()->toDateString(),
             'end_date' => now()->addWeeks(2)->toDateString(),

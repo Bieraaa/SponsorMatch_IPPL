@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
-import { Building2, Check, Megaphone, Send, Sparkles } from '@lucide/vue';
+import { Building2, Check, Megaphone, Send } from '@lucide/vue';
 import { computed } from 'vue';
 import type { RecommendationItem } from '@/types/recommendation';
 
@@ -20,11 +20,11 @@ const initial = computed(() =>
 );
 
 const scoreTone = computed(() => {
-    if (props.recommendation.score >= 80) {
+    if (props.recommendation.level === 'Sangat cocok') {
         return 'bg-green-100 text-green-700';
     }
 
-    if (props.recommendation.score >= 60) {
+    if (props.recommendation.level === 'Cocok') {
         return 'bg-amber-100 text-amber-700';
     }
 
@@ -112,8 +112,7 @@ const description = computed(
                 class="inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
                 :class="scoreTone"
             >
-                <Sparkles class="h-3 w-3" />
-                {{ recommendation.score }}% Cocok
+                {{ recommendation.level ?? 'Cukup' }}
             </span>
             <span
                 class="rounded-full border px-2.5 py-1 text-[11px] font-semibold"
@@ -126,6 +125,66 @@ const description = computed(
                 [{{ recommendation.source_label }}]
             </span>
         </div>
+
+        <p
+            v-if="recommendation.slot_label"
+            class="mt-2 inline-flex w-fit rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700"
+        >
+            {{ recommendation.slot_label }}
+        </p>
+        <button
+            v-if="recommendation.partial_sponsorship"
+            type="button"
+            class="mt-2 block text-left text-[11px] font-medium text-sm-red underline decoration-dotted underline-offset-2"
+            :title="
+                recommendation.legacy_explanation
+                    ? undefined
+                    : 'Buka form penawaran dengan rangkaian ini terpilih'
+            "
+            @click="emit('send', recommendation)"
+        >
+            {{ recommendation.partial_sponsorship }}
+        </button>
+        <p
+            v-if="recommendation.legacy_explanation"
+            class="mt-2 text-[10px] leading-relaxed text-sm-card/60"
+        >
+            Skor lama belum dihitung ulang; alasan disembunyikan.
+        </p>
+        <ul
+            v-if="recommendation.explanation?.pros?.length"
+            class="mt-2 list-disc space-y-0.5 pl-4 text-[11px] leading-relaxed text-sm-card/75"
+        >
+            <li
+                v-for="(factor, index) in recommendation.explanation.pros"
+                :key="index"
+            >
+                {{ factor }}
+            </li>
+        </ul>
+        <ul
+            v-if="recommendation.explanation?.events?.length"
+            class="mt-1 list-disc space-y-0.5 pl-4 text-[11px] text-sm-card/70"
+        >
+            <li
+                v-for="(event, index) in recommendation.explanation.events"
+                :key="index"
+            >
+                {{ event }}
+            </li>
+        </ul>
+        <p
+            v-if="recommendation.explanation?.cons?.length"
+            class="mt-1 text-[10px] text-sm-card/60"
+        >
+            {{ recommendation.explanation.cons.join(' ') }}
+        </p>
+        <p
+            v-if="recommendation.data_less?.length"
+            class="mt-2 text-[10px] leading-relaxed text-sm-card/60"
+        >
+            Data kurang: {{ recommendation.data_less.join(', ') }}.
+        </p>
 
         <div
             v-if="recommendation.campaign"

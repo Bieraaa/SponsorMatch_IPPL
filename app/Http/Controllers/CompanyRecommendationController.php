@@ -10,6 +10,9 @@ use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyMatchingService;
+use App\Services\OfferEventService;
+use App\Services\RecommendationRankingService;
+use App\Services\RecommendationScoringService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -24,7 +27,7 @@ use Inertia\Response;
  *
  * Alur:
  *   profil + campaign perusahaan → pre-filter proposal (CompanyMatchingService)
- *   → Gemini → validasi → simpan di `matches` (direction company_to_eo)
+ *   → skor aturan deterministik → simpan di `matches` (direction company_to_eo)
  *   → tampilkan 6 per halaman.
  *
  * Tombol "Lihat Proposal" menampilkan isi proposal langsung di halaman
@@ -39,6 +42,9 @@ class CompanyRecommendationController extends Controller
 
     public function __construct(
         private readonly CompanyMatchingService $matching,
+        private readonly RecommendationScoringService $scoring,
+        private readonly RecommendationRankingService $ranking,
+        private readonly OfferEventService $offerEvents,
     ) {}
 
     public function index(Request $request): Response
@@ -47,7 +53,7 @@ class CompanyRecommendationController extends Controller
 
         $company->loadMissing(['companyProfile.categories', 'campaigns.kategori']);
 
-        $ai = $this->matching->ensure($company);
+        $recommendationStatus = $this->matching->ensure($company);
 
         $items = $this->buildItems($company);
 
@@ -76,7 +82,9 @@ class CompanyRecommendationController extends Controller
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
             ],
-            'ai' => $ai,
+            'recommendation_status' => $recommendationStatus,
+            // Alasan proposal yang disembunyikan karena exclusions campaign.
+            'excluded_notices' => $this->matching->excludedNotices($company),
             'profile' => [
                 'has_profile' => $profile !== null,
                 'is_complete' => $profile?->isComplete() ?? false,
@@ -98,7 +106,7 @@ class CompanyRecommendationController extends Controller
         Inertia::flash('toast', [
             'type' => $result['generated'] ? 'success' : 'error',
             'message' => $result['generated']
-                ? 'Rekomendasi proposal berhasil diperbarui dengan analisis AI.'
+                ? 'Rekomendasi proposal berhasil dihitung ulang berdasarkan aturan pencocokan.'
                 : ($result['message'] ?? 'Rekomendasi proposal berhasil diperbarui.'),
         ]);
 
@@ -140,6 +148,7 @@ class CompanyRecommendationController extends Controller
             'item_name' => ['nullable', 'required_if:support_type,Barang', 'string', 'max:255'],
             'service_form' => ['nullable', 'required_if:support_type,Jasa', 'string', 'max:255'],
             'message' => ['nullable', 'string', 'max:1000'],
+            ...$this->offerEvents->rules($proposal),
         ], [
             'support_type.required' => 'Pilih bentuk bantuan terlebih dahulu.',
             'amount.required_if' => 'Nominal bantuan dana wajib diisi.',
@@ -228,9 +237,10 @@ class CompanyRecommendationController extends Controller
                 ->whereIn('status', ['pending', 'counter'])
                 ->update(['status' => 'rejected', 'rejectReason' => 'Bantuan lain telah dikonfirmasi perusahaan.']);
 
-            Offer::create([
+            $offer = Offer::create([
                 'idTracking' => $tracking->idTracking,
                 'from_user_id' => $company->id,
+                'origin' => 'interest_confirmation',
                 'support_type' => $validated['support_type'],
                 'amount' => $validated['support_type'] === 'Dana' ? (int) $validated['amount'] : null,
                 'description' => $message,
@@ -238,7 +248,13 @@ class CompanyRecommendationController extends Controller
                 'status' => 'accepted',
             ]);
 
-            SupportConfirmation::updateOrCreate(
+            $this->offerEvents->sync(
+                $proposal,
+                $offer,
+                $this->offerEvents->normalize($validated['event_ids'] ?? []),
+            );
+
+            $confirmation = SupportConfirmation::updateOrCreate(
                 ['idTracking' => $tracking->idTracking],
                 [
                     'support_type' => $validated['support_type'],
@@ -249,6 +265,8 @@ class CompanyRecommendationController extends Controller
                     'confirmed_by' => $company->id,
                 ],
             );
+
+            $this->offerEvents->recordDeal($confirmation, $offer);
 
             return $tracking;
         });
@@ -271,18 +289,33 @@ class CompanyRecommendationController extends Controller
         $matches = SponsorMatch::query()
             ->where('direction', SponsorMatch::DIRECTION_COMPANY_TO_EO)
             ->where('company_user_id', $company->id)
-            ->orderByDesc('score')
-            ->orderBy('idMatches')
             ->get();
 
         if ($matches->isEmpty()) {
             return collect();
         }
 
+        $owners = Proposal::query()
+            ->whereIn('idProposal', $matches->pluck('idProposal')->unique()->all())
+            ->pluck('idUser', 'idProposal');
+
+        $ordered = $this->ranking->rank($matches->map(fn (SponsorMatch $match): array => [
+            'idMatches' => (int) $match->idMatches,
+            'proposal_owner_id' => (int) ($owners[$match->idProposal] ?? 0),
+            'proposal_id' => (int) $match->idProposal,
+            'score' => (int) $match->score,
+        ])->all(), 'proposal_owner_id');
+        $byId = $matches->keyBy('idMatches');
+        $matches = collect(array_column($ordered, 'idMatches'))
+            ->map(fn (int $id) => $byId->get($id))
+            ->filter()
+            ->values();
+
         $proposals = Proposal::query()
             ->whereIn('idProposal', $matches->pluck('idProposal')->unique()->all())
             ->whereNull('deleteAt')
-            ->with(['kategori', 'user.eoProfile'])
+            ->whereHas('user', fn ($query) => $query->visible())
+            ->with(['kategori', 'user.eoProfile', 'events'])
             ->get()
             ->keyBy('idProposal');
 
@@ -300,8 +333,13 @@ class CompanyRecommendationController extends Controller
             ->get()
             ->keyBy('idProposal');
 
+        $activeCampaignCount = Campaign::query()
+            ->where('idUser', $company->id)
+            ->active()
+            ->count();
+
         return $matches
-            ->map(function (SponsorMatch $match) use ($proposals, $campaigns, $trackings): ?array {
+            ->map(function (SponsorMatch $match) use ($proposals, $campaigns, $trackings, $activeCampaignCount): ?array {
                 /** @var Proposal|null $proposal */
                 $proposal = $proposals->get((int) $match->idProposal);
 
@@ -311,9 +349,23 @@ class CompanyRecommendationController extends Controller
 
                 /** @var Campaign|null $campaign */
                 $campaign = $campaigns->get((int) $match->idCampaign);
+                $campaign = $campaign !== null && $campaign->isActive() ? $campaign : null;
                 $tracking = $trackings->get((int) $proposal->idProposal);
 
                 $source = $campaign !== null ? 'campaign' : 'profile';
+                $profileFallback = $source !== 'campaign' && $activeCampaignCount === 0;
+                $legacy = $match->isLegacy();
+                $explanation = $legacy
+                    ? $match->maskedExplanation()
+                    : [
+                        'reason' => $match->reason,
+                        'factors' => $this->scoring->calculatedFactors($match->factors ?? []),
+                        'data_less' => $this->scoring->dataLessFromFactors($match->factors ?? []),
+                        'explanation' => $this->scoring->explanationFromFactors($match->factors ?? []),
+                        'event_scores' => $match->event_scores ?? [],
+                        'partial_sponsorship' => $match->partial_sponsorship,
+                        'legacy_explanation' => false,
+                    ];
                 $support = $tracking?->supportConfirmation;
                 $documentPath = (string) $proposal->file_path;
 
@@ -335,10 +387,25 @@ class CompanyRecommendationController extends Controller
                     'document_available' => $documentPath !== ''
                         && (Storage::disk('local')->exists($documentPath) || Storage::disk('public')->exists($documentPath)),
                     'score' => (int) $match->score,
+                    'level' => $this->scoring->level((int) $match->score),
+                    'data_less' => $explanation['data_less'],
                     'source' => $source,
-                    'source_label' => $source === 'campaign' ? 'Berdasarkan Campaign' : 'Berdasarkan Profil',
-                    'reason' => $match->reason,
-                    'factors' => $match->factors ?? [],
+                    'source_label' => $source === 'campaign'
+                        ? 'Berdasarkan Campaign'
+                        : ($profileFallback ? 'Berdasarkan profil (lebih kasar)' : 'Berdasarkan Profil'),
+                    'profile_fallback' => $profileFallback,
+                    'reason' => $explanation['reason'],
+                    'factors' => $explanation['factors'],
+                    'explanation' => $explanation['explanation'],
+                    'event_scores' => $explanation['event_scores'],
+                    'partial_sponsorship' => $explanation['partial_sponsorship'],
+                    'suggested_event_ids' => $this->suggestedEventIds(
+                        $explanation['partial_sponsorship'],
+                        $explanation['event_scores'],
+                    ),
+                    'event_options' => $this->offerEvents->options($proposal),
+                    'legacy_explanation' => $explanation['legacy_explanation'],
+                    'slot_label' => $match->slot_label,
                     'campaign' => $campaign !== null
                         ? [
                             'id' => (int) $campaign->idCampaign,
@@ -357,6 +424,7 @@ class CompanyRecommendationController extends Controller
                         ? [
                             'support_type' => $support->support_type,
                             'summary' => $support->summary(),
+                            'event_ids' => $support->event_ids ?? [],
                             'has_proof' => filled($support->proof_path),
                         ]
                         : null,
@@ -365,6 +433,41 @@ class CompanyRecommendationController extends Controller
             })
             ->filter()
             ->values();
+    }
+
+    /**
+     * Pilih otomatis rangkaian dari penanda `[event_id=...]` pada saran
+     * "disponsori sebagian". Hanya ID yang benar-benar ada di `event_scores`
+     * yang dikirim; baris lama tanpa penanda tidak di-preselect.
+     *
+     * @param  array<int, array<string, mixed>>  $eventScores
+     * @return array<int, int>
+     */
+    private function suggestedEventIds(mixed $partial, array $eventScores): array
+    {
+        if (! is_string($partial) || $partial === '') {
+            return [];
+        }
+
+        /*
+         * RecommendationScoringService menyimpan ID secara aditif:
+         * "Cocok untuk disponsori sebagian: {judul} (Rp 1.000) [event_id=42]".
+         * Tidak ada pencocokan judul lagi karena "Opening" bisa menjadi
+         * substring "Opening Ceremony".
+         */
+        if (preg_match('/\[event_id=(\d+)\]$/', $partial, $matches) !== 1) {
+            return [];
+        }
+
+        $suggestedId = (int) $matches[1];
+
+        return collect($eventScores)
+            ->filter(fn (array $event) => isset($event['id']) && (int) $event['id'] === $suggestedId)
+            ->map(fn (array $event) => (int) $event['id'])
+            ->filter(fn (int $id) => $id > 0)
+            ->unique()
+            ->values()
+            ->all();
     }
 
     private function company(Request $request): User

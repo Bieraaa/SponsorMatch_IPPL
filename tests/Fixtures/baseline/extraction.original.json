@@ -1,0 +1,45 @@
+{
+    "fixture": "synthetic",
+    "network": false,
+    "gemini_mode": "disabled",
+    "rupiah_parser": {
+        "correct": 3,
+        "total": 7,
+        "accuracy": 0.4286,
+        "status": "temuan baseline sebelum perbaikan Tahap 3"
+    },
+    "date_parser": {
+        "correct": 4,
+        "total": 6,
+        "accuracy": 0.6667,
+        "status": "temuan baseline sebelum perbaikan Tahap 3"
+    },
+    "field_accuracy": {
+        "status": "tidak diukur",
+        "correct": null,
+        "total": null,
+        "accuracy": null,
+        "per_field": {}
+    },
+    "fund_accuracy": {
+        "status": "tidak diukur",
+        "total_budget_correct": null,
+        "total_budget_total": null,
+        "series_correct": null,
+        "series_total": null
+    },
+    "event_recall": {
+        "status": "tidak diukur",
+        "found": null,
+        "expected": null,
+        "recall": null
+    },
+    "ungrounded_fields": {
+        "status": "tidak diukur",
+        "ambiguous": null,
+        "valued": null,
+        "percent": null
+    },
+    "fund_warning_present": null,
+    "injection_field_dropped": null
+}

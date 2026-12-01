@@ -17,6 +17,7 @@ use Illuminate\Support\Carbon;
  * @property string|null $item_name
  * @property string|null $service_form
  * @property string|null $notes
+ * @property array<int, int>|null $event_ids
  * @property string|null $proof_path
  * @property string|null $proof_label
  * @property Carbon|null $proof_uploaded_at
@@ -31,6 +32,7 @@ use Illuminate\Support\Carbon;
     'item_name',
     'service_form',
     'notes',
+    'event_ids',
     'proof_path',
     'proof_label',
     'proof_uploaded_at',
@@ -53,6 +55,7 @@ class SupportConfirmation extends Model
     {
         return [
             'amount' => 'integer',
+            'event_ids' => 'array',
             'proof_uploaded_at' => 'datetime',
             'createdAt' => 'datetime',
             'updatedAt' => 'datetime',

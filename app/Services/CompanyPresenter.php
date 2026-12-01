@@ -4,10 +4,9 @@ namespace App\Services;
 
 use App\Models\Campaign;
 use App\Models\CompanyProfile;
-use App\Models\Post;
 
 /**
- * Pemetaan model perusahaan/campaign/postingan ke bentuk props Inertia.
+ * Pemetaan model perusahaan/campaign ke bentuk props Inertia.
  *
  * Dikumpulkan di satu tempat supaya halaman rekomendasi, detail perusahaan,
  * dan pengelolaan campaign memakai kontrak data yang sama.
@@ -49,55 +48,27 @@ class CompanyPresenter
             'category_id' => (int) $campaign->idKategori,
             'category' => $campaign->kategori?->name,
             'purpose' => $campaign->purpose,
+            'objectives' => array_values($campaign->objectives ?? []),
             'target_audience' => $campaign->target_audience,
+            'event_categories' => array_values($campaign->event_categories ?? []),
             'budget_min' => (int) $campaign->budgetMin,
             'budget_max' => (int) $campaign->budgetMax,
+            'total_budget' => $campaign->total_budget === null ? null : (int) $campaign->total_budget,
             'support_type' => $campaign->supportType,
             'benefits' => $campaign->benefits,
+            'desired_benefits' => $campaign->desired_benefits,
+            'exclusions' => $campaign->exclusions,
+            'regions' => array_values($campaign->regions ?? []),
             'estimated_participant' => $campaign->estimatedParticipant,
             'period_start' => $campaign->periodStart?->toDateString(),
             'period_end' => $campaign->periodEnd?->toDateString(),
+            // `close` dan campaign kedaluwarsa dibaca sebagai `ended`.
             'status' => $campaign->status,
+            'effective_status' => $campaign->effectiveStatus(),
+            'status_label' => $campaign->statusLabel(),
             'is_active' => $campaign->isActive(),
+            'brief_document' => $campaign->briefDocumentName(),
             'proposal_count' => $forOwner ? (int) ($proposalCount ?? 0) : null,
-        ];
-    }
-
-    /**
-     * Postingan komunitas (feed, dashboard, dan profil akun).
-     *
-     * `company_name` dipertahankan demi kompatibilitas halaman detail
-     * perusahaan. Halaman feed memakai `author_*` agar postingan milik
-     * Event Organizer juga punya identitas yang jelas.
-     *
-     * @return array<string, mixed>
-     */
-    public static function post(Post $post): array
-    {
-        $author = $post->user;
-        $profile = $author?->companyProfile;
-        $isCompany = $author?->isCompany() ?? false;
-
-        $authorName = $isCompany
-            ? ($profile?->companyName ?? $author?->name)
-            : $author?->name;
-
-        return [
-            'id' => (int) $post->idPost,
-            'description' => $post->description,
-            'image_url' => $post->imageUrl(),
-            'created_at' => $post->createdAt?->toIso8601String(),
-            'updated_at' => $post->updateAt?->toIso8601String(),
-            'author_id' => (int) $post->idUser,
-            'author_name' => $authorName ?? 'Pengguna',
-            'author_avatar' => $author?->avatar,
-            'author_role' => $isCompany ? 'sponsor' : 'eo',
-            'author_role_label' => $isCompany ? 'Perusahaan' : 'Event Organizer',
-            'logo_url' => $profile?->logoUrl(),
-            'company_name' => $authorName,
-            'href' => $isCompany
-                ? route('companies.show', $post->idUser)
-                : route('accounts.show', $post->idUser),
         ];
     }
 }

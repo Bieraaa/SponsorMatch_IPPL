@@ -12,11 +12,13 @@ import {
     Plus,
     Search,
     Send,
+    Trash2,
     X,
 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import type { Component } from 'vue';
 import {
+    destroy as destroyProposal,
     dokumen,
     index as proposalsIndex,
     send as sendForm,
@@ -187,6 +189,24 @@ function sendToSponsor(row: ProposalRow): void {
     if (row.canSendMore) {
         window.location.href = sendForm(row.id).url;
     }
+}
+
+function deleteRow(row: ProposalRow): void {
+    if (!row.canDelete) {
+        return;
+    }
+
+    if (
+        !window.confirm(
+            `Hapus proposal "${row.title}"? Proposal yang sudah dikirim tetapi belum diterima juga akan ikut terhapus.`,
+        )
+    ) {
+        return;
+    }
+
+    router.delete(destroyProposal.url(row.id), {
+        preserveScroll: true,
+    });
 }
 
 /** Tanggal "mm/dd/yyyy" → "12 Nov 2026" (locale id-ID). */
@@ -536,6 +556,23 @@ function linkLabel(label: string): string {
                                     @click.stop="sendToSponsor(row)"
                                 >
                                     <Megaphone class="size-3.5" />
+                                </button>
+                                <button
+                                    type="button"
+                                    class="inline-flex size-7 items-center justify-center rounded-md border transition-colors"
+                                    :class="
+                                        row.canDelete
+                                            ? 'border-red-200 text-red-600 hover:bg-red-50'
+                                            : 'cursor-not-allowed border-gray-200 text-gray-300'
+                                    "
+                                    :title="
+                                        row.deleteBlockedReason ??
+                                        'Hapus proposal'
+                                    "
+                                    :disabled="!row.canDelete"
+                                    @click.stop="deleteRow(row)"
+                                >
+                                    <Trash2 class="size-3.5" />
                                 </button>
                             </div>
                         </td>

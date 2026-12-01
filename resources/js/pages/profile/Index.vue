@@ -76,10 +76,23 @@ const props = withDefaults(
         companyProfile?: CompanyProfileFormData | null;
         companyCategories?: CampaignCategoryOption[];
         companyLogoConfig?: UploadConfig | null;
+        /** Nama penanggung jawab & nama perusahaan terkunci. */
+        identityLocked?: boolean;
+        verificationStatus?: {
+            value: string | null;
+            label: string | null;
+            is_verified: boolean;
+        };
     }>(),
     {
         mustVerifyEmail: false,
         status: null,
+        identityLocked: false,
+        verificationStatus: () => ({
+            value: null,
+            label: null,
+            is_verified: false,
+        }),
         companyProfile: null,
         companyCategories: () => [],
         companyLogoConfig: null,
@@ -332,6 +345,26 @@ const inputClass =
                 </p>
             </header>
 
+            <!-- Status verifikasi identitas -->
+            <div
+                v-if="!verificationStatus.is_verified"
+                class="mb-5 flex flex-col gap-2 rounded-xl border border-sm-navy/15 bg-white px-4 py-3 text-sm text-sm-navy sm:flex-row sm:items-center sm:justify-between"
+            >
+                <p class="flex items-start gap-2">
+                    <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    Status verifikasi identitas:
+                    <span class="font-semibold">
+                        {{ verificationStatus.label ?? 'Belum mengajukan' }}
+                    </span>
+                </p>
+                <Link
+                    href="/verification"
+                    class="w-fit font-semibold text-sm-red underline underline-offset-4 hover:text-sm-red-dark"
+                >
+                    Lihat status verifikasi
+                </Link>
+            </div>
+
             <!-- Email belum terverifikasi (fitur lama tetap dipertahankan) -->
             <div
                 v-if="mustVerifyEmail && !user.email_verified_at"
@@ -514,10 +547,16 @@ const inputClass =
                                 name="name"
                                 type="text"
                                 autocomplete="name"
+                                :disabled="identityLocked"
                                 required
                                 maxlength="255"
                                 placeholder="Masukkan nama lengkap"
-                                :class="inputClass"
+                                :class="[
+                                    inputClass,
+                                    identityLocked
+                                        ? 'cursor-not-allowed bg-gray-100'
+                                        : '',
+                                ]"
                                 :aria-invalid="!!form.errors.name"
                                 aria-describedby="name-error"
                                 @update:model-value="
@@ -527,6 +566,13 @@ const inputClass =
                             <div id="name-error">
                                 <InputError :message="form.errors.name" />
                             </div>
+                            <p
+                                v-if="identityLocked"
+                                class="mt-1.5 text-xs text-sm-card/60"
+                            >
+                                Nama penanggung jawab terkunci karena akun
+                                sudah/sedang diverifikasi.
+                            </p>
                         </div>
 
                         <!-- Jabatan / Peran akun (read-only) -->
@@ -677,6 +723,7 @@ const inputClass =
                 :profile="companyProfile"
                 :categories="companyCategories"
                 :logo-config="companyLogoConfig"
+                :identity-locked="identityLocked"
             />
 
             <!-- ===================== Rating & Ulasan ===================== -->

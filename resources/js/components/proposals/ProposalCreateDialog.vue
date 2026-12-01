@@ -1,14 +1,20 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
 import {
+    ArrowDown,
+    ArrowUp,
     CalendarDays,
     CircleAlert,
     FileUp,
+    ListChecks,
     LoaderCircle,
+    Plus,
     ScanText,
+    Trash2,
 } from '@lucide/vue';
 import { computed, reactive, ref, watch } from 'vue';
 import ProposalController from '@/actions/App/Http/Controllers/ProposalController';
+import ExtractionReviewPanel from '@/components/ExtractionReviewPanel.vue';
 import InputError from '@/components/InputError.vue';
 import {
     Dialog,
@@ -17,6 +23,12 @@ import {
     DialogHeader,
     DialogTitle,
 } from '@/components/ui/dialog';
+import type {
+    ExtractionErrorCode,
+    ExtractionErrorResponse,
+    ExtractionFieldResult,
+    ExtractionSectionKey,
+} from '@/types/extraction';
 import type { ProposalKategori } from '@/types/proposal';
 
 /**
@@ -44,6 +56,13 @@ const props = withDefaults(
         kategori: ProposalKategori[];
         open: boolean;
         pdfMaxKb?: number;
+        usage?: {
+            is_premium: boolean;
+            limit: number | null;
+            used: number;
+            remaining: number | null;
+            unlimited: boolean;
+        };
     }>(),
     {
         pdfMaxKb: 30720,
@@ -52,9 +71,40 @@ const props = withDefaults(
 
 const pdfMaxMb = computed(() => Math.max(1, Math.round(props.pdfMaxKb / 1024)));
 
+/**
+ * Peringatan token sebelum submit. Akun Premium / tanpa batas tidak
+ * menampilkan apa pun.
+ */
+const tokenWarning = computed<string | null>(() => {
+    const usage = props.usage;
+
+    if (!usage || usage.is_premium || usage.unlimited) {
+        return null;
+    }
+
+    if ((usage.remaining ?? 0) <= 0) {
+        return 'Kuota token proposal habis. Perbarui ke Premium untuk membuat proposal baru.';
+    }
+
+    return `Menyimpan proposal ini memakai 1 dari ${usage.remaining} token yang tersisa.`;
+});
+
 const emit = defineEmits<{
     'update:open': [value: boolean];
 }>();
+
+/** Satu baris rangkaian acara (semua nilai disimpan sebagai string digit). */
+type EventDraft = {
+    title: string;
+    type: string;
+    description: string;
+    starts_at: string;
+    ends_at: string;
+    location: string;
+    expected_participants: string;
+    budget_needed: string;
+    sponsor_benefits: string;
+};
 
 type ProposalForm = {
     title: string;
@@ -68,15 +118,59 @@ type ProposalForm = {
     target_audience: string;
     desctiption: string;
     benefits: string;
+    events: EventDraft[];
 };
 
+const MAX_EVENTS = 20;
+const eventTypes = [
+    'opening',
+    'kompetisi',
+    'seminar/talkshow',
+    'pameran/bazar',
+    'hiburan',
+    'workshop',
+    'penutupan',
+    'lainnya',
+];
+
+function emptyEvent(): EventDraft {
+    return {
+        title: '',
+        type: '',
+        description: '',
+        starts_at: '',
+        ends_at: '',
+        location: '',
+        expected_participants: '',
+        budget_needed: '',
+        sponsor_benefits: '',
+    };
+}
+
 /** Bentuk respons ProposalController::extract. */
+type ExtractFieldValue =
+    | string
+    | number
+    | null
+    | Array<Record<string, unknown>>;
+
 type ExtractResponse = {
-    fields: Record<string, string | number | null>;
+    fields: Record<string, ExtractFieldValue>;
+    field_results?: Record<string, ExtractionFieldResult>;
     filled: string[];
-    textLength: number;
+    textLength?: number;
     source?: 'gemini' | 'regex';
+    scanned?: boolean;
+    warnings?: string[];
+    unmapped?: string[];
+    read_sections?: ExtractionSectionKey[];
+    skipped_sections?: ExtractionSectionKey[];
 };
+
+type ExtractPayload = ExtractResponse &
+    Partial<ExtractionErrorResponse> & {
+        allow_scanned_upload?: boolean;
+    };
 
 const inputClass =
     'h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-[13px] text-sm-navy placeholder:text-gray-400 focus:border-sm-navy focus:outline-none focus:ring-1 focus:ring-sm-navy';
@@ -100,6 +194,7 @@ function emptyForm(): ProposalForm {
         target_audience: '',
         desctiption: '',
         benefits: '',
+        events: [],
     };
 }
 
@@ -115,8 +210,25 @@ const fileError = ref<string | null>(null);
 /** Status tombol ekstrak. */
 const extracting = ref(false);
 const extractError = ref<string | null>(null);
+const extractErrorCode = ref<ExtractionErrorCode | null>(null);
+const extractReadSections = ref<ExtractionSectionKey[]>([]);
+const extractSkippedSections = ref<ExtractionSectionKey[]>([]);
+const scannedUploadAllowed = ref(false);
 const extractedLabels = ref<string[]>([]);
 const extractedByAi = ref(false);
+const extractedResults = ref<Record<string, ExtractionFieldResult>>({});
+const extractedWarnings = ref<string[]>([]);
+const extractedUnmapped = ref<string[]>([]);
+const extractedScanned = ref(false);
+
+/** Persetujuan eksplisit untuk mengirim teks dokumen ke Google Gemini. */
+const aiExtractionConsent = ref(false);
+
+/**
+ * Persetujuan KHUSUS untuk mengirim berkas PDF pindai penuh. Tidak termasuk
+ * dalam persetujuan ekstraksi biasa dan tidak pernah dicentang otomatis.
+ */
+const scannedPdfConsent = ref(false);
 
 const fileInvalid = computed(() => fileError.value !== null);
 
@@ -131,8 +243,18 @@ watch(
         selectedFile.value = null;
         fileError.value = null;
         extractError.value = null;
+        extractErrorCode.value = null;
+        extractReadSections.value = [];
+        extractSkippedSections.value = [];
+        scannedUploadAllowed.value = false;
         extractedLabels.value = [];
         extractedByAi.value = false;
+        extractedResults.value = {};
+        extractedWarnings.value = [];
+        extractedUnmapped.value = [];
+        extractedScanned.value = false;
+        aiExtractionConsent.value = false;
+        scannedPdfConsent.value = false;
         formKey.value++;
     },
 );
@@ -144,6 +266,10 @@ function onFileChange(event: Event): void {
     selectedFile.value = file ? { name: file.name, size: file.size } : null;
     fileError.value = null;
     extractError.value = null;
+    extractErrorCode.value = null;
+    extractReadSections.value = [];
+    extractSkippedSections.value = [];
+    scannedUploadAllowed.value = false;
     extractedLabels.value = [];
 
     if (!file) {
@@ -194,6 +320,66 @@ function onBudgetInput(field: 'budgetMin' | 'budgetMax', event: Event): void {
 
     form[field] = digits;
     input.value = formatRupiah(digits);
+}
+
+/** Total dana yang dialokasikan ke rangkaian acara. */
+const eventBudgetUsed = computed(() =>
+    form.events.reduce((sum, item) => sum + Number(item.budget_needed || 0), 0),
+);
+
+const eventBudgetTotal = computed(() => Number(form.budgetMax || 0));
+
+const eventBudgetRemaining = computed(() =>
+    Math.max(0, eventBudgetTotal.value - eventBudgetUsed.value),
+);
+
+/** Peringatan saja — nilai tidak dikoreksi otomatis. */
+const eventBudgetWarning = computed<string | null>(() => {
+    if (
+        eventBudgetTotal.value <= 0 ||
+        eventBudgetUsed.value <= eventBudgetTotal.value
+    ) {
+        return null;
+    }
+
+    return `Alokasi rangkaian (${formatRupiah(String(eventBudgetUsed.value))}) melebihi total dana proposal (${formatRupiah(form.budgetMax)}). Kurangi dana rangkaian atau naikkan total dana.`;
+});
+
+function addEvent(): void {
+    if (form.events.length >= MAX_EVENTS) {
+        return;
+    }
+
+    form.events.push(emptyEvent());
+}
+
+function removeEvent(index: number): void {
+    form.events.splice(index, 1);
+}
+
+function moveEvent(index: number, direction: -1 | 1): void {
+    const target = index + direction;
+
+    if (target < 0 || target >= form.events.length) {
+        return;
+    }
+
+    [form.events[index], form.events[target]] = [
+        form.events[target],
+        form.events[index],
+    ];
+}
+
+function onEventDigitInput(
+    event: Event,
+    field: 'expected_participants' | 'budget_needed',
+    index: number,
+): void {
+    const input = event.target as HTMLInputElement;
+    const digits = input.value.replace(/\D/g, '').slice(0, 15);
+
+    form.events[index][field] = digits;
+    input.value = digits === '' ? '' : formatRupiah(digits);
 }
 
 /**
@@ -265,6 +451,39 @@ function applyExtracted(fields: ExtractResponse['fields']): void {
     if (typeof fields.end_date === 'string') {
         form.end_date = fields.end_date;
     }
+
+    // Usulan rangkaian acara (bila layanan ekstraksi menyediakannya).
+    // Tetap perlu ditinjau pengguna sebelum disimpan.
+    const incoming = fields.events;
+
+    if (Array.isArray(incoming)) {
+        form.events = incoming.slice(0, MAX_EVENTS).map((raw) => {
+            const item =
+                raw && typeof raw === 'object'
+                    ? (raw as Record<string, unknown>)
+                    : {};
+            const text = (key: string): string =>
+                typeof item[key] === 'string' || typeof item[key] === 'number'
+                    ? String(item[key])
+                    : '';
+
+            return {
+                ...emptyEvent(),
+                title: text('title').slice(0, 120),
+                type: text('type'),
+                description: text('description').slice(0, 500),
+                starts_at: text('starts_at'),
+                ends_at: text('ends_at'),
+                location: text('location').slice(0, 150),
+                expected_participants: text('expected_participants').replace(
+                    /\D/g,
+                    '',
+                ),
+                budget_needed: text('budget_needed').replace(/\D/g, ''),
+                sponsor_benefits: text('sponsor_benefits').slice(0, 500),
+            };
+        });
+    }
 }
 
 /**
@@ -292,12 +511,25 @@ async function extractFromPdf(): Promise<void> {
 
     extracting.value = true;
     extractError.value = null;
+    extractErrorCode.value = null;
+    extractReadSections.value = [];
+    extractSkippedSections.value = [];
+    scannedUploadAllowed.value = false;
     extractedLabels.value = [];
     extractedByAi.value = false;
+    extractedResults.value = {};
+    extractedWarnings.value = [];
+    extractedUnmapped.value = [];
+    extractedScanned.value = false;
 
     try {
         const body = new FormData();
         body.append('file', file);
+        body.append(
+            'ai_extraction_consent',
+            aiExtractionConsent.value ? '1' : '0',
+        );
+        body.append('scanned_pdf_consent', scannedPdfConsent.value ? '1' : '0');
 
         const response = await fetch(ProposalController.extract.url(), {
             method: 'POST',
@@ -310,26 +542,40 @@ async function extractFromPdf(): Promise<void> {
         });
 
         if (response.status === 419) {
+            extractErrorCode.value = 'SESSION_EXPIRED';
             extractError.value =
                 'Sesi kamu sudah berakhir. Muat ulang halaman lalu coba lagi.';
             return;
         }
 
-        const payload = (await response.json().catch(() => null)) as
-            | (ExtractResponse & { message?: string })
-            | null;
+        const payload = (await response
+            .json()
+            .catch(() => null)) as ExtractPayload | null;
 
         if (!response.ok) {
+            extractErrorCode.value = payload?.code ?? null;
             extractError.value =
                 payload?.message ??
                 'Ekstraksi gagal. Coba lagi atau isi manual.';
+            extractReadSections.value = payload?.read_sections ?? [];
+            extractSkippedSections.value = payload?.skipped_sections ?? [];
+            // Persetujuan khusus hanya ditawarkan bila server mengizinkan
+            // pengiriman PDF pindai lewat konfigurasi.
+            scannedUploadAllowed.value = payload?.allow_scanned_upload === true;
             return;
         }
 
         applyExtracted(payload?.fields ?? {});
         extractedLabels.value = payload?.filled ?? [];
         extractedByAi.value = payload?.source === 'gemini';
+        extractedResults.value = payload?.field_results ?? {};
+        extractedWarnings.value = payload?.warnings ?? [];
+        extractedUnmapped.value = payload?.unmapped ?? [];
+        extractedScanned.value = payload?.scanned ?? false;
+        extractReadSections.value = payload?.read_sections ?? [];
+        extractSkippedSections.value = payload?.skipped_sections ?? [];
     } catch {
+        extractErrorCode.value = 'NETWORK_ERROR';
         extractError.value =
             'Tidak bisa menghubungi server. Periksa koneksimu lalu coba lagi.';
     } finally {
@@ -435,6 +681,42 @@ async function extractFromPdf(): Promise<void> {
                                 {{ fileError }}
                             </p>
 
+                            <label
+                                class="mt-2 flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-[10px] leading-relaxed text-gray-600"
+                            >
+                                <input
+                                    v-model="aiExtractionConsent"
+                                    type="checkbox"
+                                    class="mt-0.5 size-3.5 shrink-0 accent-sm-red"
+                                />
+                                <span>
+                                    Saya setuju teks dokumen ini dikirim ke
+                                    Google Gemini untuk ekstraksi. Redaksi
+                                    berbasis pola hanya untuk email, telepon,
+                                    NIK, dan NPWP; nama kontak/alamat tidak
+                                    dihapus dan tidak semua format pasti
+                                    terdeteksi. Tanpa persetujuan, hanya pembaca
+                                    PDF lokal yang dipakai.
+                                </span>
+                            </label>
+
+                            <label
+                                v-if="scannedUploadAllowed"
+                                class="mt-1.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-2 text-[10px] leading-relaxed text-amber-700"
+                            >
+                                <input
+                                    v-model="scannedPdfConsent"
+                                    type="checkbox"
+                                    class="mt-0.5 size-3.5 shrink-0 accent-amber-600"
+                                />
+                                <span>
+                                    Khusus PDF hasil pindai: saya setuju berkas
+                                    pindai penuh dikirim ke layanan ekstraksi.
+                                    Tanpa centangan ini, PDF pindai wajib diisi
+                                    manual dan berkas tidak dikirim.
+                                </span>
+                            </label>
+
                             <button
                                 type="button"
                                 :disabled="
@@ -449,7 +731,8 @@ async function extractFromPdf(): Promise<void> {
                                 />
                                 <ScanText v-else class="size-3.5" />
                                 <template v-if="extracting"
-                                    >Membaca dokumen...</template
+                                    >Membaca dokumen, bisa puluhan
+                                    detik...</template
                                 >
                                 <template v-else-if="!selectedFile"
                                     >Pilih PDF dulu untuk ekstrak</template
@@ -466,7 +749,7 @@ async function extractFromPdf(): Promise<void> {
                                     class="text-[11px] font-medium text-emerald-700"
                                 >
                                     <template v-if="extractedByAi"
-                                        >Hasil ekstraksi AI ·
+                                        >Hasil ekstraksi Gemini ·
                                     </template>
                                     {{ extractedLabels.length }} bagian terisi
                                     otomatis. Periksa lagi sebelum menyimpan.
@@ -481,6 +764,20 @@ async function extractFromPdf(): Promise<void> {
                                     </span>
                                 </div>
                             </div>
+
+                            <ExtractionReviewPanel
+                                :results="extractedResults"
+                                :filled="extractedLabels"
+                                :warnings="extractedWarnings"
+                                :unmapped="extractedUnmapped"
+                                :scanned="extractedScanned"
+                                :source="extractedByAi ? 'gemini' : 'regex'"
+                                :loading="extracting"
+                                :error-code="extractErrorCode ?? undefined"
+                                :error-message="extractError"
+                                :read-sections="extractReadSections"
+                                :skipped-sections="extractSkippedSections"
+                            />
 
                             <!-- Pesan gagal (mis. PDF hasil scan / sesi habis) -->
                             <p
@@ -793,6 +1090,332 @@ async function extractFromPdf(): Promise<void> {
                     </div>
                 </div>
 
+                <!-- ============ Rangkaian Acara (opsional, tanpa token) ============ -->
+                <section
+                    class="rounded-xl border border-gray-200 bg-gray-50/60 p-3"
+                >
+                    <div class="flex items-start justify-between gap-3">
+                        <div class="min-w-0">
+                            <h3
+                                class="flex items-center gap-1.5 text-[13px] font-semibold text-sm-navy"
+                            >
+                                <ListChecks class="size-4 text-sm-red" />
+                                Rangkaian Acara
+                                <span
+                                    class="text-[10px] font-normal text-gray-400"
+                                    >(opsional)</span
+                                >
+                            </h3>
+                            <p
+                                class="mt-1 text-[11px] leading-relaxed text-gray-500"
+                            >
+                                Bila proposal berisi beberapa acara, pecah di
+                                sini. Total dana rangkaian tidak boleh melebihi
+                                total dana proposal; selisihnya menjadi dana
+                                umum. Tidak ada token tambahan untuk rangkaian.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-sm-navy/20 bg-white px-2.5 text-[11px] font-semibold text-sm-navy transition-colors hover:bg-sm-navy/5 disabled:cursor-not-allowed disabled:opacity-50"
+                            :disabled="
+                                form.events.length >= MAX_EVENTS || processing
+                            "
+                            @click="addEvent"
+                        >
+                            <Plus class="size-3.5" />
+                            Tambah acara
+                        </button>
+                    </div>
+
+                    <div v-if="form.events.length" class="mt-3 space-y-3">
+                        <div
+                            v-for="(item, index) in form.events"
+                            :key="index"
+                            class="rounded-lg border border-gray-200 bg-white p-2.5"
+                        >
+                            <div
+                                class="flex items-center justify-between gap-2"
+                            >
+                                <span
+                                    class="text-[11px] font-semibold tracking-wide text-sm-navy uppercase"
+                                >
+                                    Acara {{ index + 1 }}
+                                </span>
+                                <div class="flex items-center gap-1">
+                                    <button
+                                        type="button"
+                                        class="inline-flex size-6 items-center justify-center rounded text-gray-400 transition-colors hover:bg-gray-100 hover:text-sm-navy disabled:opacity-30"
+                                        :aria-label="`Naikkan acara ${index + 1}`"
+                                        :disabled="index === 0"
+                                        @click="moveEvent(index, -1)"
+                                    >
+                                        <ArrowUp class="size-3.5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="inline-flex size-6 items-center justify-center rounded text-gray-400 transition-colors hover:bg-gray-100 hover:text-sm-navy disabled:opacity-30"
+                                        :aria-label="`Turunkan acara ${index + 1}`"
+                                        :disabled="
+                                            index === form.events.length - 1
+                                        "
+                                        @click="moveEvent(index, 1)"
+                                    >
+                                        <ArrowDown class="size-3.5" />
+                                    </button>
+                                    <button
+                                        type="button"
+                                        class="inline-flex size-6 items-center justify-center rounded text-gray-400 transition-colors hover:bg-red-50 hover:text-sm-red"
+                                        :aria-label="`Hapus acara ${index + 1}`"
+                                        @click="removeEvent(index)"
+                                    >
+                                        <Trash2 class="size-3.5" />
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                                <div class="sm:col-span-2">
+                                    <label
+                                        :for="`event-${index}-title`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Nama rangkaian
+                                        <span class="text-sm-red">*</span>
+                                    </label>
+                                    <input
+                                        :id="`event-${index}-title`"
+                                        v-model="item.title"
+                                        :name="`events[${index}][title]`"
+                                        type="text"
+                                        maxlength="120"
+                                        :class="inputClass"
+                                        placeholder="Contoh: Opening ceremony"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label
+                                        :for="`event-${index}-type`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Jenis acara
+                                    </label>
+                                    <select
+                                        :id="`event-${index}-type`"
+                                        v-model="item.type"
+                                        :name="`events[${index}][type]`"
+                                        :class="inputClass"
+                                    >
+                                        <option value="">Pilih jenis</option>
+                                        <option
+                                            v-for="type in eventTypes"
+                                            :key="type"
+                                            :value="type"
+                                        >
+                                            {{ type }}
+                                        </option>
+                                    </select>
+                                </div>
+
+                                <div>
+                                    <label
+                                        :for="`event-${index}-location`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Lokasi
+                                    </label>
+                                    <input
+                                        :id="`event-${index}-location`"
+                                        v-model="item.location"
+                                        :name="`events[${index}][location]`"
+                                        type="text"
+                                        maxlength="150"
+                                        :class="inputClass"
+                                        placeholder="Gedung A / Lapangan utama"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label
+                                        :for="`event-${index}-starts`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Tanggal mulai
+                                    </label>
+                                    <input
+                                        :id="`event-${index}-starts`"
+                                        v-model="item.starts_at"
+                                        :name="`events[${index}][starts_at]`"
+                                        type="date"
+                                        :class="inputClass"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label
+                                        :for="`event-${index}-ends`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Tanggal selesai
+                                    </label>
+                                    <input
+                                        :id="`event-${index}-ends`"
+                                        v-model="item.ends_at"
+                                        :name="`events[${index}][ends_at]`"
+                                        type="date"
+                                        :min="item.starts_at || undefined"
+                                        :class="inputClass"
+                                    />
+                                </div>
+
+                                <div>
+                                    <label
+                                        :for="`event-${index}-participants`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Perkiraan peserta
+                                    </label>
+                                    <input
+                                        :id="`event-${index}-participants`"
+                                        :value="
+                                            formatRupiah(
+                                                item.expected_participants,
+                                            )
+                                        "
+                                        :name="`events[${index}][expected_participants]`"
+                                        type="text"
+                                        inputmode="numeric"
+                                        :class="inputClass"
+                                        placeholder="500"
+                                        @input="
+                                            onEventDigitInput(
+                                                $event,
+                                                'expected_participants',
+                                                index,
+                                            )
+                                        "
+                                    />
+                                </div>
+
+                                <div>
+                                    <label
+                                        :for="`event-${index}-budget`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Dana rangkaian (Rp)
+                                    </label>
+                                    <input
+                                        :id="`event-${index}-budget`"
+                                        :value="
+                                            formatRupiah(item.budget_needed)
+                                        "
+                                        :name="`events[${index}][budget_needed]`"
+                                        type="text"
+                                        inputmode="numeric"
+                                        :class="inputClass"
+                                        placeholder="25.000.000"
+                                        @input="
+                                            onEventDigitInput(
+                                                $event,
+                                                'budget_needed',
+                                                index,
+                                            )
+                                        "
+                                    />
+                                </div>
+
+                                <div class="sm:col-span-2">
+                                    <label
+                                        :for="`event-${index}-description`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Ringkasan
+                                    </label>
+                                    <textarea
+                                        :id="`event-${index}-description`"
+                                        v-model="item.description"
+                                        :name="`events[${index}][description]`"
+                                        rows="2"
+                                        maxlength="500"
+                                        :class="textareaClass"
+                                        placeholder="Apa yang terjadi di rangkaian ini?"
+                                    ></textarea>
+                                </div>
+
+                                <div class="sm:col-span-2">
+                                    <label
+                                        :for="`event-${index}-benefits`"
+                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
+                                    >
+                                        Benefit untuk sponsor rangkaian ini
+                                    </label>
+                                    <textarea
+                                        :id="`event-${index}-benefits`"
+                                        v-model="item.sponsor_benefits"
+                                        :name="`events[${index}][sponsor_benefits]`"
+                                        rows="2"
+                                        maxlength="500"
+                                        :class="textareaClass"
+                                        placeholder="Logo di panggung acara ini, booth, dll."
+                                    ></textarea>
+                                </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    <p
+                        v-else
+                        class="mt-2 rounded-lg border border-dashed border-gray-200 bg-white px-3 py-3 text-[11px] text-gray-400"
+                    >
+                        Belum ada rangkaian. Proposal tanpa rangkaian
+                        diperlakukan sebagai satu acara tunggal.
+                    </p>
+
+                    <div
+                        class="mt-3 grid gap-2 border-t border-gray-200 pt-3 text-[11px] sm:grid-cols-3"
+                    >
+                        <div>
+                            <p class="text-gray-400">Total dana proposal</p>
+                            <p class="font-semibold text-sm-navy">
+                                {{ formatRupiah(form.budgetMax) || '-' }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-gray-400">
+                                Terpakai untuk rangkaian
+                            </p>
+                            <p class="font-semibold text-sm-navy">
+                                {{ formatRupiah(String(eventBudgetUsed)) }}
+                            </p>
+                        </div>
+                        <div>
+                            <p class="text-gray-400">
+                                Dana umum (belum dialokasikan)
+                            </p>
+                            <p class="font-semibold text-sm-navy">
+                                {{ formatRupiah(String(eventBudgetRemaining)) }}
+                            </p>
+                        </div>
+                    </div>
+
+                    <p
+                        v-if="eventBudgetWarning"
+                        class="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-2 text-[11px] leading-relaxed text-amber-800"
+                    >
+                        <CircleAlert class="mt-px size-3.5 shrink-0" />
+                        {{ eventBudgetWarning }}
+                    </p>
+                </section>
+
+                <div
+                    v-if="tokenWarning"
+                    class="flex items-start gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800"
+                >
+                    <CircleAlert class="mt-px size-3.5 shrink-0" />
+                    <span>{{ tokenWarning }}</span>
+                </div>
+
                 <div
                     class="flex justify-end gap-2 border-t border-gray-100 pt-3"
                 >
@@ -805,7 +1428,7 @@ async function extractFromPdf(): Promise<void> {
                     </button>
                     <button
                         type="submit"
-                        :disabled="processing || fileInvalid"
+                        :disabled="processing || !selectedFile || fileInvalid"
                         class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sm-red px-4 text-[13px] font-medium text-white transition-colors hover:bg-sm-red-dark disabled:opacity-60"
                     >
                         <LoaderCircle

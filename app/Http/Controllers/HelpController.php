@@ -42,7 +42,7 @@ class HelpController extends Controller
                 ['question' => 'Apakah campaign wajib dibuat sebelum menerima proposal?', 'answer' => 'Tidak. Campaign bersifat opsional. Selama profil perusahaan lengkap, perusahaan tetap dapat menerima proposal dan rekomendasi dari Event Organizer.'],
                 ['question' => 'Bagaimana cara mengajukan penawaran ke EO?', 'answer' => 'Buka halaman Rekomendasi Event atau Proposal Masuk, pilih proposal, lalu isi jenis dukungan dan nominal pada halaman penawaran.'],
                 ['question' => 'Bagaimana cara menyelesaikan kolaborasi?', 'answer' => 'Setelah penawaran disetujui, EO mengirim laporan realisasi event. Setelah laporan tersedia, kedua pihak dapat saling memberi ulasan di halaman Riwayat Kolaborasi.'],
-                ['question' => 'Apakah data pembayaran saya aman?', 'answer' => 'Halaman pembayaran belum terhubung ke gateway. Saat integrasi aktif, seluruh transaksi akan diproses oleh penyedia pembayaran resmi dan aplikasi tidak menyimpan data kartu.'],
+                ['question' => 'Apakah data pembayaran saya aman?', 'answer' => 'Pembayaran diproses melalui gateway yang dikonfigurasi aplikasi dan aplikasi tidak menyimpan data kartu. Status langganan hanya berubah setelah gateway mengonfirmasi pembayaran.'],
             ]
             : [
                 ['question' => 'Bagaimana cara membuat proposal yang baik?', 'answer' => 'Lengkapi tujuan event, target audiens, anggaran, dan paket benefit. Unggah PDF proposal agar sponsor dapat meninjau detailnya.'],

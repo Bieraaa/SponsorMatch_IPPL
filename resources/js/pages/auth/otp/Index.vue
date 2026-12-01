@@ -21,7 +21,8 @@ import { Spinner } from '@/components/ui/spinner';
  *   H1            : "Verifikasi Kode", y 282..311, 40px bold, #242F49
  *   Subjudul      : 2 baris, y 330 & y 355, 18px, #242F49, rata-KIRI mulai x 499
  *   Kotak OTP     : 6 buah, 80 x 80px, y 388..467, border 1px #384358, radius 12px, jarak 20px
- *   Countdown     : y 512..530, "Waktu berakhir dalam" + "01:00" merah #B51A2B
+ *   Countdown     : y 512..530, "Waktu berakhir dalam" + "05:00" merah #B51A2B
+ *                   (5 menit, mengikuti OtpService::TTL_SECONDS)
  *   Tombol        : 603 x 61px, y 536..596, merah #B51A2B, radius 12px
  *   Kirim ulang   : y 641..658, rata kiri mulai x 427
  *   Kembali       : y 702..719, rata kiri mulai x 425

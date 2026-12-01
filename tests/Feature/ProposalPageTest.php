@@ -216,6 +216,8 @@ class ProposalPageTest extends TestCase
 
     public function test_store_creates_a_draft_proposal_for_the_logged_in_user(): void
     {
+        Storage::fake('local');
+
         $owner = User::factory()->create();
 
         $response = $this->actingAs($owner)->post(route('proposals.store'), [
@@ -230,6 +232,7 @@ class ProposalPageTest extends TestCase
             'start_date' => '2026-11-10',
             'end_date' => '2026-11-12',
             'benefits' => 'Logo pada panggung utama, booth eksklusif',
+            'file' => UploadedFile::fake()->create('proposal.pdf', 120, 'application/pdf'),
         ]);
 
         $response->assertRedirect();
@@ -239,7 +242,8 @@ class ProposalPageTest extends TestCase
         $this->assertNotNull($proposal);
         $this->assertSame($owner->id, $proposal->idUser);
         $this->assertSame('draft', $proposal->status);
-        $this->assertSame('', $proposal->file_path);
+        $this->assertNotSame('', $proposal->file_path);
+        $this->assertTrue(Storage::disk('local')->exists($proposal->file_path));
     }
 
     public function test_store_rejects_invalid_payload(): void
@@ -263,6 +267,7 @@ class ProposalPageTest extends TestCase
                 'budgetMax',
                 'start_date',
                 'end_date',
+                'file',
             ]);
 
         $this->assertSame(0, Proposal::count());
@@ -297,6 +302,8 @@ class ProposalPageTest extends TestCase
 
     public function test_store_accepts_budget_written_with_thousand_separators(): void
     {
+        Storage::fake('local');
+
         $owner = User::factory()->create();
 
         $this->actingAs($owner)->post(route('proposals.store'), [
@@ -310,6 +317,7 @@ class ProposalPageTest extends TestCase
             'budgetMax' => '250.000.000',
             'start_date' => '2026-12-10',
             'end_date' => '2026-12-11',
+            'file' => UploadedFile::fake()->create('proposal.pdf', 120, 'application/pdf'),
         ])->assertRedirect();
 
         $proposal = Proposal::firstWhere('title', 'Anggaran Berformat');

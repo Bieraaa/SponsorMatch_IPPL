@@ -11,6 +11,8 @@ use App\Models\Review;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -93,6 +95,8 @@ class CollaborationTest extends TestCase
 
     public function test_eo_can_submit_an_event_report_and_tracking_becomes_done(): void
     {
+        Storage::fake('local');
+
         $eo = User::factory()->create();
         $company = $this->company();
         $tracking = $this->tracking($this->proposal($eo), $company, 'deal');
@@ -101,6 +105,7 @@ class CollaborationTest extends TestCase
             ->post(route('collaborations.report', $tracking), [
                 'description' => 'Event berjalan lancar dengan 500 peserta.',
                 'goal_achieved' => true,
+                'report_file' => UploadedFile::fake()->create('laporan.pdf', 200, 'application/pdf'),
             ])
             ->assertRedirect();
 
@@ -109,11 +114,15 @@ class CollaborationTest extends TestCase
         $this->assertNotNull($report);
         $this->assertSame('Event berjalan lancar dengan 500 peserta.', $report->decription);
         $this->assertTrue($report->goal_achieved);
+        $this->assertNotNull($report->file_path);
+        Storage::disk('local')->assertExists($report->file_path);
         $this->assertSame('done', $tracking->fresh()->stage);
     }
 
     public function test_only_the_eo_owner_can_submit_a_report(): void
     {
+        Storage::fake('local');
+
         $eo = User::factory()->create();
         $company = $this->company();
         $tracking = $this->tracking($this->proposal($eo), $company, 'deal');
@@ -122,6 +131,7 @@ class CollaborationTest extends TestCase
             ->post(route('collaborations.report', $tracking), [
                 'description' => 'Mencoba mengirim laporan.',
                 'goal_achieved' => true,
+                'report_file' => UploadedFile::fake()->create('laporan.pdf', 100, 'application/pdf'),
             ])
             ->assertForbidden();
 
@@ -133,6 +143,8 @@ class CollaborationTest extends TestCase
 
     public function test_report_is_rejected_when_collaboration_is_already_done(): void
     {
+        Storage::fake('local');
+
         $eo = User::factory()->create();
         $company = $this->company();
         $tracking = $this->tracking($this->proposal($eo), $company, 'done');
@@ -141,6 +153,7 @@ class CollaborationTest extends TestCase
             ->post(route('collaborations.report', $tracking), [
                 'description' => 'Laporan tambahan.',
                 'goal_achieved' => false,
+                'report_file' => UploadedFile::fake()->create('laporan.pdf', 100, 'application/pdf'),
             ])
             ->assertStatus(422);
     }
@@ -241,6 +254,59 @@ class CollaborationTest extends TestCase
         $this->assertSame('Rp 35.000.000', $props['stats']['total_value_label']);
     }
 
+    public function test_event_report_applies_to_all_trackings_in_same_proposal(): void
+    {
+        Storage::fake('local');
+
+        $eo = User::factory()->create();
+        $companyA = $this->company();
+        $companyB = User::factory()->company()->create();
+        CompanyProfile::create(['idUser' => $companyB->id, 'companyName' => 'PT Dua']);
+
+        $proposal = $this->proposal($eo);
+        $trackingA = $this->tracking($proposal, $companyA, 'deal');
+        $trackingB = $this->tracking($proposal, $companyB, 'waiting_report');
+
+        $this->actingAs($eo)
+            ->post(route('collaborations.report', $trackingA), [
+                'description' => 'Laporan event bersama.',
+                'goal_achieved' => true,
+                'report_file' => UploadedFile::fake()->create('laporan.pdf', 200, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('done', $trackingA->fresh()->stage);
+        $this->assertSame('done', $trackingB->fresh()->stage);
+        $this->assertDatabaseHas('event_reports', ['idTracking' => $trackingA->idTracking, 'decription' => 'Laporan event bersama.']);
+        $this->assertDatabaseHas('event_reports', ['idTracking' => $trackingB->idTracking, 'decription' => 'Laporan event bersama.']);
+    }
+
+    public function test_participants_can_exchange_feedback(): void
+    {
+        $eo = User::factory()->create();
+        $company = $this->company();
+        $tracking = $this->tracking($this->proposal($eo), $company, 'deal');
+
+        $this->actingAs($eo)
+            ->post(route('collaborations.feedback', $tracking), ['message' => 'Terima kasih dukungannya.'])
+            ->assertRedirect();
+
+        $this->actingAs($company)
+            ->post(route('collaborations.feedback', $tracking), ['message' => 'Siap, pelaksanaannya bagus.'])
+            ->assertRedirect();
+
+        $this->assertDatabaseHas('collaboration_feedbacks', [
+            'idTracking' => $tracking->idTracking,
+            'from_user_id' => $eo->id,
+            'message' => 'Terima kasih dukungannya.',
+        ]);
+        $this->assertDatabaseHas('collaboration_feedbacks', [
+            'idTracking' => $tracking->idTracking,
+            'from_user_id' => $company->id,
+            'message' => 'Siap, pelaksanaannya bagus.',
+        ]);
+    }
+
     public function test_billing_page_is_a_static_preview_without_transactions(): void
     {
         $user = User::factory()->create(['status_subscription' => 'Reguler']);
@@ -252,7 +318,12 @@ class CollaborationTest extends TestCase
                 ->component('billing/Index')
                 ->where('current_plan', 'free')
                 ->where('payment_ready', false)
+                ->where('payment_message', 'Pembayaran belum dikonfigurasi')
                 ->where('invoices', [])
+                ->has('plans', 2)
+                ->where('plans.1.key', 'premium')
+                ->where('plans.1.price', 49000)
+                ->where('plans.1.duration_days', 30)
             );
     }
 

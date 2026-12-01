@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, router } from '@inertiajs/vue3';
 import {
     ArrowRight,
     BadgeCheck,
@@ -30,16 +30,10 @@ type Plan = {
     key: 'free' | 'premium';
     name: string;
     description: string;
-    price_monthly: number;
-    price_yearly: number;
+    price: number;
+    duration_days: number;
     features: string[];
     highlight: boolean;
-};
-
-type PaymentMethod = {
-    key: string;
-    name: string;
-    description: string;
 };
 
 type Invoice = {
@@ -48,22 +42,48 @@ type Invoice = {
     date: string;
     amount: number;
     status: string;
+    status_key: string;
+    can_check: boolean;
+    check_url: string;
 };
 
 const props = defineProps<{
     role: 'eo' | 'company';
     current_plan: 'free' | 'premium';
     current_plan_label: string;
+    current_plan_ends_at?: string | null;
     plans: Plan[];
-    payment_methods: PaymentMethod[];
     invoices: Invoice[];
     payment_ready: boolean;
+    payment_message?: string | null;
+    can_purchase: boolean;
 }>();
 
 const selectedPlan = ref<'free' | 'premium'>('premium');
-const billingCycle = ref<'monthly' | 'yearly'>('monthly');
-const selectedMethod = ref<string>(props.payment_methods[0]?.key ?? 'va');
 const infoOpen = ref(false);
+const processing = ref(false);
+
+const premiumPlanKey = computed(() =>
+    props.role === 'company' ? 'premium_company' : 'premium_eo',
+);
+
+function subscribe(): void {
+    if (!props.payment_ready || !props.can_purchase || processing.value) {
+        return;
+    }
+
+    processing.value = true;
+    router.post(
+        '/billing/subscribe',
+        { plan: premiumPlanKey.value },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                processing.value = false;
+            },
+        },
+    );
+}
 
 const plan = computed(
     () =>
@@ -71,26 +91,14 @@ const plan = computed(
         props.plans[0],
 );
 
-const price = computed(() =>
-    billingCycle.value === 'yearly'
-        ? plan.value.price_yearly
-        : plan.value.price_monthly,
-);
-
-const savings = computed(() => {
-    const monthly = plan.value.price_monthly * 12;
-
-    return monthly > plan.value.price_yearly
-        ? monthly - plan.value.price_yearly
-        : 0;
-});
+const price = computed(() => plan.value.price);
 
 const summary = computed(() => ({
     plan: plan.value.name,
-    cycle: billingCycle.value === 'yearly' ? 'Tahunan' : 'Bulanan',
+    cycle: `${plan.value.duration_days} hari`,
     price: price.value,
     priceLabel: price.value === 0 ? 'Gratis' : rupiah(price.value),
-    savingsLabel: savings.value > 0 ? rupiah(savings.value) : null,
+    endsAt: props.current_plan_ends_at,
 }));
 
 function rupiah(value: number): string {
@@ -125,6 +133,14 @@ function choosePlan(key: 'free' | 'premium'): void {
             </template>
         </PageHeader>
 
+        <div
+            v-if="payment_ready"
+            class="mt-5 rounded-2xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-[11px] leading-relaxed text-sky-900"
+        >
+            <strong>Mode sandbox:</strong> tidak ada uang sungguhan yang
+            diproses. Gunakan metode simulasi yang disediakan Xendit mode Test.
+        </div>
+
         <!-- Status gateway -->
         <div
             v-if="!payment_ready"
@@ -137,12 +153,12 @@ function choosePlan(key: 'free' | 'premium'): void {
             </span>
             <div class="min-w-0">
                 <p class="text-xs font-semibold text-amber-900">
-                    Halaman pembayaran sudah disiapkan, gateway belum aktif
+                    {{ payment_message ?? 'Pembayaran belum dikonfigurasi' }}
                 </p>
                 <p class="mt-0.5 text-[11px] leading-relaxed text-amber-800/80">
-                    Paket, metode pembayaran, dan ringkasan di bawah adalah
-                    pratinjau. Transaksi belum diproses dan status langganan
-                    tidak berubah sampai integrasi pembayaran diaktifkan.
+                    Paket dan ringkasan di bawah tetap bisa dilihat. Transaksi
+                    baru tersedia setelah kredensial Xendit sandbox diisi oleh
+                    administrator.
                 </p>
             </div>
         </div>
@@ -166,34 +182,12 @@ function choosePlan(key: 'free' | 'premium'): void {
                             </p>
                         </div>
 
-                        <div
-                            class="inline-flex rounded-lg border border-gray-200 bg-white p-1"
+                        <span
+                            class="inline-flex items-center gap-1 rounded-lg border border-gray-200 bg-white px-3 py-1.5 text-[11px] font-semibold text-sm-card/70"
                         >
-                            <button
-                                type="button"
-                                class="rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors"
-                                :class="
-                                    billingCycle === 'monthly'
-                                        ? 'bg-sm-navy text-white'
-                                        : 'text-sm-card/70 hover:text-sm-navy'
-                                "
-                                @click="billingCycle = 'monthly'"
-                            >
-                                Bulanan
-                            </button>
-                            <button
-                                type="button"
-                                class="rounded-md px-3 py-1.5 text-[11px] font-semibold transition-colors"
-                                :class="
-                                    billingCycle === 'yearly'
-                                        ? 'bg-sm-navy text-white'
-                                        : 'text-sm-card/70 hover:text-sm-navy'
-                                "
-                                @click="billingCycle = 'yearly'"
-                            >
-                                Tahunan
-                            </button>
-                        </div>
+                            <CalendarDays class="h-3.5 w-3.5" />
+                            Paket 30 hari
+                        </span>
                     </div>
 
                     <div class="mt-4 grid gap-4 md:grid-cols-2">
@@ -259,22 +253,14 @@ function choosePlan(key: 'free' | 'premium'): void {
                                     {{
                                         item.key === 'free'
                                             ? 'Gratis'
-                                            : rupiah(
-                                                  billingCycle === 'yearly'
-                                                      ? item.price_yearly
-                                                      : item.price_monthly,
-                                              )
+                                            : rupiah(item.price)
                                     }}
                                 </span>
                                 <span
                                     v-if="item.key !== 'free'"
                                     class="text-[11px] text-sm-card/60"
                                 >
-                                    /{{
-                                        billingCycle === 'yearly'
-                                            ? 'tahun'
-                                            : 'bulan'
-                                    }}
+                                    /{{ item.duration_days }} hari
                                 </span>
                             </p>
 
@@ -328,53 +314,10 @@ function choosePlan(key: 'free' | 'premium'): void {
                         </h2>
                     </div>
                     <p class="mt-1 text-xs text-sm-card/65">
-                        Pilih metode yang paling nyaman. Semua transaksi akan
-                        diproses melalui penyedia pembayaran resmi.
+                        Metode pembayaran dipilih langsung di halaman checkout
+                        Xendit saat pembayaran diaktifkan. Daftar metode tidak
+                        lagi ditentukan di SponsorMatch.
                     </p>
-
-                    <div class="mt-4 grid gap-3 sm:grid-cols-3">
-                        <button
-                            v-for="method in payment_methods"
-                            :key="method.key"
-                            type="button"
-                            class="flex h-full flex-col items-start rounded-xl border p-3 text-left transition-colors"
-                            :class="
-                                selectedMethod === method.key
-                                    ? 'border-sm-red bg-red-50/50'
-                                    : 'border-gray-200 bg-white hover:bg-gray-50'
-                            "
-                            @click="selectedMethod = method.key"
-                        >
-                            <span
-                                class="flex w-full items-center justify-between gap-2"
-                            >
-                                <span
-                                    class="text-xs font-semibold text-sm-navy"
-                                >
-                                    {{ method.name }}
-                                </span>
-                                <span
-                                    class="flex h-4 w-4 items-center justify-center rounded-full border"
-                                    :class="
-                                        selectedMethod === method.key
-                                            ? 'border-sm-red bg-sm-red text-white'
-                                            : 'border-gray-300 bg-white'
-                                    "
-                                >
-                                    <Check
-                                        v-if="selectedMethod === method.key"
-                                        class="h-2.5 w-2.5"
-                                    />
-                                </span>
-                            </span>
-                            <span
-                                class="mt-1 text-[10px] leading-relaxed text-sm-card/60"
-                            >
-                                {{ method.description }}
-                            </span>
-                        </button>
-                    </div>
-
                     <p
                         class="mt-3 flex items-center gap-1.5 text-[10px] text-sm-card/55"
                     >
@@ -437,6 +380,15 @@ function choosePlan(key: 'free' | 'premium'): void {
                                 <p class="mt-0.5 text-[10px] text-sm-card/55">
                                     {{ invoice.status }}
                                 </p>
+                                <Link
+                                    v-if="invoice.can_check"
+                                    :href="invoice.check_url"
+                                    method="post"
+                                    as="button"
+                                    class="mt-1 text-[10px] font-semibold text-sm-red hover:underline"
+                                >
+                                    Periksa status pembayaran
+                                </Link>
                             </div>
                         </li>
                     </ul>
@@ -477,15 +429,6 @@ function choosePlan(key: 'free' | 'premium'): void {
                                 Gratis
                             </dd>
                         </div>
-                        <div
-                            v-if="summary.savingsLabel"
-                            class="flex items-center justify-between gap-3 rounded-lg bg-emerald-50 px-2.5 py-1.5"
-                        >
-                            <dt class="text-emerald-700">Hemat</dt>
-                            <dd class="font-semibold text-emerald-700">
-                                {{ summary.savingsLabel }}
-                            </dd>
-                        </div>
                     </dl>
 
                     <div
@@ -499,13 +442,16 @@ function choosePlan(key: 'free' | 'premium'): void {
 
                     <button
                         type="button"
-                        class="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-sm-red text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
+                        :disabled="!can_purchase"
+                        class="mt-4 inline-flex h-10 w-full items-center justify-center gap-2 rounded-lg bg-sm-red text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark disabled:cursor-not-allowed disabled:opacity-60"
                         @click="infoOpen = true"
                     >
                         {{
-                            payment_ready
-                                ? 'Lanjutkan Pembayaran'
-                                : 'Pratinjau Pembayaran'
+                            !can_purchase
+                                ? 'Pembelian tidak tersedia'
+                                : payment_ready
+                                  ? 'Lanjutkan Pembayaran'
+                                  : 'Pratinjau Pembayaran'
                         }}
                         <ArrowRight class="h-3.5 w-3.5" />
                     </button>
@@ -546,14 +492,25 @@ function choosePlan(key: 'free' | 'premium'): void {
             <DialogContent class="sm:max-w-md">
                 <DialogHeader>
                     <DialogTitle class="text-lg font-semibold text-sm-navy">
-                        Pembayaran belum tersedia
+                        {{
+                            payment_ready
+                                ? 'Lanjut ke pembayaran Xendit'
+                                : 'Pembayaran belum dikonfigurasi'
+                        }}
                     </DialogTitle>
                     <DialogDescription
                         class="text-xs leading-relaxed text-sm-card/70"
                     >
-                        Halaman ini sudah siap, tetapi gateway pembayaran belum
-                        diintegrasikan. Tidak ada tagihan yang dibuat dan paket
-                        langganan Anda belum berubah.
+                        <template v-if="!payment_ready">
+                            Kredensial Xendit sandbox belum diisi. Tidak ada
+                            tagihan yang dibuat dan paket langganan Anda belum
+                            berubah.
+                        </template>
+                        <template v-else>
+                            Anda akan diarahkan ke halaman checkout Xendit mode
+                            Test. Premium aktif hanya setelah webhook atau
+                            pengecekan status pembayaran berhasil.
+                        </template>
                     </DialogDescription>
                 </DialogHeader>
 
@@ -564,12 +521,25 @@ function choosePlan(key: 'free' | 'premium'): void {
                         {{ summary.plan }} · {{ summary.cycle }}
                     </p>
                     <p class="mt-0.5">
-                        Total pratinjau: {{ summary.priceLabel }}
+                        {{ payment_ready ? 'Total' : 'Total pratinjau' }}:
+                        {{ summary.priceLabel }} · {{ summary.cycle }}
                     </p>
                 </div>
 
                 <DialogFooter>
                     <button
+                        v-if="payment_ready"
+                        type="button"
+                        :disabled="processing || !can_purchase"
+                        class="inline-flex h-10 items-center justify-center rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark disabled:cursor-not-allowed disabled:opacity-60"
+                        @click="subscribe"
+                    >
+                        {{
+                            processing ? 'Membuat tagihan...' : 'Bayar Sekarang'
+                        }}
+                    </button>
+                    <button
+                        v-else
                         type="button"
                         class="inline-flex h-10 items-center justify-center rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
                         @click="infoOpen = false"

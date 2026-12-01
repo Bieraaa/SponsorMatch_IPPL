@@ -1,19 +1,19 @@
 <script setup lang="ts">
-import { Head, Link } from '@inertiajs/vue3';
+import { Head, Link, useForm } from '@inertiajs/vue3';
 import {
     ArrowLeft,
     Building2,
     CalendarDays,
+    Flag,
     Mail,
-    Megaphone,
     Phone,
     Star,
     UserRound,
 } from '@lucide/vue';
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
+import InputError from '@/components/InputError.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { getInitials } from '@/composables/useInitials';
-import type { PostItem } from '@/types/post';
 
 type Account = {
     id: number;
@@ -29,6 +29,9 @@ type Account = {
     review_count: number;
     joined_at: string | null;
     is_self: boolean;
+    can_review: boolean;
+    review_tracking_id: number | null;
+    can_report: boolean;
 };
 
 type ReviewItem = {
@@ -45,8 +48,28 @@ type ReviewItem = {
 const props = defineProps<{
     account: Account;
     reviews: ReviewItem[];
-    posts: PostItem[];
 }>();
+
+const reviewForm = useForm({ rating: 5, comment: '' });
+const reportForm = useForm({ reason: '', description: '' });
+const showReportForm = ref(false);
+
+function submitReview(): void {
+    reviewForm.post(`/accounts/${props.account.id}/reviews`, {
+        preserveScroll: true,
+        onSuccess: () => reviewForm.reset('comment'),
+    });
+}
+
+function submitReport(): void {
+    reportForm.post(`/accounts/${props.account.id}/report`, {
+        preserveScroll: true,
+        onSuccess: () => {
+            reportForm.reset();
+            showReportForm.value = false;
+        },
+    });
+}
 
 const joinedLabel = computed(() => {
     if (!props.account.joined_at) {
@@ -247,9 +270,139 @@ function formatDate(value: string | null): string {
                     class="flex items-center justify-between border-b border-gray-100 px-6 py-4"
                 >
                     <h2 class="text-base font-semibold text-sm-navy">Ulasan</h2>
-                    <span class="text-xs text-sm-card/60">
-                        {{ account.review_count }} ulasan diterima
-                    </span>
+                    <span class="text-xs text-sm-card/60"
+                        >{{ account.review_count }} ulasan diterima</span
+                    >
+                </div>
+
+                <div
+                    v-if="account.can_review"
+                    class="border-b border-gray-100 px-6 py-4"
+                >
+                    <p class="text-sm font-semibold text-sm-navy">
+                        Beri ulasan & rating
+                    </p>
+                    <p class="mt-1 text-[11px] text-sm-card/60">
+                        Anda memiliki kolaborasi selesai dengan akun ini.
+                    </p>
+                    <form class="mt-3 space-y-3" @submit.prevent="submitReview">
+                        <div class="flex items-center gap-1.5">
+                            <button
+                                v-for="value in 5"
+                                :key="value"
+                                type="button"
+                                class="rounded p-0.5"
+                                @click="reviewForm.rating = value"
+                            >
+                                <Star
+                                    class="h-6 w-6"
+                                    :class="
+                                        value <= reviewForm.rating
+                                            ? 'fill-amber-400 text-amber-400'
+                                            : 'text-gray-300'
+                                    "
+                                />
+                            </button>
+                            <span class="text-sm font-semibold text-sm-navy"
+                                >{{ reviewForm.rating }}/5</span
+                            >
+                        </div>
+                        <InputError :message="reviewForm.errors.rating" />
+                        <textarea
+                            v-model="reviewForm.comment"
+                            rows="3"
+                            maxlength="1000"
+                            class="w-full resize-y rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                            placeholder="Tulis ulasan (opsional)"
+                        ></textarea>
+                        <InputError :message="reviewForm.errors.comment" />
+                        <button
+                            type="submit"
+                            :disabled="reviewForm.processing"
+                            class="inline-flex h-10 items-center justify-center rounded-lg bg-sm-red px-4 text-xs font-semibold text-white hover:bg-sm-red-dark disabled:opacity-60"
+                        >
+                            Kirim Ulasan
+                        </button>
+                    </form>
+                </div>
+
+                <div
+                    v-if="account.can_report"
+                    class="border-b border-gray-100 px-6 py-4"
+                >
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2"
+                    >
+                        <div>
+                            <p class="text-sm font-semibold text-sm-navy">
+                                Laporkan akun
+                            </p>
+                            <p class="text-[11px] text-sm-card/60">
+                                Laporkan jika ada perilaku tidak pantas atau
+                                penipuan.
+                            </p>
+                        </div>
+                        <button
+                            type="button"
+                            class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 bg-red-50 px-3 text-xs font-semibold text-red-700 hover:bg-red-100"
+                            @click="showReportForm = !showReportForm"
+                        >
+                            <Flag class="h-3.5 w-3.5" />
+                            {{ showReportForm ? 'Tutup' : 'Laporkan' }}
+                        </button>
+                    </div>
+                    <form
+                        v-if="showReportForm"
+                        class="mt-3 space-y-3"
+                        @submit.prevent="submitReport"
+                    >
+                        <div>
+                            <label
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                                >Alasan
+                                <span class="text-sm-red">*</span></label
+                            >
+                            <select
+                                v-model="reportForm.reason"
+                                class="h-10 w-full rounded-lg border border-gray-300 px-3 text-sm outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                            >
+                                <option value="">Pilih alasan</option>
+                                <option value="Penipuan">Penipuan</option>
+                                <option value="Spam">Spam</option>
+                                <option value="Informasi palsu">
+                                    Informasi palsu
+                                </option>
+                                <option value="Perilaku tidak pantas">
+                                    Perilaku tidak pantas
+                                </option>
+                                <option value="Lainnya">Lainnya</option>
+                            </select>
+                            <InputError :message="reportForm.errors.reason" />
+                        </div>
+                        <div>
+                            <label
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                                >Detail (opsional)</label
+                            >
+                            <textarea
+                                v-model="reportForm.description"
+                                rows="3"
+                                maxlength="2000"
+                                class="w-full resize-y rounded-lg border border-gray-300 px-3 py-2 text-sm outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                                placeholder="Jelaskan masalahnya"
+                            ></textarea>
+                            <InputError
+                                :message="reportForm.errors.description"
+                            />
+                        </div>
+                        <button
+                            type="submit"
+                            :disabled="reportForm.processing"
+                            class="inline-flex h-10 items-center justify-center rounded-lg bg-red-600 px-4 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-60"
+                        >
+                            Kirim Laporan
+                        </button>
+                    </form>
                 </div>
 
                 <div v-if="reviews.length === 0" class="px-6 py-10 text-center">
@@ -329,60 +482,6 @@ function formatDate(value: string | null): string {
                         </div>
                     </li>
                 </ul>
-            </section>
-
-            <section
-                class="mt-5 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
-            >
-                <div
-                    class="flex items-center justify-between border-b border-gray-100 px-6 py-4"
-                >
-                    <h2 class="text-base font-semibold text-sm-navy">
-                        Postingan
-                    </h2>
-                    <span class="text-xs text-sm-card/60">
-                        {{ posts.length }} postingan terbaru
-                    </span>
-                </div>
-
-                <div v-if="posts.length === 0" class="px-6 py-10 text-center">
-                    <Megaphone class="mx-auto size-8 text-gray-300" />
-                    <p class="mt-2 text-sm font-medium text-sm-navy">
-                        Belum ada postingan
-                    </p>
-                    <p class="mt-1 text-xs text-sm-card/60">
-                        Postingan kegiatan dan informasi organisasi akan tampil
-                        di sini.
-                    </p>
-                </div>
-
-                <div v-else class="space-y-4 p-5">
-                    <article
-                        v-for="post in posts"
-                        :key="post.id"
-                        class="overflow-hidden rounded-xl border border-gray-200"
-                    >
-                        <div v-if="post.image_url">
-                            <img
-                                :src="post.image_url"
-                                :alt="`Postingan ${post.author_name}`"
-                                class="max-h-96 w-full object-cover"
-                                loading="lazy"
-                            />
-                        </div>
-                        <div class="p-4">
-                            <p
-                                v-if="post.description"
-                                class="text-sm leading-relaxed whitespace-pre-line text-sm-navy"
-                            >
-                                {{ post.description }}
-                            </p>
-                            <p class="mt-2 text-[10px] text-sm-card/50">
-                                {{ formatDate(post.created_at) }}
-                            </p>
-                        </div>
-                    </article>
-                </div>
             </section>
         </div>
     </div>

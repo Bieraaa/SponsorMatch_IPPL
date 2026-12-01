@@ -16,9 +16,9 @@ import { useReveal } from '@/composables/useReveal';
 // objek di array ini tanpa menyentuh HTML.
 const features = [
     {
-        title: 'AI Matching', // judul kartu (sejajar kanan logo)
+        title: 'Pencocokan Tepat', // judul kartu (sejajar kanan logo)
         icon: 'vector_ai_landing_page_2.svg', // nama file di folder public/assets/
-        desc: 'Temukan mitra sponsor yang relevan berkat pencocokan berbasis AI yang menganalisis kebutuhan acara dan campaign perusahaan.',
+        desc: 'Temukan mitra sponsor yang relevan berkat rekomendasi deterministik yang mempertimbangkan kebutuhan acara dan campaign perusahaan.',
     },
     {
         title: 'Tepat Sasaran',
@@ -52,13 +52,13 @@ const { el: sectionEl, revealed } = useReveal(0.25);
         - ref="sectionEl"    -> elemen yang diamati IntersectionObserver (useReveal)
         - min-h-svh          -> minimal setinggi layar, supaya memenuhi1 layar penuh
         - snap-start         -> scroll-snap: seksi ini "mengunci" di awal layar
-        - scroll-mt-[68px]   -> kompensasi tinggi navbar sticky saat lompat anchor
+        - scroll-mt-16       -> kompensasi tinggi navbar sticky (h-16) saat lompat anchor
         - bg-sm-navy         -> latar navy gelap (token warna di app.css)
     -->
     <section
         id="tentang"
         ref="sectionEl"
-        class="flex min-h-svh snap-start scroll-mt-[68px] items-center bg-sm-navy font-jakarta text-white"
+        class="flex min-h-svh snap-start scroll-mt-16 items-center bg-sm-navy font-jakarta text-white"
     >
         <!--
             Kontainer isi: max-w-[1440px] = lebar maks desain.
@@ -67,17 +67,17 @@ const { el: sectionEl, revealed } = useReveal(0.25);
             kolom teks flex-1 (mengambil semua sisa ruang di sebelahnya).
         -->
         <div
-            class="mx-auto flex w-full max-w-[1440px] flex-col items-center gap-12 px-5 py-20 lg:flex-row lg:gap-16 lg:px-10 lg:py-28"
+            class="mx-auto flex w-full max-w-[1440px] flex-col items-center gap-10 px-5 py-16 lg:flex-row lg:gap-14 lg:px-10 lg:py-20"
         >
             <!--
                 KOLOM KIRI — Foto + dekorasi.
                 position:relative wajib: agar anak-anaknya (rectangle, tanda tanya)
                 bisa diposisikan absolute terhadap kotak ini.
                 transition + :class = animasi naik+muncul saat seksi terlihat.
-                shrink-0 = lebar kotak tidak menyusut (pas max-w-[398px]).
+                shrink-0 = lebar kotak tidak menyusut (pas max-w-[340px]).
             -->
             <div
-                class="relative w-full max-w-[398px] shrink-0 transition-all duration-700 ease-out"
+                class="relative w-full max-w-[340px] shrink-0 transition-all duration-700 ease-out"
                 :class="
                     revealed
                         ? 'translate-y-0 opacity-100'
@@ -138,7 +138,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                 - (Eyebrow "Tentang SponsorMatch" dihapus: tidak ada di desain target)
             -->
             <div
-                class="w-full min-w-0 flex-1 rounded-xl border-[0.5px] border-sm-amber bg-[linear-gradient(180deg,#384358_0%,#242F48_45%,#212B43_65%,#161E2F_100%)] p-6 transition-all delay-150 duration-700 ease-out sm:p-9 lg:p-12"
+                class="w-full min-w-0 flex-1 rounded-xl border-[0.5px] border-sm-amber bg-[linear-gradient(180deg,#384358_0%,#242F48_45%,#212B43_65%,#161E2F_100%)] p-6 transition-all delay-150 duration-700 ease-out sm:p-8 lg:p-9"
                 :class="
                     revealed
                         ? 'translate-y-0 opacity-100'
@@ -150,7 +150,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                     "Kenapa Harus" dan "Match?" tetap putih.
                 -->
                 <h2
-                    class="font-poppins text-4xl leading-tight font-bold lg:text-5xl"
+                    class="font-poppins text-3xl leading-tight font-bold sm:text-4xl lg:text-[40px]"
                 >
                     Kenapa Harus <span class="text-sm-red">Sponsor</span>Match?
                 </h2>
@@ -159,7 +159,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                     Paragraf pengantar: TANPA max-w supaya ujung kanannya sejajar
                     dengan ujung grid kartu di bawahnya (lebar mengikuti kontainer).
                 -->
-                <p class="mt-5 text-base leading-7 text-white/80">
+                <p class="mt-4 text-sm leading-7 text-white/80 sm:text-base">
                     Mencari sponsor tidak harus dimulai dari menghubungi
                     perusahaan satu per satu. SponsorMatch membantu
                     mempertemukan event dengan perusahaan yang memiliki potensi
@@ -170,7 +170,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                     Grid2 kolom kartu (sm:grid-cols-2 = mulai2 kolom di layar ≥640px).
                     gap-6 = jarak antar kartu24px.
                 -->
-                <div class="mt-10 grid gap-6 sm:grid-cols-2">
+                <div class="mt-8 grid gap-5 sm:grid-cols-2">
                     <!--
                         Satu kartu fitur, diulang sebanyak isi array `features`.
                         - :key → kunci unik Vue saat list berubah (performa)
@@ -182,7 +182,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                     <div
                         v-for="(feature, index) in features"
                         :key="feature.title"
-                        class="rounded-xl border-[0.5px] border-sm-amber bg-sm-card p-6 transition-all duration-500 ease-out"
+                        class="rounded-xl border-[0.5px] border-sm-amber bg-sm-card p-5 transition-all duration-500 ease-out sm:p-6"
                         :class="
                             revealed
                                 ? 'translate-y-0 opacity-100'

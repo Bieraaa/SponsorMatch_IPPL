@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * Laporan realisation event yang dikirim sponsor
@@ -14,9 +15,11 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $idTracking
  * @property string|null $decription
  * @property bool|null $goal_achieved
- * @property \Illuminate\Support\Carbon $submittedAt
+ * @property string|null $file_path
+ * @property string|null $file_name
+ * @property Carbon $submittedAt
  */
-#[Fillable(['idTracking', 'decription', 'goal_achieved'])]
+#[Fillable(['idTracking', 'decription', 'goal_achieved', 'file_path', 'file_name'])]
 class EventReport extends Model
 {
     protected $table = 'event_reports';

@@ -7,14 +7,15 @@ use Illuminate\Support\Facades\Route;
 
 Route::middleware(['auth'])->group(function () {
     Route::redirect('settings', '/settings/profile');
-
-    Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
-    Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
 });
 
-Route::middleware(['auth', 'verified'])->group(function () {
-    Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
-
+/*
+|--------------------------------------------------------------------------
+| Pengaturan akun - suspended boleh
+|--------------------------------------------------------------------------
+| Suspended hanya boleh: ganti password, appearance. Banned ditolak.
+*/
+Route::middleware(['auth', 'verified:otp.show', 'account.not-banned'])->group(function () {
     Route::get('settings/security', [SecurityController::class, 'edit'])
         ->middleware(RequirePassword::class)
         ->name('security.edit');
@@ -24,6 +25,18 @@ Route::middleware(['auth', 'verified'])->group(function () {
         ->name('user-password.update');
 
     Route::inertia('settings/appearance', 'settings/Appearance')->name('appearance.edit');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Pengaturan akun - akun aktif saja
+|--------------------------------------------------------------------------
+| Suspended tidak boleh edit profil/hapus akun. Banned ditolak.
+*/
+Route::middleware(['auth', 'verified:otp.show', 'account.not-banned', 'account.active'])->group(function () {
+    Route::get('settings/profile', [ProfileController::class, 'edit'])->name('profile.edit');
+    Route::patch('settings/profile', [ProfileController::class, 'update'])->name('profile.update');
+    Route::delete('settings/profile', [ProfileController::class, 'destroy'])->name('profile.destroy');
 });
 
 Route::get('.well-known/passkey-endpoints', function () {

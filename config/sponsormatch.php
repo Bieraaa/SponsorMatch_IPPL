@@ -53,14 +53,56 @@ return [
     | Rekomendasi sponsor
     |--------------------------------------------------------------------------
     | `per_page` dikunci 6 sesuai desain (grid 3 kolom × 2 baris) dan
-    | `max_candidates` membatasi jumlah perusahaan yang dikirim ke Gemini
-    | setelah pre-filter agar hemat kuota API.
+    | `max_candidates` membatasi jumlah kandidat yang dihitung
+    | setelah pre-filter. Skor sepenuhnya deterministik, tanpa API eksternal.
     */
     'recommendations' => [
         'per_page' => 6,
         'max_candidates' => 24,
         'company_max_candidates' => 24,
         'max_active_campaigns' => 5,
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Rangkaian acara proposal
+    |--------------------------------------------------------------------------
+    | Rangkaian bersifat opsional dan TIDAK memakai token. Batas ini mencegah
+    | penyalahgunaan field berulang (keyword stuffing).
+    */
+    'proposal_events' => [
+        'max' => (int) env('PROPOSAL_EVENTS_MAX', 20),
+        'max_description_chars' => 500,
+
+        /*
+         | Judul bagian yang dikenali sebagai rangkaian acara. Harus berdiri
+         | sendiri pada satu baris, diikuti baris-baris kegiatan.
+         */
+        'section_titles' => [
+            'Rangkaian Acara', 'Susunan Acara', 'Rundown', 'Rangkaian Kegiatan',
+            'Agenda', 'Jadwal Kegiatan', 'Rencana Kegiatan', 'Run Down',
+            'Event Schedule', 'Program', 'Daftar Acara', 'Event Series',
+            'Series of Events',
+        ],
+
+        /*
+         | Judul tabel anggaran dan label baris biaya. Baris biaya TIDAK boleh
+         | menjadi proposal_events, walaupun muncul di dekat rangkaian acara.
+         */
+        'budget_titles' => [
+            'Rencana Anggaran Biaya', 'Rincian Anggaran Biaya',
+            'Rencana Anggaran', 'Tabel Anggaran', 'Anggaran Biaya', 'RAB',
+            'Budget Plan',
+        ],
+        'cost_labels' => [
+            'venue', 'tempat', 'sewa tempat', 'konsumsi', 'catering', 'makan',
+            'dekorasi', 'dekor', 'dekorasi stage', 'honor', 'honorarium',
+            'perlengkapan', 'peralatan', 'equipment', 'sound system', 'audio',
+            'lighting', 'lampu', 'transport', 'transportasi', 'akomodasi',
+            'hotel', 'promosi', 'publikasi', 'media', 'dokumentasi',
+            'souvenir', 'merchandise', 'keamanan', 'security', 'petugas',
+            'panitia', 'fee', 'biaya', 'operasional', 'administrasi',
+        ],
     ],
 
     /*
@@ -72,21 +114,6 @@ return [
     */
     'pdf' => [
         'max_kb' => (int) env('PDF_MAX_KB', 30720),
-    ],
-
-    /*
-    |--------------------------------------------------------------------------
-    | Gambar postingan
-    |--------------------------------------------------------------------------
-    | Dipakai bersama oleh PostController dan halaman Postingan. `max_kb`
-    | mengikuti satuan validasi `max` Laravel (kilobyte).
-    */
-    'post_image' => [
-        'disk' => 'public',
-        'max_kb' => (int) env('POST_IMAGE_MAX_KB', 4096),
-        'extensions' => ['jpg', 'jpeg', 'png', 'webp'],
-        'mimetypes' => ['image/jpeg', 'image/png', 'image/webp'],
-        'directory' => 'posts',
     ],
 
     /*
@@ -103,6 +130,22 @@ return [
         'extensions' => ['pdf', 'jpg', 'jpeg', 'png'],
         'mimetypes' => ['application/pdf', 'image/jpeg', 'image/png'],
         'directory' => 'support-proofs',
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Laporan pertanggungjawaban event (PDF)
+    |--------------------------------------------------------------------------
+    | Setelah event selesai, EO mengunggah laporan pertanggungjawaban dalam
+    | bentuk PDF. File disimpan privat (disk `local`) dan hanya bisa diunduh
+    | oleh EO pemilik proposal serta perusahaan yang ikut berkolaborasi.
+    */
+    'event_report' => [
+        'disk' => 'local',
+        'max_kb' => (int) env('EVENT_REPORT_MAX_KB', 30720),
+        'extensions' => ['pdf'],
+        'mimetypes' => ['application/pdf'],
+        'directory' => 'event-reports',
     ],
 
 ];

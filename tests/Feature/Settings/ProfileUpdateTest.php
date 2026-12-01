@@ -26,7 +26,8 @@ class ProfileUpdateTest extends TestCase
 
     public function test_profile_information_can_be_updated()
     {
-        $user = User::factory()->create();
+        // Identitas belum diajukan, sehingga nama masih boleh diubah.
+        $user = User::factory()->unsubmitted()->create();
 
         $response = $this
             ->actingAs($user)
@@ -79,7 +80,7 @@ class ProfileUpdateTest extends TestCase
 
     public function test_email_cannot_be_changed_through_the_profile_endpoint()
     {
-        $user = User::factory()->create(['email_verified_at' => now()]);
+        $user = User::factory()->unsubmitted()->create(['email_verified_at' => now()]);
         $originalEmail = $user->email;
 
         $response = $this
@@ -128,7 +129,7 @@ class ProfileUpdateTest extends TestCase
 
     public function test_user_cannot_update_another_users_profile()
     {
-        $user = User::factory()->create();
+        $user = User::factory()->unsubmitted()->create();
         $other = User::factory()->create(['nomor_telepon' => '081200000000']);
 
         $this->actingAs($user)->patch(route('profile.update'), [

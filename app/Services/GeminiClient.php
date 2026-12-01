@@ -3,8 +3,10 @@
 namespace App\Services;
 
 use Illuminate\Http\Client\ConnectionException;
+use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use RuntimeException;
 use Throwable;
 
 /**
@@ -12,23 +14,37 @@ use Throwable;
  *
  * TANGGUNG JAWAB
  * --------------
- * Hanya mengirim prompt dan mengembalikan JSON yang sudah di-decode.
- * Seluruh validasi semantik (mis. company_id harus berasal dari daftar
- * kandidat) dilakukan oleh pemanggil — AI tidak boleh "mengarang" data.
+ * Hanya mengirim prompt ekstraksi dan mengembalikan JSON yang sudah di-decode.
+ * Seluruh validasi semantik dilakukan oleh pemanggil — AI tidak boleh
+ * "mengarang" data atau menambah field di luar skema.
  *
  * Kegagalan jaringan/kredensial TIDAK melempar exception ke pengguna;
- * method mengembalikan null dan pemanggil memakai perhitungan lokal
- * sebagai fallback. Dengan begitu halaman rekomendasi tetap berfungsi
- * meski kuota/API key bermasalah.
+ * method mengembalikan null dan pemanggil memakai parser lokal / pengisian
+ * manual sebagai fallback. Khusus konfigurasi SSL tidak aman, aplikasi
+ * menolak keras di luar environment local.
  */
 class GeminiClient
 {
+    /** Kode kegagalan terakhir, tanpa isi dokumen atau kredensial. */
+    private ?string $lastError = null;
+
+    /**
+     * Kode kegagalan request terakhir: AUTH, MODEL_NOT_FOUND, QUOTA,
+     * SERVER, REQUEST_REJECTED, INVALID_RESPONSE, INVALID_JSON, TIMEOUT,
+     * UNEXPECTED, atau null bila tidak ada kegagalan.
+     */
+    public function lastError(): ?string
+    {
+        return $this->lastError;
+    }
+
     /**
      * Apakah API key sudah dikonfigurasi.
      */
     public function enabled(): bool
     {
-        return filled(config('services.gemini.key'));
+        return (bool) config('extraction.enabled', true)
+            && filled(config('services.gemini.key'));
     }
 
     /**
@@ -44,12 +60,16 @@ class GeminiClient
      *
      * @return array<string, mixed>|null
      */
-    public function generateJson(string $prompt, ?string $systemInstruction = null): ?array
-    {
+    public function generateJson(
+        string $prompt,
+        ?string $systemInstruction = null,
+        ?array $responseSchema = null,
+    ): ?array {
         return $this->request(
             [['text' => $prompt]],
             $systemInstruction,
             (int) config('services.gemini.timeout', 45),
+            $responseSchema,
         );
     }
 
@@ -66,6 +86,7 @@ class GeminiClient
         string $absolutePath,
         string $prompt,
         ?string $systemInstruction = null,
+        ?array $responseSchema = null,
         string $mimeType = 'application/pdf',
     ): ?array {
         if (! $this->enabled() || ! is_file($absolutePath)) {
@@ -90,6 +111,7 @@ class GeminiClient
             ],
             $systemInstruction,
             (int) config('services.gemini.pdf_timeout', 90),
+            $responseSchema,
         );
     }
 
@@ -102,11 +124,19 @@ class GeminiClient
      * @param  array<int, array<string, mixed>>  $parts
      * @return array<string, mixed>|null
      */
-    private function request(array $parts, ?string $systemInstruction, int $timeout): ?array
-    {
+    private function request(
+        array $parts,
+        ?string $systemInstruction,
+        int $timeout,
+        ?array $responseSchema = null,
+    ): ?array {
+        $this->lastError = null;
+
         if (! $this->enabled()) {
             return null;
         }
+
+        $this->assertSslVerification();
 
         $endpoint = rtrim((string) config('services.gemini.endpoint'), '/');
         $url = $endpoint.'/models/'.$this->model().':generateContent';
@@ -124,6 +154,10 @@ class GeminiClient
             ],
         ];
 
+        if ($responseSchema !== null) {
+            $payload['generationConfig']['responseSchema'] = $responseSchema;
+        }
+
         if (filled($systemInstruction)) {
             $payload['systemInstruction'] = [
                 'parts' => [['text' => $systemInstruction]],
@@ -132,7 +166,7 @@ class GeminiClient
 
         try {
             $response = Http::withOptions([
-                'verify' => (bool) config('services.gemini.verify_ssl', true),
+                'verify' => true,
             ])
                 ->withHeaders(['x-goog-api-key' => (string) config('services.gemini.key')])
                 ->timeout(max(10, $timeout))
@@ -141,9 +175,10 @@ class GeminiClient
                 ->post($url, $payload);
 
             if (! $response->successful()) {
+                $this->lastError = $this->errorCodeForStatus($response->status());
                 Log::warning('Gemini menolak permintaan.', [
                     'status' => $response->status(),
-                    'body' => mb_substr($response->body(), 0, 500),
+                    'error_code' => $this->lastError,
                 ]);
 
                 return null;
@@ -152,21 +187,88 @@ class GeminiClient
             $text = $this->extractText($response->json());
 
             if ($text === null) {
+                $this->lastError = 'INVALID_RESPONSE';
+                Log::warning('Gemini mengembalikan respons tanpa teks.', [
+                    'error_code' => $this->lastError,
+                ]);
+
                 return null;
             }
 
             $decoded = json_decode($this->stripCodeFence($text), true);
 
-            return is_array($decoded) ? $decoded : null;
+            if (! is_array($decoded)) {
+                $this->lastError = 'INVALID_JSON';
+                Log::warning('Balasan Gemini bukan JSON yang valid.', [
+                    'error_code' => $this->lastError,
+                ]);
+
+                return null;
+            }
+
+            return $decoded;
         } catch (ConnectionException $e) {
-            Log::warning('Koneksi ke Gemini gagal: '.$e->getMessage());
+            $this->lastError = 'TIMEOUT';
+            Log::warning('Koneksi ke Gemini gagal.', [
+                'error_code' => $this->lastError,
+                'detail' => $this->redact($e->getMessage()),
+            ]);
 
             return null;
         } catch (Throwable $e) {
-            Log::warning('Gemini error: '.$e->getMessage());
+            $this->lastError = 'UNEXPECTED';
+            Log::warning('Gemini error.', [
+                'error_code' => $this->lastError,
+                'detail' => $this->redact($e->getMessage()),
+            ]);
 
             return null;
         }
+    }
+
+    /**
+     * Bedakan kegagalan yang bisa ditindaklanjuti pengguna/admin.
+     */
+    private function errorCodeForStatus(int $status): string
+    {
+        return match (true) {
+            in_array($status, [401, 403], true) => 'AUTH',
+            $status === 404 => 'MODEL_NOT_FOUND',
+            $status === 429 => 'QUOTA',
+            $status >= 500 => 'SERVER',
+            $status >= 400 => 'REQUEST_REJECTED',
+            default => 'UNEXPECTED',
+        };
+    }
+
+    /**
+     * SSL tidak boleh dimatikan di luar local. Di lingkungan lain ini adalah
+     * error keras: aplikasi menolak request dan menulis log error.
+     */
+    private function assertSslVerification(): void
+    {
+        if ((bool) config('services.gemini.verify_ssl', true)) {
+            return;
+        }
+
+        if (App::environment('local')) {
+            return;
+        }
+
+        $message = 'GEMINI_VERIFY_SSL=false hanya diizinkan di environment local.';
+        Log::error($message);
+
+        throw new RuntimeException($message);
+    }
+
+    /**
+     * Pastikan kredensial tidak pernah masuk log, termasuk lewat pesan error.
+     */
+    private function redact(string $text): string
+    {
+        $key = (string) config('services.gemini.key');
+
+        return $key === '' ? $text : str_replace($key, '[REDACTED]', $text);
     }
 
     /**

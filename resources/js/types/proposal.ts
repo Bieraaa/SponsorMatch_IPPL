@@ -99,6 +99,8 @@ export type ProposalRow = {
     /** Event sudah lewat → tidak bisa kirim ke sponsor baru. */
     eventEnded: boolean;
     canSendMore: boolean;
+    canDelete: boolean;
+    deleteBlockedReason: string | null;
     sponsorName: string | null;
     sponsorIndustry: string | null;
     sponsorInitials: string;
@@ -108,6 +110,31 @@ export type ProposalRow = {
     trackingId: number | null;
     canFollowUp: boolean;
     documentAvailable: boolean;
+};
+
+/** Satu rangkaian acara dalam proposal. */
+export type ProposalEvent = {
+    id: number;
+    title: string;
+    type: string | null;
+    description: string | null;
+    starts_at: string | null;
+    ends_at: string | null;
+    location: string | null;
+    expected_participants: number | null;
+    budget_needed: number | null;
+    sponsor_benefits: string | null;
+    sort_order: number;
+};
+
+/** Ringkasan alokasi dana dan peringatan rangkaian acara. */
+export type ProposalEventSummary = {
+    events: ProposalEvent[];
+    budget_total: number;
+    budget_used: number;
+    budget_remaining: number;
+    locked: boolean;
+    warnings: string[];
 };
 
 /** Satu entri kronologi status. */
@@ -153,6 +180,7 @@ export type ProposalDetail = {
         status: string | null;
         benefits: string[];
     };
+    events: ProposalEventSummary;
     document: {
         fileName: string;
         path: string;
@@ -171,6 +199,8 @@ export type ProposalDetail = {
         hasReport: boolean;
         canFollowUp: boolean;
         canSendMore: boolean;
+        canDelete: boolean;
+        deleteBlockedReason: string | null;
         trackingId: number | null;
     };
 };

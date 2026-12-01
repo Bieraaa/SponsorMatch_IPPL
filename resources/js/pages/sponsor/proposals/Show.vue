@@ -15,6 +15,7 @@ import {
     X,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
 import PageShell from '@/components/layout/PageShell.vue';
 import {
     dokumen,
@@ -22,6 +23,13 @@ import {
     offer as offerRoute,
     respond as respondRoute,
 } from '@/routes/sponsor/proposals';
+
+type EventOption = {
+    id: number;
+    title: string;
+    type: string | null;
+    budget_needed: number | null;
+};
 
 type Offer = {
     id: number;
@@ -31,6 +39,8 @@ type Offer = {
     status: string;
     statusLabel: string;
     message: string | null;
+    eventIds: number[];
+    events: EventOption[];
     createdAt: string | null;
 };
 
@@ -49,6 +59,8 @@ type Support = {
     itemName: string | null;
     serviceForm: string | null;
     notes: string | null;
+    eventIds: number[];
+    events: string[];
     confirmedAt: string | null;
     proof: {
         available: boolean;
@@ -90,6 +102,7 @@ const props = defineProps<{
     campaignTitle: string | null;
     support: Support | null;
     supportTypes: string[];
+    eventOptions: EventOption[];
     proofConfig: {
         max_kb: number;
         extensions: string[];
@@ -100,9 +113,10 @@ const page = usePage<{ errors: Record<string, string> }>();
 const errors = computed(() => page.props.errors ?? {});
 
 const supportType = ref('Dana');
-const amount = ref<number | null>(null);
+const amount = ref('');
 const supportDetail = ref('');
 const message = ref('');
+const selectedEventIds = ref<number[]>([]);
 const submitting = ref(false);
 
 /** Bukti bantuan (baru tersedia setelah konfirmasi). */
@@ -152,13 +166,15 @@ function sendOffer(): void {
                     ? null
                     : supportDetail.value || null,
             message: message.value || null,
+            event_ids: selectedEventIds.value,
         },
         {
             preserveScroll: true,
             onSuccess: () => {
-                amount.value = null;
+                amount.value = '';
                 supportDetail.value = '';
                 message.value = '';
+                selectedEventIds.value = [];
             },
             onFinish: () => {
                 submitting.value = false;
@@ -409,6 +425,17 @@ const offerStatusStyle: Record<string, string> = {
                             >
                                 {{ item.message }}
                             </p>
+                            <p
+                                v-if="item.events.length > 0"
+                                class="mt-1 text-[11px] text-gray-500"
+                            >
+                                Rangkaian:
+                                {{
+                                    item.events
+                                        .map((event) => event.title)
+                                        .join(', ')
+                                }}
+                            </p>
                             <p class="mt-1 text-[11px] text-gray-400">
                                 {{
                                     item.fromSponsor
@@ -495,6 +522,12 @@ const offerStatusStyle: Record<string, string> = {
                         class="mt-2 text-[11px] leading-relaxed text-gray-500"
                     >
                         {{ support.notes }}
+                    </p>
+                    <p
+                        v-if="support.events.length > 0"
+                        class="mt-2 text-[11px] text-emerald-800"
+                    >
+                        Rangkaian kesepakatan: {{ support.events.join(', ') }}
                     </p>
 
                     <div
@@ -635,11 +668,17 @@ const offerStatusStyle: Record<string, string> = {
                         >
                             Nominal (Rp)
                             <input
-                                v-model.number="amount"
-                                type="number"
-                                min="1"
+                                :value="formatRupiahInput(amount)"
+                                type="text"
+                                inputmode="numeric"
                                 class="mt-1 h-9 w-full rounded-lg border border-gray-200 px-2 text-[13px] text-sm-navy"
-                                placeholder="Contoh: 25000000"
+                                placeholder="Contoh: 25.000.000"
+                                @input="
+                                    amount = rupiahInputDigits(
+                                        ($event.target as HTMLInputElement)
+                                            .value,
+                                    )
+                                "
                             />
                         </label>
                         <label
@@ -675,6 +714,40 @@ const offerStatusStyle: Record<string, string> = {
                         >
                             {{ errors.detail }}
                         </p>
+                        <div v-if="eventOptions.length > 0">
+                            <p
+                                class="block text-[11px] font-medium text-gray-600"
+                            >
+                                Rangkaian yang didukung (opsional, bisa lebih
+                                dari satu)
+                            </p>
+                            <div class="mt-2 space-y-1.5">
+                                <label
+                                    v-for="event in eventOptions"
+                                    :key="event.id"
+                                    class="flex cursor-pointer items-start gap-2 rounded-lg border px-2 py-1.5 text-[12px]"
+                                    :class="
+                                        selectedEventIds.includes(event.id)
+                                            ? 'border-sm-red bg-red-50 text-sm-red'
+                                            : 'border-gray-200 text-sm-card'
+                                    "
+                                >
+                                    <input
+                                        v-model="selectedEventIds"
+                                        type="checkbox"
+                                        :value="event.id"
+                                        class="mt-0.5 size-3.5 accent-[#D0021B]"
+                                    />
+                                    <span>{{ event.title }}</span>
+                                </label>
+                            </div>
+                            <p
+                                v-if="errors['event_ids']"
+                                class="mt-1 text-[11px] text-red-600"
+                            >
+                                {{ errors['event_ids'] }}
+                            </p>
+                        </div>
                         <label
                             class="block text-[11px] font-medium text-gray-600"
                         >

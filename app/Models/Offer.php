@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 
 /**
@@ -20,6 +21,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
  * @property int $idTracking
  * @property int $from_user_id
  * @property int|null $parent_offer_id
+ * @property string|null $origin
  * @property string $support_type
  * @property int|null $amount
  * @property string|null $description
@@ -31,6 +33,7 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
     'idTracking',
     'from_user_id',
     'parent_offer_id',
+    'origin',
     'support_type',
     'amount',
     'description',
@@ -96,5 +99,21 @@ class Offer extends Model
     public function children(): HasMany
     {
         return $this->hasMany(self::class, 'parent_offer_id', 'idOffer');
+    }
+
+    /**
+     * Rangkaian yang menjadi target penawaran ini. Kosong berarti penawaran
+     * ditujukan ke proposal induk (termasuk baris lama sebelum Tahap 5).
+     *
+     * @return BelongsToMany<ProposalEvent, $this>
+     */
+    public function events(): BelongsToMany
+    {
+        return $this->belongsToMany(
+            ProposalEvent::class,
+            'offer_events',
+            'offer_id',
+            'event_id',
+        )->orderBy('proposal_events.sort_order')->orderBy('proposal_events.id');
     }
 }

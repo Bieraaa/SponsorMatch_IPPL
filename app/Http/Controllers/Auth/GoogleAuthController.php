@@ -4,14 +4,15 @@ namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
 use App\Models\User;
+use App\Support\AccountRedirect;
 use App\Support\GoogleRegistration;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Laravel\Socialite\Facades\Socialite;
-use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirect;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
+use Laravel\Socialite\Facades\Socialite;
+use Symfony\Component\HttpFoundation\RedirectResponse as SymfonyRedirect;
 use Throwable;
 
 /**
@@ -39,9 +40,10 @@ class GoogleAuthController extends Controller
      */
     public function redirect(Request $request): SymfonyRedirect
     {
-        // Sudah login? Tidak perlu daftar/masuk lagi.
+        // Sudah login? Tidak perlu daftar/masuk lagi. Tujuan mengikuti
+        // status akun (admin/status/verifikasi/dashboard).
         if ($request->user() !== null) {
-            return redirect()->route('dashboard');
+            return redirect()->to(AccountRedirect::recoverThenRouteFor($request->user()));
         }
 
         return Socialite::driver('google')
@@ -105,13 +107,8 @@ class GoogleAuthController extends Controller
      */
     private function loginExistingUser(Request $request, User $user, mixed $googleUser): RedirectResponse
     {
-        // Akun yang dinonaktifkan tidak boleh masuk, sama seperti login biasa.
-        if (! $user->isActive) {
-            return redirect()
-                ->route('login')
-                ->withErrors(['email' => 'Akun kamu sedang dinonaktifkan. Hubungi admin.']);
-        }
-
+        // Suspended/banned TETAP boleh login lewat Google, tetapi hanya
+        // diarahkan ke halaman status. Pembatasan fitur dilakukan middleware.
         $changes = [];
 
         // Google sudah MEMBUKTIKAN kepemilikan email, jadi akun yang belum
@@ -148,21 +145,28 @@ class GoogleAuthController extends Controller
         $request->session()->regenerate();
         $request->session()->forget(GoogleRegistration::SESSION_KEY);
 
-        return redirect()->intended(route('dashboard'));
+        $destination = AccountRedirect::recoverThenRouteFor($user);
+        $user->refresh();
+
+        if ($user->canUseMainFeatures()) {
+            return redirect()->intended($destination);
+        }
+
+        return redirect()->to($destination);
     }
 
     /**
      * Hapus semua session aktif milik user. Hanya berlaku bila session
      * disimpan di database (SESSION_DRIVER=database); selain itu dilewati.
      */
-    private function revokeAllSessions(User $user): void 
+    private function revokeAllSessions(User $user): void
     {
-    if (config('session.driver') !== 'database') {
-        return;
-    }
+        if (config('session.driver') !== 'database') {
+            return;
+        }
 
-    DB::table(config('session.table', 'sessions'))
-        ->where('user_id', $user->getKey())
-        ->delete();
+        DB::table(config('session.table', 'sessions'))
+            ->where('user_id', $user->getKey())
+            ->delete();
     }
 }

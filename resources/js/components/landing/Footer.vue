@@ -23,19 +23,21 @@ const socials = [
 </script>
 
 <template>
-    <footer class="snap-end bg-sm-footer font-jakarta text-sm-navy">
-        <div class="mx-auto max-w-[1440px] px-5 py-14 lg:px-10">
+    <footer
+        class="snap-end border-t border-white/5 bg-sm-footer font-jakarta text-sm-navy"
+    >
+        <div class="mx-auto max-w-[1440px] px-5 py-10 lg:px-10">
             <div class="grid gap-10 md:grid-cols-[1.5fr_1fr_1fr_auto]">
                 <!-- Brand -->
                 <div>
                     <img
                         src="/assets/logo_sponsormatch_lengkap.svg"
                         alt="SponsorMatch"
-                        class="h-9 w-auto"
+                        class="h-8 w-auto"
                     />
                     <p class="mt-4 max-w-xs text-sm leading-6 text-sm-navy/70">
                         Membantu event organizer menemukan dan mengelola sponsor
-                        melalui pencocokan berbasis AI.
+                        melalui rekomendasi dan pencocokan yang transparan.
                     </p>
                 </div>
 
@@ -92,7 +94,7 @@ const socials = [
                 </div>
             </div>
 
-            <hr class="my-8 border-sm-navy/10" />
+            <hr class="my-7 border-sm-navy/10" />
 
             <p class="text-center text-xs text-sm-navy/60">
                 © 2026 SponsorMatch. Seluruh hak cipta dilindungi.

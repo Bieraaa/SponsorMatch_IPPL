@@ -14,11 +14,11 @@ import { Link } from '@inertiajs/vue3';
 // Data3 chip yang melayang di atas ilustrasi.
 // Dipetakan lewat v-for, jadi posisi/isi chip diatur cukup dari array ini.
 // `class` = posisi absolut terhadap kotak ilustrasi (persen dari lebar/tinggi gambar).
-// Posisi sesuai desain target: AI Matching di KIRI, Event di TENGAH (menempel
+// Posisi sesuai desain target: Pencocokan di KIRI, Event di TENGAH (menempel
 // atas), Perusahaan di KANAN bawah — tidak ada yang keluar tepi kolom.
 const chips = [
     {
-        title: 'AI Matching', // judul chip (baris atas)
+        title: 'Pencocokan', // judul chip (baris atas)
         note: 'Efisien · Relevan', // keterangan chip (baris bawah)
         icon: 'vector_ai.svg', // icon di lingkaran peach, file dari public/assets/
         class: 'left-[14%] top-[9%]', // posisi: kiri-atas ilustrasi
@@ -57,12 +57,11 @@ const chips = [
             - grid-cols-1 (mobile: bertumpuk) → lg:grid-cols-[0.85fr_1.1fr]
               = di layar lebar: teks45%, visual55% (kolom kanan lebih besar
               karena ilustrasi + chip butuh ruang)
-            - max-w-[1800px] → batas lebar desain hero (lebih lebar dari WhyUs
-              yang1440px, agar ilustrasi bisa besar)
-            - pt-24 → jarak atas mengompensasi navbar sticky (68px) + napas
+            - max-w-[1440px] → lebar konten SAMA dengan seksi lain & navbar
+            - pt-20 → jarak atas mengompensasi navbar sticky (h-16) + napas
         -->
         <div
-            class="mx-auto grid w-full max-w-[1800px] grid-cols-1 items-center gap-12 px-5 pt-24 pb-12 sm:px-8 md:gap-14 lg:grid-cols-[0.85fr_1.15fr] lg:gap-8 lg:px-10 lg:py-20 xl:gap-12 xl:px-14 2xl:px-16"
+            class="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-10 px-5 pt-20 pb-12 sm:px-8 md:gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10 lg:px-10 lg:py-16"
         >
             <!--
                 KOLOM KIRI — Konten teks.
@@ -72,12 +71,12 @@ const chips = [
             <div class="relative z-20 flex flex-col items-start lg:py-8">
                 <!--
                     Judul utama: "Sponsor" merah + "Match" putih (span terpisah).
-                    Ukuran naik per breakpoint: text-5xl → sm:6xl → md:7xl →
-                    lg clamp (3.5rem–5.5rem, ikut lebar layar) → xl:88px.
+                    Ukuran diselaraskan dengan judul seksi lain: text-4xl →
+                    sm:5xl → md:6xl → lg clamp (3rem–4.5rem) → xl:72px.
                     clamp() dipakai agar teks tidak pecah di rentang layar tengah.
                 -->
                 <h1
-                    class="font-poppins text-5xl leading-[1.05] font-bold tracking-tight sm:text-6xl md:text-7xl lg:text-[clamp(3.5rem,5.2vw,5.5rem)] xl:text-[88px]"
+                    class="font-poppins text-4xl leading-[1.1] font-bold tracking-tight sm:text-5xl md:text-6xl lg:text-[clamp(3rem,4.2vw,4.5rem)] xl:text-[72px]"
                 >
                     <span class="text-sm-red">Sponsor</span>Match
                 </h1>
@@ -87,7 +86,7 @@ const chips = [
                     panjang. "Sponsor" di sini amber (berbeda dari judul yang merah).
                 -->
                 <p
-                    class="mt-6 max-w-xl font-poppins text-2xl leading-snug font-semibold sm:text-3xl lg:mt-8 lg:text-[clamp(1.75rem,2.4vw,2rem)]"
+                    class="mt-5 max-w-xl font-poppins text-xl leading-snug font-semibold sm:text-2xl lg:mt-6 lg:text-[clamp(1.35rem,1.8vw,1.75rem)]"
                 >
                     Sudah Punya Acara, Tapi Masih Kesulitan Cari
                     <span class="text-sm-amber">Sponsor</span>?
@@ -99,11 +98,11 @@ const chips = [
                     text-white/80 = putih80% opasitas (tidak menyilaukan).
                 -->
                 <p
-                    class="mt-5 max-w-lg font-poppins text-sm leading-7 text-white/80 sm:text-base lg:mt-6 lg:text-lg lg:leading-8"
+                    class="mt-4 max-w-lg font-poppins text-sm leading-7 text-white/80 sm:text-base lg:mt-5 lg:leading-7"
                 >
                     SponsorMatch membantu Anda menemukan perusahaan yang relevan
-                    melalui pencocokan berbasis AI, sehingga peluang kerja sama
-                    lebih tepat sasaran.
+                    melalui rekomendasi yang transparan, sehingga peluang kerja
+                    sama lebih tepat sasaran.
                 </p>
 
                 <!--
@@ -115,14 +114,14 @@ const chips = [
                 -->
                 <Link
                     href="/register"
-                    class="mt-8 inline-flex items-center gap-3 rounded-xl bg-sm-red px-6 py-3.5 font-poppins text-base font-semibold text-white shadow-lg shadow-sm-red/20 transition duration-300 hover:-translate-y-1 hover:bg-sm-red-dark sm:text-lg"
+                    class="group mt-7 inline-flex items-center gap-2.5 rounded-xl bg-sm-red px-5 py-3 font-poppins text-sm font-semibold text-white shadow-lg shadow-sm-red/20 transition duration-300 hover:-translate-y-1 hover:bg-sm-red-dark sm:text-base"
                 >
                     Mulai Sekarang
                     <!-- Panah putih; transition-transform supaya mulus saat hover -->
                     <img
                         src="/assets/vector_next_kanan_putih.svg"
                         alt=""
-                        class="h-5 w-5 shrink-0 transition-transform duration-300 group-hover:translate-x-1"
+                        class="h-4 w-4 shrink-0 transition-transform duration-300 group-hover:translate-x-1"
                     />
                 </Link>
             </div>
@@ -133,7 +132,7 @@ const chips = [
                 lg:ml-auto lg:mr-0 → di layar lebar kolom ini menempel kanan.
             -->
             <div
-                class="relative mx-auto w-full max-w-[10000px] min-w-0 self-center lg:mr-0 lg:ml-auto"
+                class="relative mx-auto w-full max-w-[760px] min-w-0 self-center lg:mr-0 lg:ml-auto"
             >
                 <!--
                     GLOW peach di BELAKANG ilustrasi:
@@ -152,13 +151,13 @@ const chips = [
 
                 <!--
                     Ilustrasi utama. z-10 → di atas glow, di bawah chip (z-20).
-                    lg:scale-105 xl:scale-110 → gambar sengaja di-perbesar5–10%
-                    di layar lebar supaya terasa besar sesuai desain.
+                    Tanpa scale berlebih supaya proporsinya konsisten dengan
+                    ilustrasi dan kartu di seksi berikutnya.
                 -->
                 <img
                     src="/assets/gambar_landing_page_desk_1.png"
                     alt="Event organizer dan perwakilan perusahaan berdiskusi"
-                    class="relative z-10 block h-auto w-full origin-center object-contain lg:scale-105 xl:scale-110"
+                    class="relative z-10 block h-auto w-full object-contain"
                 />
 
                 <!--

@@ -19,8 +19,7 @@ final readonly class OtpVerificationResult
     public function __construct(
         public OtpVerifyStatus $status,
         public int $remainingAttempts = 0,
-    ) {
-    }
+    ) {}
 
     /**
      * Verifikasi berhasil?

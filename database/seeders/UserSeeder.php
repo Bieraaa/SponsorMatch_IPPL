@@ -4,7 +4,9 @@ namespace Database\Seeders;
 
 use App\Models\CompanyProfile;
 use App\Models\EoProfile;
+use App\Models\Payment;
 use App\Models\User;
+use App\Services\SubscriptionService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
 
@@ -41,6 +43,7 @@ class UserSeeder extends Seeder
                 'jabatan' => 'Event Director',
                 'eo_name' => 'TechMeet Indonesia',
                 'eo_field' => 'Teknologi',
+                'premium' => true,
             ],
             [
                 'name' => 'Agus Pratama',
@@ -53,10 +56,14 @@ class UserSeeder extends Seeder
         ];
 
         foreach ($eos as $e) {
-            $user = User::create([
+            // forceCreate dipakai karena `role`/`verification_status`/
+            // `account_status` sengaja tidak fillable (anti mass assignment).
+            $user = User::forceCreate([
                 'name' => $e['name'],
                 'email' => $e['email'],
                 'role' => 'eo',
+                'verification_status' => 'verified',
+                'account_status' => 'active',
                 'nomor_telepon' => $e['nomor_telepon'],
                 'jabatan' => $e['jabatan'],
                 'status_subscription' => 'Reguler',
@@ -71,6 +78,11 @@ class UserSeeder extends Seeder
                 'eo_field' => $e['eo_field'],
                 'eo_email' => $e['email'],
             ]);
+
+            // Satu EO demo diberi Premium aktif (selain company demo).
+            if (! empty($e['premium'])) {
+                $this->grantDemoPremium($user, 'eo');
+            }
         }
 
         // ---------------- Perusahaan ----------------
@@ -86,6 +98,7 @@ class UserSeeder extends Seeder
                 'industry' => 'Consumer Goods',
                 'campaign_Target' => 'Gen Z, Milenial muda',
                 'rating' => 4.5,
+                'premium' => true,
             ],
             [
                 'name' => 'Dewi Lestari',
@@ -114,10 +127,12 @@ class UserSeeder extends Seeder
         ];
 
         foreach ($companies as $c) {
-            $user = User::create([
+            $user = User::forceCreate([
                 'name' => $c['name'],
                 'email' => $c['email'],
                 'role' => 'sponsor',
+                'verification_status' => 'verified',
+                'account_status' => 'active',
                 'nomor_telepon' => $c['nomor_telepon'],
                 'jabatan' => $c['jabatan'],
                 'status_subscription' => 'Subscription',
@@ -135,6 +150,38 @@ class UserSeeder extends Seeder
                 'industry' => $c['industry'],
                 'campaign_Target' => $c['campaign_Target'],
             ]);
+
+            // Satu company demo diberi Premium aktif. Sumber kebenaran ada
+            // di tabel `subscriptions` + `payments`, bukan kolom legacy.
+            if (! empty($c['premium'])) {
+                $this->grantDemoPremium($user, 'sponsor');
+            }
         }
+    }
+
+    /**
+     * Buat pasangan subscription + payment aktif untuk akun demo.
+     * external_id berawalan SEED- supaya mudah dibedakan dari transaksi
+     * Xendit asli dan tidak tertukar saat peninjauan.
+     */
+    private function grantDemoPremium(User $user, string $role): void
+    {
+        $subscription = app(SubscriptionService::class)->grant($user);
+
+        $payment = Payment::create([
+            'user_id' => $user->id,
+            'external_id' => 'SEED-'.strtoupper($role).'-'.$user->id,
+            'plan_key' => $subscription->plan_key,
+            'role' => $role,
+            'amount' => (int) config("subscription.plans.{$role}.price", 0),
+            'currency' => 'IDR',
+            'status' => 'paid',
+            'payment_method' => 'demo',
+            'payment_channel' => 'seed',
+            'paid_at' => now(),
+        ]);
+
+        // Satu pembayaran = satu langganan (lihat unique payment_id).
+        $subscription->update(['payment_id' => $payment->id]);
     }
 }

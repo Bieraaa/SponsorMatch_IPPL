@@ -4,9 +4,12 @@ namespace App\Actions\Fortify;
 
 use App\Concerns\PasswordValidationRules;
 use App\Concerns\ProfileValidationRules;
+use App\Enums\AccountStatus;
 use App\Enums\UserRole;
+use App\Enums\VerificationStatus;
 use App\Models\CompanyProfile;
 use App\Models\EoProfile;
+use App\Models\IdentityNumber;
 use App\Models\User;
 use App\Support\GoogleRegistration;
 use Illuminate\Support\Facades\DB;
@@ -47,7 +50,7 @@ use Laravel\Fortify\Contracts\CreatesNewUsers;
 class CreateNewUser implements CreatesNewUsers
 {
     use PasswordValidationRules, ProfileValidationRules;
-    
+
     /** Maksimal pendaftaran valid per IP dalam 1 jam. */
     private const MAX_REGISTRATIONS_PER_HOUR = 10;
 
@@ -104,7 +107,9 @@ class CreateNewUser implements CreatesNewUsers
 
         Validator::make($input, [
             ...$this->profileRules(),
-            'role' => ['required', 'string', Rule::in(UserRole::values())],
+            // Hanya peran publik. Admin TIDAK boleh didaftarkan lewat form;
+            // satu-satunya jalan membuat admin adalah seeder.
+            'role' => ['required', 'string', Rule::in(UserRole::registrableValues())],
             // Pada mode Google tidak ada password yang dibuat user — password
             // acak dibuat server. Jadi aturan password dilewati.
             'password' => $isGoogle ? ['nullable', 'string'] : $this->passwordRules(),
@@ -161,7 +166,7 @@ class CreateNewUser implements CreatesNewUsers
                     }
                 },
             ],
-                ], [
+        ], [
             'nomor_telepon.regex' => 'Format nomor telepon tidak valid. Contoh: +62 812-3456-7890.',
         ])->validate();
 
@@ -169,10 +174,12 @@ class CreateNewUser implements CreatesNewUsers
         RateLimiter::hit($limiterKey, 3600);
 
         return DB::transaction(function () use ($input, $role, $isGoogle) {
+            // `role`, `verification_status`, dan `account_status` tidak
+            // fillable. Nilainya diisi eksplisit lewat forceFill supaya
+            // registrasi publik tidak bisa menyelundupkan peran/status.
             $user = User::create([
                 'name' => $input['name'],
                 'email' => $input['email'],
-                'role' => $role,
                 'nomor_telepon' => $input['nomor_telepon'],
                 'jabatan' => $input['jabatan'],
                 // Mode Google: password DIACAK server (32 karakter) supaya
@@ -183,6 +190,14 @@ class CreateNewUser implements CreatesNewUsers
                 'password' => $isGoogle ? Str::password(32) : $input['password'],
             ]);
 
+            $user->forceFill([
+                'role' => $role,
+                // Akun baru WAJIB mengajukan verifikasi identitas dulu.
+                'verification_status' => VerificationStatus::Unsubmitted,
+                'account_status' => AccountStatus::Active,
+                'isActive' => true,
+            ])->save();
+
             // Profil sesuai peran — ditulis dalam transaksi yang sama.
             if ($role === UserRole::EventOrganizer->value) {
                 EoProfile::create([
@@ -192,14 +207,20 @@ class CreateNewUser implements CreatesNewUsers
                     'eo_email' => $input['email'],
                 ]);
             } else {
+                $this->assertIdentityAvailable(IdentityNumber::TYPE_NPWP, $input['npwp'] ?? null);
+                $this->assertIdentityAvailable(IdentityNumber::TYPE_NIB, $input['nib'] ?? null);
+
                 CompanyProfile::create([
                     'idUser' => $user->id,
                     'companyName' => $input['nama_perusahaan'],
-                    // Nilai asli → otomatis dienkripsi (cast `encrypted`)
-                    // dan hash-nya dihitung oleh accessor di model.
+                    // Kolom lama dipertahankan sampai terverifikasi.
                     'npwp' => $input['npwp'] ?? null,
                     'nib' => $input['nib'] ?? null,
                 ]);
+
+                // Sumber kanonik nomor identitas (opsi B).
+                $this->storeIdentityNumber($user, IdentityNumber::TYPE_NPWP, $input['npwp'] ?? null);
+                $this->storeIdentityNumber($user, IdentityNumber::TYPE_NIB, $input['nib'] ?? null);
             }
 
             // PENTING: `email_verified_at` SENGAJA TIDAK diisi di sini.
@@ -241,7 +262,48 @@ class CreateNewUser implements CreatesNewUsers
             return $user;
         });
     }
-    
+
+    private function assertIdentityAvailable(string $type, mixed $value): void
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return;
+        }
+
+        $hash = IdentityNumber::hashFor($value);
+        $existsOnOtherNonBanned = IdentityNumber::query()
+            ->where('type', $type)
+            ->where('number_hash', $hash)
+            ->whereHas('user', fn ($q) => $q->where('account_status', '!=', AccountStatus::Banned->value))
+            ->lockForUpdate()
+            ->exists();
+
+        if ($existsOnOtherNonBanned) {
+            throw ValidationException::withMessages([
+                $type => 'Nomor identitas tidak dapat digunakan. Periksa kembali data yang dimasukkan.',
+            ]);
+        }
+    }
+
+    /**
+     * Simpan nomor identitas ke tabel kanonik. Kolom lama di company_profiles
+     * tetap diisi oleh pemanggil untuk kompatibilitas sampai terverifikasi.
+     */
+    private function storeIdentityNumber(User $user, string $type, mixed $value): void
+    {
+        if (! is_string($value) || trim($value) === '') {
+            return;
+        }
+
+        $user->identityNumbers()->updateOrCreate(
+            ['type' => $type],
+            [
+                'number_encrypted' => $value,
+                'number_hash' => IdentityNumber::hashFor($value),
+                'verified_at' => null,
+            ],
+        );
+    }
+
     /**
      * Hapus akun lama dengan email yang sama bila tidak pernah diverifikasi
      * dan sudah lebih dari UNVERIFIED_TTL_HOURS jam. Profil dan kode OTP-nya

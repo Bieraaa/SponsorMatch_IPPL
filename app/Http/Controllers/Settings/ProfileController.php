@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Settings;
 
+use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
 use App\Http\Requests\Settings\ProfileDeleteRequest;
 use App\Http\Requests\Settings\ProfileUpdateRequest;
@@ -105,6 +106,19 @@ class ProfileController extends Controller
         return Inertia::render('profile/Index', [
             'mustVerifyEmail' => $user instanceof MustVerifyEmail,
             'status' => $request->session()->get('status'),
+            // Field identitas (nama penanggung jawab & nama perusahaan)
+            // dikunci saat verified/pending, tetap bisa diubah saat
+            // unsubmitted/revision/rejected.
+            'identityLocked' => in_array(
+                $user->verification_status,
+                [VerificationStatus::Verified, VerificationStatus::Pending],
+                true,
+            ),
+            'verificationStatus' => [
+                'value' => $user->verification_status?->value,
+                'label' => $user->verification_status?->label(),
+                'is_verified' => $user->isVerifiedAccount(),
+            ],
             'companyProfile' => $companyProfile,
             'companyCategories' => $companyCategories,
             'companyLogoConfig' => $companyLogoConfig,
@@ -142,8 +156,8 @@ class ProfileController extends Controller
         $oldAvatarPath = $user->getRawOriginal('avatar');
         $newAvatarPath = null;
 
-        // `avatar` tidak boleh ikut mass assignment karena isinya UploadedFile.
-        $user->fill(Arr::except($validated, ['avatar']));
+        // `avatar` bukan kolom user biasa; field EO milik eo_profiles.
+        $user->fill(Arr::except($validated, ['avatar', 'eo_name', 'eo_type', 'business_form', 'is_authorized_representative']));
 
         if ($avatarFile !== null) {
             $directory = config('sponsormatch.profile_photo.directory', 'avatars')
@@ -163,6 +177,21 @@ class ProfileController extends Controller
 
         try {
             $user->save();
+
+            if ($user->isEventOrganizer()) {
+                $eoPayload = [];
+                foreach (['eo_name', 'eo_type', 'business_form'] as $field) {
+                    if (array_key_exists($field, $validated)) {
+                        $eoPayload[$field] = is_string($validated[$field]) ? trim($validated[$field]) : $validated[$field];
+                    }
+                }
+                if (array_key_exists('is_authorized_representative', $validated)) {
+                    $eoPayload['is_authorized_representative'] = $validated['is_authorized_representative'];
+                }
+                if ($eoPayload !== []) {
+                    $user->eoProfile()->updateOrCreate(['idUser' => $user->id], $eoPayload);
+                }
+            }
         } catch (Throwable $e) {
             // Jangan tinggalkan file yatim kalau penyimpanan DB gagal.
             if ($newAvatarPath !== null) {

@@ -3,9 +3,9 @@
 namespace Tests\Feature\Auth;
 
 use App\Models\CompanyProfile;
-use App\Models\EoProfile;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\RateLimiter;
 use Laravel\Fortify\Features;
 use Tests\TestCase;
 
@@ -110,7 +110,6 @@ class RegistrationTest extends TestCase
         $this->assertGuest();
     }
 
-    
     public function test_registration_rejects_invalid_phone_number(): void
     {
         $response = $this->post(route('register.store'), [
@@ -131,7 +130,7 @@ class RegistrationTest extends TestCase
     public function test_registration_is_rate_limited_per_ip(): void
     {
         for ($i = 0; $i < 10; $i++) {
-            \Illuminate\Support\Facades\RateLimiter::hit('register:127.0.0.1', 3600);
+            RateLimiter::hit('register:127.0.0.1', 3600);
         }
 
         $response = $this->post(route('register.store'), [

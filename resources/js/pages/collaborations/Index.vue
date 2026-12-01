@@ -1,17 +1,18 @@
 <script setup lang="ts">
 import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
-    ArrowRight,
     BadgeCheck,
     Building2,
     CalendarDays,
     CheckCircle2,
     CircleAlert,
     ClipboardCheck,
+    Download,
     FileText,
     Handshake,
     MapPin,
-    Megaphone,
+    MessageSquareMore,
+    Send,
     Star,
     Users,
     Wallet,
@@ -33,6 +34,17 @@ type CollaborationReport = {
     description: string | null;
     goal_achieved: boolean | null;
     submitted_at: string | null;
+    file_name: string | null;
+    download_url: string | null;
+};
+
+type FeedbackItem = {
+    id: number;
+    message: string;
+    created_at: string | null;
+    author_name: string;
+    author_role: string;
+    is_self: boolean;
 };
 
 type CollaborationItem = {
@@ -42,6 +54,7 @@ type CollaborationItem = {
     category: string | null;
     location: string | null;
     period: string;
+    owner_name: string;
     stage: string;
     stage_label: string;
     counterpart_id: number;
@@ -53,12 +66,29 @@ type CollaborationItem = {
     amount_label: string;
     support_type: string | null;
     agreed_at: string | null;
-    updated_at: string | null;
     report: CollaborationReport | null;
+    feedbacks: FeedbackItem[];
     can_submit_report: boolean;
+    can_feedback: boolean;
     can_review: boolean;
     reviewed: boolean;
     detail_url: string;
+};
+
+type CollaborationGroup = {
+    proposal_id: number;
+    title: string;
+    category: string | null;
+    location: string | null;
+    period: string;
+    owner_name: string;
+    stage: string;
+    report: CollaborationReport | null;
+    can_submit_report: boolean;
+    report_tracking_id: number;
+    collaborations: CollaborationItem[];
+    partner_count: number;
+    completed_count: number;
 };
 
 type Stats = {
@@ -66,26 +96,29 @@ type Stats = {
     active: number;
     completed: number;
     partners: number;
-    total_value: number;
     total_value_label: string;
 };
 
 const props = defineProps<{
     role: 'eo' | 'company';
-    items: CollaborationItem[];
+    groups: CollaborationGroup[];
     stats: Stats;
+    reportConfig: { max_kb: number; max_mb: number; extensions: string[] };
 }>();
 
 type Filter = 'all' | 'active' | 'completed';
-
 const activeFilter = ref<Filter>('all');
 const reportOpen = ref(false);
 const reviewOpen = ref(false);
 const activeItem = ref<CollaborationItem | null>(null);
+const activeGroup = ref<CollaborationGroup | null>(null);
+const feedbackDrafts = ref<Record<number, string>>({});
+const feedbackProcessing = ref<Record<number, boolean>>({});
 
 const reportForm = useForm({
     description: '',
-    goal_achieved: true,
+    goal_achieved: true as boolean,
+    report_file: null as File | null,
 });
 
 const reviewForm = useForm({
@@ -95,24 +128,30 @@ const reviewForm = useForm({
 
 const isCompany = computed(() => props.role === 'company');
 
-const tabs: { key: Filter; label: string; count: number }[] = [
-    { key: 'all', label: 'Semua', count: props.stats.total },
-    { key: 'active', label: 'Berjalan', count: props.stats.active },
-    { key: 'completed', label: 'Selesai', count: props.stats.completed },
-];
+const tabs = computed(() => [
+    { key: 'all' as Filter, label: 'Semua', count: props.stats.total },
+    { key: 'active' as Filter, label: 'Berjalan', count: props.stats.active },
+    {
+        key: 'completed' as Filter,
+        label: 'Selesai',
+        count: props.stats.completed,
+    },
+]);
 
-const filtered = computed(() => {
+const filteredGroups = computed(() => {
     if (activeFilter.value === 'active') {
-        return props.items.filter((item) =>
-            ['deal', 'waiting_report'].includes(item.stage),
+        return props.groups.filter((g) =>
+            g.collaborations.some((c) =>
+                ['deal', 'waiting_report'].includes(c.stage),
+            ),
         );
     }
-
     if (activeFilter.value === 'completed') {
-        return props.items.filter((item) => item.stage === 'done');
+        return props.groups.filter((g) =>
+            g.collaborations.every((c) => c.stage === 'done'),
+        );
     }
-
-    return props.items;
+    return props.groups;
 });
 
 const statCards = computed(() => [
@@ -123,7 +162,6 @@ const statCards = computed(() => [
         icon: Handshake,
         circle: 'bg-blue-500',
         hint: 'Kesepakatan yang masih diproses',
-        wide: false,
     },
     {
         key: 'completed',
@@ -132,7 +170,6 @@ const statCards = computed(() => [
         icon: CheckCircle2,
         circle: 'bg-emerald-500',
         hint: 'Sudah memiliki laporan event',
-        wide: false,
     },
     {
         key: 'partners',
@@ -141,7 +178,6 @@ const statCards = computed(() => [
         icon: Users,
         circle: 'bg-purple-500',
         hint: isCompany.value ? 'Event Organizer' : 'Perusahaan sponsor',
-        wide: false,
     },
     {
         key: 'value',
@@ -150,7 +186,6 @@ const statCards = computed(() => [
         icon: Wallet,
         circle: 'bg-sm-red',
         hint: 'Total penawaran yang disetujui',
-        wide: true,
     },
 ]);
 
@@ -161,10 +196,7 @@ const stageTone: Record<string, string> = {
 };
 
 function formatDate(value: string | null): string {
-    if (!value) {
-        return '-';
-    }
-
+    if (!value) return '-';
     return new Date(value).toLocaleDateString('id-ID', {
         day: '2-digit',
         month: 'short',
@@ -172,11 +204,37 @@ function formatDate(value: string | null): string {
     });
 }
 
-function openReport(item: CollaborationItem): void {
-    activeItem.value = item;
+function openReport(group: CollaborationGroup): void {
+    activeGroup.value = group;
     reportForm.reset();
     reportForm.clearErrors();
+    reportForm.goal_achieved = true;
     reportOpen.value = true;
+}
+
+function closeReport(open: boolean): void {
+    reportOpen.value = open;
+    if (!open) {
+        activeGroup.value = null;
+        reportForm.reset();
+    }
+}
+
+function onReportFileChange(event: Event): void {
+    const file = (event.target as HTMLInputElement).files?.[0] ?? null;
+    reportForm.report_file = file;
+}
+
+function submitReport(): void {
+    if (!activeGroup.value) return;
+    reportForm.post(
+        `/collaborations/${activeGroup.value.report_tracking_id}/report`,
+        {
+            forceFormData: true,
+            preserveScroll: true,
+            onSuccess: () => closeReport(false),
+        },
+    );
 }
 
 function openReview(item: CollaborationItem): void {
@@ -187,48 +245,39 @@ function openReview(item: CollaborationItem): void {
     reviewOpen.value = true;
 }
 
-function closeReport(open: boolean): void {
-    reportOpen.value = open;
-
-    if (!open) {
-        activeItem.value = null;
-        reportForm.reset();
-    }
-}
-
 function closeReview(open: boolean): void {
     reviewOpen.value = open;
-
     if (!open) {
         activeItem.value = null;
         reviewForm.reset();
     }
 }
 
-function submitReport(): void {
-    if (!activeItem.value) {
-        return;
-    }
-
-    reportForm.post(`/collaborations/${activeItem.value.id}/report`, {
-        preserveScroll: true,
-        onSuccess: () => closeReport(false),
-    });
-}
-
 function submitReview(): void {
-    if (!activeItem.value) {
-        return;
-    }
-
+    if (!activeItem.value) return;
     reviewForm.post(`/collaborations/${activeItem.value.id}/review`, {
         preserveScroll: true,
         onSuccess: () => closeReview(false),
     });
 }
 
-function refresh(): void {
-    router.reload({ only: ['items', 'stats'] });
+function submitFeedback(item: CollaborationItem): void {
+    const message = (feedbackDrafts.value[item.id] ?? '').trim();
+    if (!message || feedbackProcessing.value[item.id]) return;
+    feedbackProcessing.value[item.id] = true;
+    router.post(
+        `/collaborations/${item.id}/feedback`,
+        { message },
+        {
+            preserveScroll: true,
+            onFinish: () => {
+                feedbackProcessing.value[item.id] = false;
+            },
+            onSuccess: () => {
+                feedbackDrafts.value[item.id] = '';
+            },
+        },
+    );
 }
 </script>
 
@@ -240,19 +289,11 @@ function refresh(): void {
             title="Riwayat Kolaborasi"
             :description="
                 isCompany
-                    ? 'Kerja sama yang sudah disepakati bersama Event Organizer, lengkap dengan laporan dan ulasan.'
-                    : 'Kerja sama yang sudah disepakati bersama sponsor, lengkap dengan laporan event dan ulasan.'
+                    ? 'Kerja sama yang sudah disepakati, dikelompokkan per event. Kirim masukan, pantau laporan, dan beri ulasan.'
+                    : 'Kerja sama per event/proposal. Unggah laporan pertanggungjawaban PDF, terima masukan, dan beri ulasan.'
             "
         >
             <template #actions>
-                <button
-                    type="button"
-                    class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
-                    @click="refresh"
-                >
-                    <ClipboardCheck class="h-4 w-4" />
-                    Muat Ulang
-                </button>
                 <Link
                     :href="isCompany ? '/sponsor/proposals' : '/proposals'"
                     class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
@@ -263,7 +304,6 @@ function refresh(): void {
             </template>
         </PageHeader>
 
-        <!-- Ringkasan -->
         <div class="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
             <article
                 v-for="card in statCards"
@@ -281,17 +321,15 @@ function refresh(): void {
                         {{ card.label }}
                     </p>
                     <p
-                        class="mt-0.5 leading-tight font-bold text-sm-navy"
+                        class="mt-0.5 text-[28px] leading-tight font-bold text-sm-navy xl:text-[32px]"
                         :class="
-                            card.wide
-                                ? 'text-xl xl:text-2xl'
-                                : 'text-[30px] xl:text-[32px]'
+                            card.key === 'value' ? 'text-xl xl:text-2xl' : ''
                         "
                     >
                         {{ card.value }}
                     </p>
                     <p
-                        class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug text-sm-card/60"
+                        class="mt-1 line-clamp-2 text-[11px] leading-snug text-sm-card/60"
                     >
                         {{ card.hint }}
                     </p>
@@ -299,7 +337,6 @@ function refresh(): void {
             </article>
         </div>
 
-        <!-- Filter -->
         <div class="mt-6 flex flex-wrap gap-2">
             <button
                 v-for="tab in tabs"
@@ -321,142 +358,117 @@ function refresh(): void {
                             ? 'bg-white/20 text-white'
                             : 'bg-gray-100 text-sm-card/70'
                     "
+                    >{{ tab.count }}</span
                 >
-                    {{ tab.count }}
-                </span>
             </button>
         </div>
 
-        <!-- Kosong -->
         <div
-            v-if="filtered.length === 0"
+            v-if="filteredGroups.length === 0"
             class="mt-5 rounded-2xl border border-dashed border-gray-300 bg-gray-50 p-10 text-center"
         >
             <span
                 class="mx-auto flex h-14 w-14 items-center justify-center rounded-full bg-red-50 text-sm-red"
-            >
-                <Handshake class="h-7 w-7" />
-            </span>
+                ><Handshake class="h-7 w-7"
+            /></span>
             <h2 class="mt-4 text-lg font-semibold text-sm-navy">
                 Belum ada kolaborasi
             </h2>
             <p
                 class="mx-auto mt-2 max-w-md text-sm leading-relaxed text-sm-card/70"
             >
-                Kolaborasi muncul di sini setelah penawaran disetujui oleh kedua
-                pihak. Mulai dari halaman
-                {{ isCompany ? 'Proposal Masuk' : 'Proposal Saya' }}.
+                Kolaborasi muncul di sini setelah penawaran disetujui.
             </p>
         </div>
 
-        <!-- Daftar -->
-        <div v-else class="mt-5 space-y-4">
+        <div v-else class="mt-5 space-y-5">
             <article
-                v-for="item in filtered"
-                :key="item.id"
+                v-for="group in filteredGroups"
+                :key="group.proposal_id"
                 class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
             >
                 <div
-                    class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+                    class="flex flex-col gap-4 border-b border-gray-100 pb-4 lg:flex-row lg:items-start lg:justify-between"
                 >
-                    <div class="flex min-w-0 items-start gap-3">
-                        <span
-                            class="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-full bg-sm-navy text-sm font-semibold text-white"
-                        >
-                            <img
-                                v-if="item.counterpart_avatar"
-                                :src="item.counterpart_avatar"
-                                :alt="item.counterpart_name"
-                                class="h-full w-full object-cover"
-                            />
-                            <template v-else>
+                    <div class="min-w-0">
+                        <div class="flex flex-wrap items-center gap-2">
+                            <h2 class="text-lg font-semibold text-sm-navy">
+                                {{ group.title }}
+                            </h2>
+                            <span
+                                class="rounded-full border px-2.5 py-0.5 text-[10px] font-semibold"
+                                :class="
+                                    stageTone[group.stage] ??
+                                    'border-gray-200 bg-gray-50 text-gray-600'
+                                "
+                            >
                                 {{
-                                    item.counterpart_name
-                                        .charAt(0)
-                                        .toUpperCase()
+                                    group.stage === 'done'
+                                        ? 'Selesai'
+                                        : group.stage === 'waiting_report'
+                                          ? 'Menunggu laporan'
+                                          : 'Berjalan'
                                 }}
-                            </template>
-                        </span>
-
-                        <div class="min-w-0">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <Link
-                                    :href="item.counterpart_url"
-                                    class="truncate text-[15px] font-semibold text-sm-navy hover:underline"
-                                >
-                                    {{ item.counterpart_name }}
-                                </Link>
-                                <span
-                                    class="rounded-full border px-2.5 py-0.5 text-[10px] font-semibold"
-                                    :class="
-                                        stageTone[item.stage] ??
-                                        'border-gray-200 bg-gray-50 text-gray-600'
-                                    "
-                                >
-                                    {{ item.stage_label }}
-                                </span>
-                            </div>
-
-                            <Link
-                                :href="item.detail_url"
-                                class="mt-1 flex items-center gap-1.5 truncate text-sm font-medium text-sm-card/80 hover:text-sm-red"
+                            </span>
+                        </div>
+                        <p class="mt-1 text-xs text-sm-card/65">
+                            Event berdasarkan proposal · {{ group.owner_name }}
+                        </p>
+                        <div
+                            class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-sm-card/65"
+                        >
+                            <span
+                                v-if="group.category"
+                                class="flex items-center gap-1"
+                                ><Building2 class="h-3.5 w-3.5" />{{
+                                    group.category
+                                }}</span
                             >
-                                <FileText class="h-3.5 w-3.5 shrink-0" />
-                                {{ item.title }}
-                            </Link>
-
-                            <div
-                                class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-sm-card/65"
+                            <span class="flex items-center gap-1"
+                                ><CalendarDays class="h-3.5 w-3.5" />{{
+                                    group.period
+                                }}</span
                             >
-                                <span
-                                    v-if="item.category"
-                                    class="flex items-center gap-1"
-                                >
-                                    <Building2 class="h-3.5 w-3.5" />
-                                    {{ item.category }}
-                                </span>
-                                <span class="flex items-center gap-1">
-                                    <CalendarDays class="h-3.5 w-3.5" />
-                                    {{ item.period }}
-                                </span>
-                                <span
-                                    v-if="item.location"
-                                    class="flex items-center gap-1"
-                                >
-                                    <MapPin class="h-3.5 w-3.5" />
-                                    {{ item.location }}
-                                </span>
-                                <span
-                                    v-if="item.campaign_title"
-                                    class="flex items-center gap-1"
-                                >
-                                    <Megaphone class="h-3.5 w-3.5" />
-                                    {{ item.campaign_title }}
-                                </span>
-                            </div>
+                            <span
+                                v-if="group.location"
+                                class="flex items-center gap-1"
+                                ><MapPin class="h-3.5 w-3.5" />{{
+                                    group.location
+                                }}</span
+                            >
+                            <span class="flex items-center gap-1"
+                                ><Users class="h-3.5 w-3.5" />{{
+                                    group.partner_count
+                                }}
+                                mitra</span
+                            >
                         </div>
                     </div>
 
-                    <div class="shrink-0 text-left sm:text-right">
-                        <p class="text-lg font-bold text-sm-navy">
-                            {{ item.amount_label }}
-                        </p>
-                        <p class="mt-0.5 text-[11px] text-sm-card/60">
-                            {{ item.support_type ?? 'Dukungan sponsorship' }}
-                        </p>
-                        <p
-                            v-if="item.agreed_at"
-                            class="mt-1 text-[10px] text-sm-card/50"
+                    <div class="flex flex-wrap gap-2">
+                        <button
+                            v-if="!isCompany && group.can_submit_report"
+                            type="button"
+                            class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sm-navy px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-card"
+                            @click="openReport(group)"
                         >
-                            Disetujui {{ formatDate(item.agreed_at) }}
-                        </p>
+                            <ClipboardCheck class="h-4 w-4" />
+                            Unggah Laporan PDF
+                        </button>
+                        <a
+                            v-if="group.report?.download_url"
+                            :href="group.report.download_url"
+                            class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                        >
+                            <Download class="h-4 w-4" />
+                            Unduh Laporan
+                        </a>
                     </div>
                 </div>
 
-                <!-- Laporan event -->
                 <div
-                    v-if="item.report"
-                    class="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/60 p-3"
+                    v-if="group.report"
+                    class="mt-4 rounded-xl border border-emerald-100 bg-emerald-50/60 p-4"
                 >
                     <div
                         class="flex flex-wrap items-center justify-between gap-2"
@@ -464,98 +476,210 @@ function refresh(): void {
                         <p
                             class="flex items-center gap-1.5 text-[11px] font-semibold text-emerald-800"
                         >
-                            <BadgeCheck class="h-4 w-4" />
-                            Laporan event
+                            <BadgeCheck class="h-4 w-4" /> Laporan
+                            pertanggungjawaban event
                             <span
                                 class="rounded-full px-2 py-0.5 text-[10px]"
                                 :class="
-                                    item.report.goal_achieved
+                                    group.report.goal_achieved
                                         ? 'bg-emerald-100 text-emerald-700'
                                         : 'bg-amber-100 text-amber-700'
                                 "
                             >
                                 {{
-                                    item.report.goal_achieved
+                                    group.report.goal_achieved
                                         ? 'Target tercapai'
                                         : 'Target belum tercapai'
                                 }}
                             </span>
                         </p>
                         <p class="text-[10px] text-emerald-700/70">
-                            {{ formatDate(item.report.submitted_at) }}
+                            {{ formatDate(group.report.submitted_at) }}
                         </p>
                     </div>
+                    <p class="mt-2 text-xs leading-relaxed text-emerald-900/80">
+                        {{ group.report.description }}
+                    </p>
                     <p
-                        class="mt-1.5 line-clamp-3 text-xs leading-relaxed text-emerald-900/80"
+                        v-if="group.report.file_name"
+                        class="mt-2 text-[11px] text-emerald-700"
                     >
-                        {{ item.report.description }}
+                        File: {{ group.report.file_name }}
                     </p>
                 </div>
 
-                <!-- Aksi -->
-                <div
-                    class="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4"
-                >
-                    <Link
-                        :href="item.detail_url"
-                        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                <div class="mt-4 space-y-4">
+                    <div
+                        v-for="item in group.collaborations"
+                        :key="item.id"
+                        class="rounded-xl border border-gray-200 p-4"
                     >
-                        Lihat Detail
-                        <ArrowRight class="h-3.5 w-3.5" />
-                    </Link>
+                        <div
+                            class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"
+                        >
+                            <div class="flex min-w-0 items-start gap-3">
+                                <span
+                                    class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-sm-navy text-sm font-semibold text-white"
+                                >
+                                    <img
+                                        v-if="item.counterpart_avatar"
+                                        :src="item.counterpart_avatar"
+                                        :alt="item.counterpart_name"
+                                        class="h-full w-full object-cover"
+                                    />
+                                    <template v-else>{{
+                                        item.counterpart_name
+                                            .charAt(0)
+                                            .toUpperCase()
+                                    }}</template>
+                                </span>
+                                <div class="min-w-0">
+                                    <div
+                                        class="flex flex-wrap items-center gap-2"
+                                    >
+                                        <Link
+                                            :href="item.counterpart_url"
+                                            class="truncate text-sm font-semibold text-sm-navy hover:underline"
+                                            >{{ item.counterpart_name }}</Link
+                                        >
+                                        <span
+                                            class="rounded-full border px-2.5 py-0.5 text-[10px] font-semibold"
+                                            :class="
+                                                stageTone[item.stage] ??
+                                                'border-gray-200 bg-gray-50 text-gray-600'
+                                            "
+                                            >{{ item.stage_label }}</span
+                                        >
+                                    </div>
+                                    <p class="mt-1 text-[11px] text-sm-card/60">
+                                        {{
+                                            item.support_type ??
+                                            'Dukungan sponsorship'
+                                        }}
+                                        · {{ item.amount_label }}
+                                    </p>
+                                </div>
+                            </div>
+                            <div class="flex flex-wrap gap-2">
+                                <Link
+                                    :href="item.detail_url"
+                                    class="inline-flex h-9 items-center justify-center rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-sm-navy hover:bg-gray-50"
+                                    >Detail</Link
+                                >
+                                <button
+                                    v-if="item.can_review"
+                                    type="button"
+                                    class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-sm-red px-3 text-xs font-semibold text-white hover:bg-sm-red-dark"
+                                    @click="openReview(item)"
+                                >
+                                    <Star class="h-3.5 w-3.5" /> Beri Ulasan
+                                </button>
+                                <span
+                                    v-else-if="item.reviewed"
+                                    class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600"
+                                    ><CheckCircle2 class="h-3.5 w-3.5" />Ulasan
+                                    dikirim</span
+                                >
+                            </div>
+                        </div>
 
-                    <button
-                        v-if="item.can_submit_report"
-                        type="button"
-                        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-sm-navy px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-card"
-                        @click="openReport(item)"
-                    >
-                        <ClipboardCheck class="h-3.5 w-3.5" />
-                        Kirim Laporan
-                    </button>
+                        <div class="mt-4 rounded-xl bg-gray-50 p-3">
+                            <p
+                                class="flex items-center gap-1.5 text-[11px] font-semibold text-sm-navy"
+                            >
+                                <MessageSquareMore class="h-4 w-4" /> Masukan &
+                                kritik
+                            </p>
+                            <div class="mt-3 space-y-2">
+                                <div
+                                    v-for="fb in item.feedbacks"
+                                    :key="fb.id"
+                                    class="rounded-lg border border-gray-200 bg-white px-3 py-2"
+                                >
+                                    <div
+                                        class="flex flex-wrap items-center gap-2 text-[10px] text-gray-500"
+                                    >
+                                        <span
+                                            class="font-semibold text-sm-navy"
+                                            >{{ fb.author_name }}</span
+                                        >
+                                        <span>{{ fb.author_role }}</span>
+                                        <span>{{
+                                            formatDate(fb.created_at)
+                                        }}</span>
+                                        <span
+                                            v-if="fb.is_self"
+                                            class="rounded bg-gray-100 px-1.5 py-0.5 text-gray-600"
+                                            >Anda</span
+                                        >
+                                    </div>
+                                    <p
+                                        class="mt-1 text-xs leading-relaxed text-sm-card/80"
+                                    >
+                                        {{ fb.message }}
+                                    </p>
+                                </div>
+                                <p
+                                    v-if="item.feedbacks.length === 0"
+                                    class="text-[11px] text-gray-500"
+                                >
+                                    Belum ada masukan. Gunakan kolom ini untuk
+                                    komunikasi pertanggungjawaban kerja sama.
+                                </p>
+                            </div>
 
-                    <button
-                        v-if="item.can_review"
-                        type="button"
-                        class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
-                        @click="openReview(item)"
-                    >
-                        <Star class="h-3.5 w-3.5" />
-                        Beri Ulasan
-                    </button>
-
-                    <span
-                        v-else-if="item.reviewed"
-                        class="inline-flex items-center gap-1.5 text-[11px] font-medium text-emerald-600"
-                    >
-                        <CheckCircle2 class="h-3.5 w-3.5" />
-                        Ulasan sudah dikirim
-                    </span>
+                            <div
+                                v-if="item.can_feedback"
+                                class="mt-3 flex gap-2"
+                            >
+                                <textarea
+                                    v-model="feedbackDrafts[item.id]"
+                                    rows="2"
+                                    maxlength="2000"
+                                    class="min-h-[44px] flex-1 resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-xs text-sm-navy outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                                    :placeholder="
+                                        isCompany
+                                            ? 'Tulis masukan/kritik untuk Event Organizer...'
+                                            : 'Tulis masukan/kritik untuk perusahaan...'
+                                    "
+                                ></textarea>
+                                <button
+                                    type="button"
+                                    class="inline-flex h-10 shrink-0 items-center justify-center gap-1.5 rounded-lg bg-sm-navy px-3 text-xs font-semibold text-white hover:bg-sm-card disabled:opacity-60"
+                                    :disabled="
+                                        feedbackProcessing[item.id] ||
+                                        !(feedbackDrafts[item.id] ?? '').trim()
+                                    "
+                                    @click="submitFeedback(item)"
+                                >
+                                    <Send class="h-3.5 w-3.5" /> Kirim
+                                </button>
+                            </div>
+                        </div>
+                    </div>
                 </div>
             </article>
         </div>
 
-        <!-- Dialog laporan -->
         <Dialog :open="reportOpen" @update:open="closeReport">
             <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
                 <DialogHeader>
-                    <DialogTitle class="text-lg font-semibold text-sm-navy">
-                        Laporan Realisasi Event
-                    </DialogTitle>
-                    <DialogDescription class="text-xs text-sm-card/70">
-                        {{ activeItem?.title }} ·
-                        {{ activeItem?.counterpart_name }}
-                    </DialogDescription>
+                    <DialogTitle class="text-lg font-semibold text-sm-navy"
+                        >Laporan Pertanggungjawaban Event</DialogTitle
+                    >
+                    <DialogDescription class="text-xs text-sm-card/70"
+                        >{{ activeGroup?.title }} · laporan PDF akan diterapkan
+                        ke semua kolaborasi pada event ini.</DialogDescription
+                    >
                 </DialogHeader>
-
                 <form class="space-y-4" @submit.prevent="submitReport">
                     <div
                         v-if="Object.keys(reportForm.errors).length > 0"
                         class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700"
                     >
                         <p class="flex items-center gap-1.5 font-semibold">
-                            <CircleAlert class="h-4 w-4 shrink-0" />
-                            Laporan belum bisa dikirim
+                            <CircleAlert class="h-4 w-4 shrink-0" />Laporan
+                            belum bisa dikirim
                         </p>
                         <ul class="mt-1 list-disc space-y-0.5 pl-5">
                             <li
@@ -566,21 +690,19 @@ function refresh(): void {
                             </li>
                         </ul>
                     </div>
-
                     <div>
                         <label
                             for="report-description"
                             class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >Ringkasan realisasi event
+                            <span class="text-sm-red">*</span></label
                         >
-                            Ringkasan realisasi event
-                            <span class="text-sm-red">*</span>
-                        </label>
                         <textarea
                             id="report-description"
                             v-model="reportForm.description"
                             rows="5"
                             maxlength="5000"
-                            class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-sm-navy outline-none placeholder:text-gray-400 focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                            class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-sm-navy outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
                             placeholder="Jelaskan pelaksanaan event, jumlah peserta, dan manfaat yang diterima sponsor."
                         ></textarea>
                         <InputError
@@ -588,7 +710,28 @@ function refresh(): void {
                             class="mt-1"
                         />
                     </div>
-
+                    <div>
+                        <label
+                            for="report-file"
+                            class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >File laporan (PDF)
+                            <span class="text-sm-red">*</span></label
+                        >
+                        <input
+                            id="report-file"
+                            type="file"
+                            accept="application/pdf,.pdf"
+                            class="block w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-sm-navy file:mr-3 file:rounded-md file:border-0 file:bg-sm-navy file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white"
+                            @change="onReportFileChange"
+                        />
+                        <p class="mt-1 text-[11px] text-gray-500">
+                            Maksimal {{ reportConfig.max_mb }} MB, format PDF.
+                        </p>
+                        <InputError
+                            :message="reportForm.errors.report_file"
+                            class="mt-1"
+                        />
+                    </div>
                     <label
                         class="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-3"
                     >
@@ -600,22 +743,19 @@ function refresh(): void {
                         <span>
                             <span
                                 class="block text-xs font-semibold text-sm-navy"
+                                >Target sponsorship tercapai</span
                             >
-                                Target sponsorship tercapai
-                            </span>
                             <span
                                 class="mt-0.5 block text-[11px] text-sm-card/65"
+                                >Centang bila target audiens, benefit, dan
+                                deliverables sudah terpenuhi.</span
                             >
-                                Centang bila target audiens, benefit, dan
-                                deliverables sudah terpenuhi.
-                            </span>
                         </span>
                     </label>
-
                     <DialogFooter class="gap-2">
                         <button
                             type="button"
-                            class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                            class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy hover:bg-gray-50"
                             @click="closeReport(false)"
                         >
                             Batal
@@ -623,7 +763,7 @@ function refresh(): void {
                         <button
                             type="submit"
                             :disabled="reportForm.processing"
-                            class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark disabled:cursor-not-allowed disabled:opacity-60"
+                            class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white hover:bg-sm-red-dark disabled:opacity-60"
                         >
                             <ClipboardCheck class="h-4 w-4" />
                             {{
@@ -637,34 +777,18 @@ function refresh(): void {
             </DialogContent>
         </Dialog>
 
-        <!-- Dialog ulasan -->
         <Dialog :open="reviewOpen" @update:open="closeReview">
             <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
                 <DialogHeader>
-                    <DialogTitle class="text-lg font-semibold text-sm-navy">
-                        Beri Ulasan
-                    </DialogTitle>
-                    <DialogDescription class="text-xs text-sm-card/70">
-                        Bagaimana pengalaman bekerja sama dengan
-                        {{ activeItem?.counterpart_name }}?
-                    </DialogDescription>
-                </DialogHeader>
-
-                <form class="space-y-4" @submit.prevent="submitReview">
-                    <div
-                        v-if="Object.keys(reviewForm.errors).length > 0"
-                        class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700"
+                    <DialogTitle class="text-lg font-semibold text-sm-navy"
+                        >Beri Ulasan</DialogTitle
                     >
-                        <ul class="list-disc space-y-0.5 pl-5">
-                            <li
-                                v-for="(message, field) in reviewForm.errors"
-                                :key="field"
-                            >
-                                {{ message }}
-                            </li>
-                        </ul>
-                    </div>
-
+                    <DialogDescription class="text-xs text-sm-card/70"
+                        >Bagaimana pengalaman bekerja sama dengan
+                        {{ activeItem?.counterpart_name }}?</DialogDescription
+                    >
+                </DialogHeader>
+                <form class="space-y-4" @submit.prevent="submitReview">
                     <div>
                         <p class="mb-2 text-xs font-semibold text-sm-navy">
                             Rating <span class="text-sm-red">*</span>
@@ -689,41 +813,37 @@ function refresh(): void {
                             </button>
                             <span
                                 class="ml-1 text-sm font-semibold text-sm-navy"
+                                >{{ reviewForm.rating }}/5</span
                             >
-                                {{ reviewForm.rating }}/5
-                            </span>
                         </div>
                         <InputError
                             :message="reviewForm.errors.rating"
                             class="mt-1"
                         />
                     </div>
-
                     <div>
                         <label
                             for="review-comment"
                             class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >Ulasan (opsional)</label
                         >
-                            Ulasan (opsional)
-                        </label>
                         <textarea
                             id="review-comment"
                             v-model="reviewForm.comment"
                             rows="4"
                             maxlength="1000"
-                            class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-sm-navy outline-none placeholder:text-gray-400 focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
-                            placeholder="Ceritakan pengalaman kolaborasi, komunikasi, dan hasil event."
+                            class="w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-sm-navy outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                            placeholder="Ceritakan pengalaman kolaborasi."
                         ></textarea>
                         <InputError
                             :message="reviewForm.errors.comment"
                             class="mt-1"
                         />
                     </div>
-
                     <DialogFooter class="gap-2">
                         <button
                             type="button"
-                            class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                            class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy hover:bg-gray-50"
                             @click="closeReview(false)"
                         >
                             Batal
@@ -731,7 +851,7 @@ function refresh(): void {
                         <button
                             type="submit"
                             :disabled="reviewForm.processing"
-                            class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark disabled:cursor-not-allowed disabled:opacity-60"
+                            class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sm-red px-4 text-xs font-semibold text-white hover:bg-sm-red-dark disabled:opacity-60"
                         >
                             <Star class="h-4 w-4" />
                             {{

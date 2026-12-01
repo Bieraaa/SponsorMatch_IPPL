@@ -3,6 +3,7 @@
 namespace App\Http\Requests\Settings;
 
 use App\Concerns\ProfileValidationRules;
+use App\Enums\VerificationStatus;
 use Closure;
 use Illuminate\Contracts\Validation\ValidationRule;
 use Illuminate\Foundation\Http\FormRequest;
@@ -27,7 +28,41 @@ class ProfileUpdateRequest extends FormRequest
         $config = config('sponsormatch.profile_photo');
 
         return [
-            'name' => $this->nameRules(),
+            // Nama penanggung jawab adalah IDENTITAS. Setelah pengajuan
+            // diverifikasi (atau sedang menunggu), nilainya tidak boleh
+            // diubah langsung dari form.
+            'name' => [
+                ...$this->nameRules(),
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! $this->identityIsLocked()) {
+                        return;
+                    }
+
+                    if (trim((string) $value) !== trim((string) $this->user()?->name)) {
+                        $fail('Nama penanggung jawab terkunci karena akun sudah/sedang diverifikasi. Hubungi admin untuk perubahan.');
+                    }
+                },
+            ],
+            // Nama Event Organizer (identitas EO). Terkunci saat verified/pending.
+            'eo_name' => [
+                'nullable',
+                'string',
+                'max:100',
+                function (string $attribute, mixed $value, Closure $fail): void {
+                    if (! $this->identityIsLocked()) {
+                        return;
+                    }
+
+                    $current = $this->user()?->eoProfile?->eo_name;
+
+                    if (trim((string) $value) !== trim((string) ($current ?? ''))) {
+                        $fail('Nama Event Organizer terkunci karena akun sudah/sedang diverifikasi. Hubungi admin untuk perubahan.');
+                    }
+                },
+            ],
+            'eo_type' => ['nullable', 'string', 'in:individu,organisasi,badan_usaha', $this->lockedEoFieldRule('eo_type')],
+            'business_form' => ['nullable', 'string', 'in:pt,cv,ud,koperasi,yayasan,other,PT,CV,UD,Koperasi,Yayasan,Other', $this->lockedEoFieldRule('business_form')],
+            'is_authorized_representative' => ['nullable', 'boolean', $this->lockedEoFieldRule('is_authorized_representative')],
             'nomor_telepon' => ['nullable', ...$this->phoneRules()],
             'avatar' => [
                 'nullable',
@@ -56,6 +91,34 @@ class ProfileUpdateRequest extends FormRequest
                 },
             ],
         ];
+    }
+
+    private function lockedEoFieldRule(string $field): Closure
+    {
+        return function (string $attribute, mixed $value, Closure $fail) use ($field): void {
+            if (! $this->identityIsLocked()) {
+                return;
+            }
+
+            $current = $this->user()?->eoProfile?->{$field};
+            $currentNorm = is_bool($current) ? ($current ? '1' : '0') : trim((string) ($current ?? ''));
+            $incomingNorm = is_bool($value) ? ($value ? '1' : '0') : trim((string) ($value ?? ''));
+
+            if ($currentNorm !== $incomingNorm) {
+                $fail("Field {$field} terkunci karena akun sudah/sedang diverifikasi. Hubungi admin untuk perubahan.");
+            }
+        };
+    }
+
+    /**
+     * Identitas dikunci saat `verified` dan `pending`. Status `unsubmitted`,
+     * `revision`, dan `rejected` masih boleh mengubah identitas.
+     */
+    private function identityIsLocked(): bool
+    {
+        $status = $this->user()?->verification_status;
+
+        return in_array($status, [VerificationStatus::Verified, VerificationStatus::Pending], true);
     }
 
     /**

@@ -8,7 +8,6 @@ import {
     Eye,
     MapPin,
     Megaphone,
-    Sparkles,
 } from '@lucide/vue';
 import { computed } from 'vue';
 import type { ProposalRecommendationItem } from '@/types/recommendation';
@@ -28,11 +27,11 @@ const emit = defineEmits<{
 }>();
 
 const scoreTone = computed(() => {
-    if (props.recommendation.score >= 80) {
+    if (props.recommendation.level === 'Sangat cocok') {
         return 'bg-green-100 text-green-700';
     }
 
-    if (props.recommendation.score >= 60) {
+    if (props.recommendation.level === 'Cocok') {
         return 'bg-amber-100 text-amber-700';
     }
 
@@ -105,8 +104,7 @@ const budget = computed(() => {
                 class="inline-flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold"
                 :class="scoreTone"
             >
-                <Sparkles class="h-3 w-3" />
-                {{ recommendation.score }}% Cocok
+                {{ recommendation.level ?? 'Cukup' }}
             </span>
         </div>
 
@@ -128,6 +126,28 @@ const budget = computed(() => {
                 [{{ recommendation.source_label }}]
             </span>
         </div>
+
+        <p
+            v-if="recommendation.slot_label"
+            class="mt-2 inline-flex w-fit rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700"
+        >
+            {{ recommendation.slot_label }}
+        </p>
+        <button
+            v-if="recommendation.partial_sponsorship"
+            type="button"
+            class="mt-2 block text-left text-[11px] font-medium text-sm-red underline decoration-dotted underline-offset-2"
+            title="Buka form konfirmasi dengan rangkaian ini terpilih"
+            @click.stop="emit('view', recommendation)"
+        >
+            {{ recommendation.partial_sponsorship }}
+        </button>
+        <p
+            v-if="recommendation.legacy_explanation"
+            class="mt-1 text-[10px] leading-relaxed text-sm-card/60"
+        >
+            Skor lama belum dihitung ulang; alasan disembunyikan.
+        </p>
 
         <div class="mt-3 space-y-1.5 text-[11px] text-sm-card/80">
             <p class="flex items-center gap-1.5">
@@ -166,7 +186,9 @@ const budget = computed(() => {
         </div>
 
         <div class="mt-3 flex-1">
-            <p class="text-[11px] font-semibold text-sm-card">Alasan AI:</p>
+            <p class="text-[11px] font-semibold text-sm-card">
+                Alasan pencocokan:
+            </p>
             <p
                 class="mt-0.5 line-clamp-3 text-xs leading-relaxed text-sm-card/75"
             >

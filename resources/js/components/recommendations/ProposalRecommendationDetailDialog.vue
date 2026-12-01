@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue';
 import { computed, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
+import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
 import {
     Dialog,
     DialogContent,
@@ -47,14 +48,19 @@ const form = useForm({
     item_name: '',
     service_form: '',
     message: '',
+    event_ids: [] as number[],
 });
 
 watch(
-    () => props.recommendation?.proposal_id,
+    () => [props.open, props.recommendation?.proposal_id] as const,
     () => {
         form.reset();
         form.clearErrors();
+        // Kartu "sponsoring sebagian" membawa saran rangkaian; form
+        // langsung meniru saran tersebut, tetap bisa diubah pengguna.
+        form.event_ids = [...(props.recommendation?.suggested_event_ids ?? [])];
     },
+    { immediate: true },
 );
 
 const item = computed(() => props.recommendation);
@@ -105,6 +111,13 @@ const budget = computed(() => {
 });
 
 const canConfirm = computed(() => item.value?.can_confirm === true);
+
+function eventTitle(id: number): string {
+    return (
+        item.value?.event_options.find((event) => event.id === id)?.title ??
+        `Rangkaian #${id}`
+    );
+}
 
 function submit(): void {
     if (!item.value || !canConfirm.value) {
@@ -170,6 +183,40 @@ function submit(): void {
                     Event selesai
                 </span>
 
+                <section
+                    v-if="item.event_scores?.length"
+                    class="rounded-xl border border-gray-200 p-3"
+                >
+                    <h3 class="text-[13px] font-semibold text-sm-navy">
+                        Kecocokan per rangkaian acara
+                    </h3>
+                    <ul class="mt-1.5 space-y-1 text-[12px] text-sm-card/75">
+                        <li
+                            v-for="event in item.event_scores"
+                            :key="event.title"
+                            class="flex flex-wrap items-center justify-between gap-2"
+                        >
+                            <span>{{ event.title }} · {{ event.level }}</span>
+                            <span
+                                v-if="event.budget_needed !== null"
+                                class="text-[11px] text-sm-card/60"
+                            >
+                                Rp
+                                {{
+                                    event.budget_needed.toLocaleString('id-ID')
+                                }}
+                            </span>
+                        </li>
+                    </ul>
+                </section>
+
+                <p
+                    v-if="item.partial_sponsorship"
+                    class="text-[12px] font-medium text-sm-red"
+                >
+                    {{ item.partial_sponsorship }}
+                </p>
+
                 <!-- Isi proposal -->
                 <section>
                     <h3 class="text-[13px] font-semibold text-sm-navy">
@@ -216,6 +263,19 @@ function submit(): void {
                         <p class="font-semibold">Bantuan sudah dikonfirmasi</p>
                         <p class="mt-0.5">
                             {{ item.support_confirmation.summary }}
+                        </p>
+                        <p
+                            v-if="
+                                item.support_confirmation.event_ids.length > 0
+                            "
+                            class="mt-1 text-[11px]"
+                        >
+                            Rangkaian:
+                            {{
+                                item.support_confirmation.event_ids
+                                    .map(eventTitle)
+                                    .join(', ')
+                            }}
                         </p>
                         <p class="mt-1 text-[11px]">
                             {{
@@ -275,11 +335,17 @@ function submit(): void {
                             </label>
                             <input
                                 id="support-amount"
-                                v-model="form.amount"
-                                type="number"
-                                min="1"
-                                placeholder="Contoh: 25000000"
+                                :value="formatRupiahInput(form.amount)"
+                                type="text"
+                                inputmode="numeric"
+                                placeholder="Contoh: 25.000.000"
                                 class="mt-1 h-9 w-full rounded-lg border border-gray-200 px-2.5 text-[13px] text-sm-navy"
+                                @input="
+                                    form.amount = rupiahInputDigits(
+                                        ($event.target as HTMLInputElement)
+                                            .value,
+                                    )
+                                "
                             />
                             <InputError
                                 class="mt-1"
@@ -326,6 +392,55 @@ function submit(): void {
                             <InputError
                                 class="mt-1"
                                 :message="form.errors.service_form"
+                            />
+                        </div>
+
+                        <div v-if="item.event_options.length > 0">
+                            <p class="text-[11px] font-medium text-gray-600">
+                                Rangkaian yang didukung (opsional, bisa lebih
+                                dari satu)
+                            </p>
+                            <p class="mt-0.5 text-[10px] text-gray-400">
+                                Kosongkan untuk mendukung seluruh proposal.
+                            </p>
+                            <div class="mt-2 space-y-1.5">
+                                <label
+                                    v-for="event in item.event_options"
+                                    :key="event.id"
+                                    class="flex cursor-pointer items-start gap-2 rounded-lg border px-2.5 py-2 text-[12px] transition-colors"
+                                    :class="
+                                        form.event_ids.includes(event.id)
+                                            ? 'border-sm-red bg-red-50 text-sm-red'
+                                            : 'border-gray-200 text-sm-card hover:border-sm-red/40'
+                                    "
+                                >
+                                    <input
+                                        v-model="form.event_ids"
+                                        type="checkbox"
+                                        :value="event.id"
+                                        class="mt-0.5 size-3.5 accent-[#D0021B]"
+                                    />
+                                    <span class="min-w-0">
+                                        <span class="font-semibold">{{
+                                            event.title
+                                        }}</span>
+                                        <span
+                                            v-if="event.budget_needed !== null"
+                                            class="ml-1.5 text-[10px] text-gray-500"
+                                        >
+                                            Rp
+                                            {{
+                                                event.budget_needed.toLocaleString(
+                                                    'id-ID',
+                                                )
+                                            }}
+                                        </span>
+                                    </span>
+                                </label>
+                            </div>
+                            <InputError
+                                class="mt-1"
+                                :message="form.errors['event_ids']"
                             />
                         </div>
 

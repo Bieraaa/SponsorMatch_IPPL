@@ -1,7 +1,8 @@
-
 <?php
 
 use App\Http\Controllers\AccountController;
+use App\Http\Controllers\AccountStatusController;
+use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
 use App\Http\Controllers\Auth\GoogleAuthController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CollaborationController;
@@ -13,10 +14,12 @@ use App\Http\Controllers\HelpController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\OtpController;
-use App\Http\Controllers\PostController;
 use App\Http\Controllers\ProposalController;
+use App\Http\Controllers\ProposalEventController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SponsorRecommendationController;
+use App\Http\Controllers\VerificationController;
+use App\Http\Controllers\WebhookController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Laravel\Fortify\Http\Controllers\RegisteredUserController;
@@ -43,6 +46,17 @@ Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])
 
 /*
 |--------------------------------------------------------------------------
+| Webhook Xendit (sumber kebenaran pembayaran)
+|--------------------------------------------------------------------------
+| SENGAJA di luar auth, verified, dan middleware status akun. CSRF hanya
+| dikecualikan untuk route ini (bootstrap/app.php); token divalidasi webhook
+| controller dengan hash_equals.
+*/
+Route::post('webhooks/xendit/invoice', [WebhookController::class, 'invoice'])
+    ->name('webhooks.xendit.invoice');
+
+/*
+|--------------------------------------------------------------------------
 | Pendaftaran per peran (Blok A)
 |--------------------------------------------------------------------------
 | Alur: pengguna memilih peran di /register, lalu diarahkan ke form yang
@@ -60,20 +74,26 @@ Route::middleware('guest')->group(function () {
 
 /*
 |--------------------------------------------------------------------------
-| Verifikasi Kode OTP
+| Grup A — semua status akun
 |--------------------------------------------------------------------------
-| Halaman OTP dipakai untuk memverifikasi alamat email user.
-| Setelah register berhasil, user diarahkan ke sini (lihat
-| App\Http\Responses\RegisterResponse) sebelum boleh masuk dashboard.
-|
-| Middleware 'auth' saja — TAPI 'verified', karena user yang belum
-| verifikasi justru HARUS bisa membuka halaman ini.
+| Hanya butuh login. Halaman status wajib bisa dibuka suspended & banned
+| (tanpa middleware status), dan Pusat Bantuan tetap terbuka untuk semua.
+| Logout ditangani Fortify di luar grup ini.
 */
 Route::middleware('auth')->group(function () {
-    // Throttle 10/menit: halaman ini bisa MEMBUAT kode OTP baru (kalau
-    // kode sebelumnya sudah expired). Tanpa throttle, user (atau bot yang
-    // sudah login) bisa refresh terus-menerus → membanjiri inbox email
-    // sendiri dengan kode baru (email bombing) tanpa batas.
+    Route::get('account/status', [AccountStatusController::class, 'show'])
+        ->name('account.status');
+
+    Route::get('bantuan', [HelpController::class, 'index'])
+        ->name('help.index');
+
+    /*
+    |----------------------------------------------------------------------
+    | Verifikasi Kode OTP
+    |----------------------------------------------------------------------
+    | Middleware 'auth' saja — TAPI 'verified', karena user yang belum
+    | verifikasi email justru HARUS bisa membuka halaman ini.
+    */
     Route::get('verify-otp', [OtpController::class, 'show'])
         ->middleware('throttle:10,1')
         ->name('otp.show');
@@ -87,17 +107,101 @@ Route::middleware('auth')->group(function () {
         ->name('otp.verify');
 });
 
+/*
+|--------------------------------------------------------------------------
+| Grup B1 — semua akun non-banned (suspended boleh)
+|--------------------------------------------------------------------------
+| Suspended hanya boleh: status, baca notifikasi, ganti password,
+| appearance, bantuan, logout. Banned tidak boleh membuka grup ini.
+*/
+Route::middleware(['auth', 'verified:otp.show', 'account.not-banned'])->group(function () {
+    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
+    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
+    Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Grup B2 — akun aktif non-banned (suspended TIDAK boleh)
+|--------------------------------------------------------------------------
+| Verifikasi, edit profil, edit profil perusahaan, dan billing.
+| Suspended ditutup dari edit profil/perusahaan dan pembelian billing.
+*/
+Route::middleware(['auth', 'verified:otp.show', 'account.not-banned', 'account.active'])->group(function () {
+    Route::get('verification', [VerificationController::class, 'show'])
+        ->name('verification.pending');
+    Route::post('verification', [VerificationController::class, 'submit'])
+        ->name('verification.submit');
+    Route::get('verification/submissions/{submission}/documents/{document}', [VerificationController::class, 'document'])
+        ->name('verification.documents.show');
+
+    /*
+    |----------------------------------------------------------------------
+    | Profil perusahaan (identitas)
+    |----------------------------------------------------------------------
+    | Harus bisa dibuka akun yang belum terverifikasi agar identitas bisa
+    | dilengkapi/diperbaiki. Field identitas tetap dikunci di FormRequest
+    | saat status `verified`/`pending`.
+    */
+    Route::get('company/profile', [CompanyProfileController::class, 'edit'])
+        ->name('company.profile.edit');
+
+    Route::patch('company/profile', [CompanyProfileController::class, 'update'])
+        ->name('company.profile.update');
+
+    /*
+    |----------------------------------------------------------------------
+    | Langganan & pembayaran (halaman tampilan)
+    |----------------------------------------------------------------------
+    | Riwayat/pembelian ditutup untuk suspended. Endpoint pembelian baru
+    | (saat ada) wajib memeriksa `canUseMainFeatures()` di backend.
+    */
+    Route::get('billing', [BillingController::class, 'index'])
+        ->name('billing.index');
+
+    // Redirect dari Xendit hanya menampilkan pesan "diproses".
+    Route::get('billing/payment/callback', [BillingController::class, 'paymentCallback'])
+        ->name('billing.payment.callback');
+
+    Route::post('billing/subscribe', [BillingController::class, 'subscribe'])
+        ->middleware('throttle:6,1')
+        ->name('billing.subscribe');
+
+    Route::post('billing/payments/{payment}/check', [BillingController::class, 'checkPayment'])
+        ->middleware('throttle:10,1')
+        ->name('billing.payments.check');
+});
+
+/*
+|--------------------------------------------------------------------------
+| Dashboard
+|--------------------------------------------------------------------------
+| Diletakkan di luar Grup C agar admin bisa dialihkan ke dashboard admin
+| dan akun non-aktif/non-verified diarahkan ke halaman status/verifikasi
+| oleh controller, tanpa ditolak 403.
+*/
 Route::middleware(['auth', 'verified:otp.show'])->group(function () {
     Route::get('dashboard', [DashboardController::class, 'index'])->name('dashboard');
+});
 
+/*
+|--------------------------------------------------------------------------
+| Grup C — fitur utama (Event Organizer & Perusahaan)
+|--------------------------------------------------------------------------
+| Wajib: email terverifikasi, bukan admin, akun active, identitas verified.
+| Admin TIDAK boleh memakai fitur milik EO/Perusahaan.
+*/
+Route::middleware([
+    'auth',
+    'verified:otp.show',
+    'not-admin',
+    'account.active',
+    'account.verified',
+])->group(function () {
     /*
     |----------------------------------------------------------------------
     | Negosiasi penawaran (EO & Perusahaan)
     |----------------------------------------------------------------------
-    | GET  /offers              → daftar penawaran sesuai peran
-    | POST /offers/{offer}/respond → terima / tolak / penawaran balik
-    |
-    | Hanya pihak penerima yang boleh merespons penawaran `pending`.
     */
     Route::get('offers', [OfferController::class, 'index'])
         ->name('offers.index');
@@ -111,77 +215,34 @@ Route::middleware(['auth', 'verified:otp.show'])->group(function () {
     |----------------------------------------------------------------------
     | Profil akun publik
     |----------------------------------------------------------------------
-    | Dibuka dari hasil pencarian. Akun perusahaan diarahkan ke halaman
-    | companies.show, sedangkan Event Organizer memakai halaman ini.
     */
     Route::get('accounts/{user}', [AccountController::class, 'show'])
         ->name('accounts.show');
-
-    /*
-    |----------------------------------------------------------------------
-    | Postingan komunitas (EO & Perusahaan)
-    |----------------------------------------------------------------------
-    | GET    /posts           → feed semua postingan (scope=all|mine)
-    | POST   /posts           → buat postingan milik sendiri
-    | PATCH  /posts/{post}    → ubah postingan milik sendiri
-    | DELETE /posts/{post}    → hapus (isi deleteAt) milik sendiri
-    */
-    Route::get('posts', [PostController::class, 'index'])->name('posts.index');
-    Route::post('posts', [PostController::class, 'store'])->name('posts.store');
-    Route::patch('posts/{post}', [PostController::class, 'update'])->name('posts.update');
-    Route::delete('posts/{post}', [PostController::class, 'destroy'])->name('posts.destroy');
-
-    Route::get('/notifications', [NotificationController::class, 'index'])->name('notifications.index');
-    Route::post('/notifications/{notification}/read', [NotificationController::class, 'markAsRead'])->name('notifications.read');
-    Route::post('/notifications/read-all', [NotificationController::class, 'markAllAsRead'])->name('notifications.read-all');
+    Route::post('accounts/{user}/reviews', [AccountController::class, 'review'])
+        ->name('accounts.reviews.store');
+    Route::post('accounts/{user}/report', [AccountController::class, 'report'])
+        ->name('accounts.report');
 
     /*
     |----------------------------------------------------------------------
     | Riwayat kolaborasi (EO & Perusahaan)
     |----------------------------------------------------------------------
-    | Menampilkan tracking yang sudah menjadi kerja sama. EO dapat
-    | mengirim laporan realisasi event; kedua pihak dapat saling mengulas
-    | setelah kolaborasi selesai.
     */
     Route::get('collaborations', [CollaborationController::class, 'index'])
         ->name('collaborations.index');
     Route::post('collaborations/{tracking}/report', [CollaborationController::class, 'report'])
         ->name('collaborations.report');
+    Route::get('collaborations/{tracking}/report-file', [CollaborationController::class, 'downloadReport'])
+        ->name('collaborations.report.download');
+    Route::post('collaborations/{tracking}/feedback', [CollaborationController::class, 'feedback'])
+        ->name('collaborations.feedback');
     Route::post('collaborations/{tracking}/review', [CollaborationController::class, 'review'])
         ->name('collaborations.review');
 
     /*
     |----------------------------------------------------------------------
-    | Langganan & pembayaran (halaman tampilan)
-    |----------------------------------------------------------------------
-    | Gateway pembayaran belum diintegrasikan. Halaman ini hanya
-    | menyiapkan paket, metode pembayaran, dan ringkasan pesanan.
-    */
-    Route::get('billing', [BillingController::class, 'index'])
-        ->name('billing.index');
-
-    /*
-    |----------------------------------------------------------------------
-    | Pusat bantuan
-    |----------------------------------------------------------------------
-    */
-    Route::get('bantuan', [HelpController::class, 'index'])
-        ->name('help.index');
-
-    /*
-    |----------------------------------------------------------------------
     | Halaman "Proposal Saya" (Event Organizer)
     |----------------------------------------------------------------------
-    | Satu route utama (GET /proposals) untuk seluruh interaksi halaman:
-    | pencarian, tab status, periode grafik, pagination, dan pemilihan
-    | proposal pada panel detail memakai query string + partial reload
-    | Inertia (lihat resources/js/pages/proposals/Index.vue).
-    |
-    | Route aksi:
-    |  - GET  /proposals/{proposal}/dokumen  → unduh dokumen (hanya pemilik
-    |          proposal atau sponsor yang menerima proposal tersebut).
-    |  - POST /proposals/{tracking}/tindak-lanjut → catat follow-up baru
-    |          ke tabel `follow_up_logs`.
     */
     Route::get('proposals', [ProposalController::class, 'index'])
         ->name('proposals.index');
@@ -192,6 +253,22 @@ Route::middleware(['auth', 'verified:otp.show'])->group(function () {
     // Ekstraksi isi PDF → isi form otomatis (sebelum route dengan parameter).
     Route::post('proposals/ekstrak', [ProposalController::class, 'extract'])
         ->name('proposals.ekstrak');
+
+    // Rangkaian acara: CRUD biasa, TANPA token. Dikunci setelah deal/accepted.
+    Route::get('proposals/{proposal}/events', [ProposalEventController::class, 'index'])
+        ->name('proposals.events.index');
+
+    Route::post('proposals/{proposal}/events', [ProposalEventController::class, 'store'])
+        ->name('proposals.events.store');
+
+    Route::post('proposals/{proposal}/events/reorder', [ProposalEventController::class, 'reorder'])
+        ->name('proposals.events.reorder');
+
+    Route::patch('proposals/{proposal}/events/{event}', [ProposalEventController::class, 'update'])
+        ->name('proposals.events.update');
+
+    Route::delete('proposals/{proposal}/events/{event}', [ProposalEventController::class, 'destroy'])
+        ->name('proposals.events.destroy');
 
     Route::post('proposals/{proposal}/publish', [ProposalController::class, 'publish'])
         ->name('proposals.publish');
@@ -205,6 +282,9 @@ Route::middleware(['auth', 'verified:otp.show'])->group(function () {
     Route::get('proposals/{proposal}/dokumen', [ProposalController::class, 'download'])
         ->name('proposals.dokumen');
 
+    Route::delete('proposals/{proposal}', [ProposalController::class, 'destroy'])
+        ->name('proposals.destroy');
+
     Route::post('proposals/{tracking}/tindak-lanjut', [ProposalController::class, 'followUp'])
         ->name('proposals.tindak-lanjut');
 
@@ -212,8 +292,6 @@ Route::middleware(['auth', 'verified:otp.show'])->group(function () {
     |----------------------------------------------------------------------
     | Rekomendasi Sponsor (Event Organizer)
     |----------------------------------------------------------------------
-    | GET  /recommendations          → daftar rekomendasi (6 per halaman)
-    | POST /recommendations/refresh  → paksa analisis ulang dengan AI
     */
     Route::get('recommendations', [SponsorRecommendationController::class, 'index'])
         ->name('recommendations.index');
@@ -225,20 +303,15 @@ Route::middleware(['auth', 'verified:otp.show'])->group(function () {
     |----------------------------------------------------------------------
     | Profil & campaign perusahaan
     |----------------------------------------------------------------------
-    | Halaman detail dapat dibuka semua pengguna login (EO melihat profil
-    | sponsor). Pengelolaan profil/campaign dibatasi role perusahaan di
-    | dalam controller.
     */
     Route::get('companies/{company}', [CompanyProfileController::class, 'show'])
         ->name('companies.show');
+    Route::post('companies/{company}/reviews', [CompanyProfileController::class, 'review'])
+        ->name('companies.reviews.store');
+    Route::post('companies/{company}/report', [CompanyProfileController::class, 'report'])
+        ->name('companies.report');
 
     Route::prefix('company')->name('company.')->group(function () {
-        Route::get('profile', [CompanyProfileController::class, 'edit'])
-            ->name('profile.edit');
-
-        Route::patch('profile', [CompanyProfileController::class, 'update'])
-            ->name('profile.update');
-
         Route::get('campaigns', [CompanyCampaignController::class, 'index'])
             ->name('campaigns.index');
 
@@ -262,10 +335,6 @@ Route::middleware(['auth', 'verified:otp.show'])->group(function () {
         |------------------------------------------------------------------
         | Rekomendasi proposal EO untuk perusahaan
         |------------------------------------------------------------------
-        | GET  /company/recommendations                          → daftar
-        | POST /company/recommendations/refresh                  → analisis ulang
-        | POST /company/recommendations/{proposal}/interest      → ajukan
-        |      penawaran lewat alur trackingpipeline yang sudah ada
         */
         Route::get('recommendations', [CompanyRecommendationController::class, 'index'])
             ->name('recommendations.index');
@@ -283,7 +352,13 @@ Route::middleware(['auth', 'verified:otp.show'])->group(function () {
 | Halaman Sponsor (Perusahaan)
 |--------------------------------------------------------------------------
 */
-Route::middleware(['auth', 'verified:otp.show'])->prefix('sponsor')->name('sponsor.')->group(function () {
+Route::middleware([
+    'auth',
+    'verified:otp.show',
+    'not-admin',
+    'account.active',
+    'account.verified',
+])->prefix('sponsor')->name('sponsor.')->group(function () {
     Route::get('proposals', [App\Http\Controllers\Sponsor\ProposalController::class, 'index'])->name('proposals.index');
     Route::get('proposals/{tracking}', [App\Http\Controllers\Sponsor\ProposalController::class, 'show'])->name('proposals.show');
     Route::post('proposals/{tracking}/offer', [App\Http\Controllers\Sponsor\ProposalController::class, 'offer'])->name('proposals.offer');
@@ -292,5 +367,22 @@ Route::middleware(['auth', 'verified:otp.show'])->prefix('sponsor')->name('spons
     Route::get('proposals/{tracking}/bukti', [App\Http\Controllers\Sponsor\ProposalController::class, 'downloadProof'])->name('proposals.proof.show');
     Route::get('proposals/{proposal}/dokumen', [App\Http\Controllers\Sponsor\ProposalController::class, 'download'])->name('proposals.dokumen');
 });
+
+/*
+|--------------------------------------------------------------------------
+| Admin
+|--------------------------------------------------------------------------
+*/
+Route::middleware(['auth', 'verified:otp.show', 'admin'])
+    ->prefix('admin')
+    ->name('admin.')
+    ->group(function () {
+        Route::get('dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::get('verifications', [App\Http\Controllers\Admin\VerificationController::class, 'index'])->name('verifications.index');
+        Route::get('verifications/{submission}', [App\Http\Controllers\Admin\VerificationController::class, 'show'])->name('verifications.show');
+        Route::post('verifications/{submission}/review', [App\Http\Controllers\Admin\VerificationController::class, 'review'])->name('verifications.review');
+        Route::get('verifications/{submission}/documents/{document}', [App\Http\Controllers\Admin\VerificationController::class, 'document'])->name('verifications.documents.show');
+        Route::post('verifications/{submission}/reveal-number', [App\Http\Controllers\Admin\VerificationController::class, 'revealNumber'])->name('verifications.reveal-number');
+    });
 
 require __DIR__.'/settings.php';

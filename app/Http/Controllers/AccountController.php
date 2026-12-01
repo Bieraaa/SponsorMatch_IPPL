@@ -2,12 +2,13 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\Post;
+use App\Models\AccountReport;
 use App\Models\Review;
+use App\Models\TrackingPipeline;
 use App\Models\User;
-use App\Services\CompanyPresenter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -26,6 +27,9 @@ class AccountController extends Controller
             $user->isCompany() || $user->isEventOrganizer(),
             404,
         );
+
+        // Profil non-visible hanya boleh dibuka pemilik akun sendiri/admin.
+        abort_unless($user->canBeViewedBy($request->user()), 404);
 
         if ($user->isCompany()) {
             return redirect()->route('companies.show', $user->id);
@@ -68,17 +72,8 @@ class AccountController extends Controller
 
         $profile = $user->eoProfile;
 
-        $posts = Post::query()
-            ->visible()
-            ->ownedBy($user)
-            ->with(['user.companyProfile'])
-            ->orderByDesc('createdAt')
-            ->orderByDesc('idPost')
-            ->limit(6)
-            ->get()
-            ->map(fn (Post $post) => CompanyPresenter::post($post))
-            ->values()
-            ->all();
+        $viewer = $request->user();
+        $reviewTrackingId = $this->reviewableTrackingId($viewer, $user);
 
         return Inertia::render('accounts/Show', [
             'account' => [
@@ -94,10 +89,102 @@ class AccountController extends Controller
                 'rating' => $rating,
                 'review_count' => $reviewCount,
                 'joined_at' => $user->created_at?->toIso8601String(),
-                'is_self' => (int) $request->user()?->id === (int) $user->id,
+                'is_self' => (int) $viewer?->id === (int) $user->id,
+                'can_review' => $reviewTrackingId !== null,
+                'review_tracking_id' => $reviewTrackingId,
+                'can_report' => $viewer !== null && (int) $viewer->id !== (int) $user->id,
             ],
             'reviews' => $reviews,
-            'posts' => $posts,
         ]);
+    }
+
+    public function review(Request $request, User $user): RedirectResponse
+    {
+        $viewer = $request->user();
+        abort_unless($viewer !== null, 403);
+
+        $trackingId = $this->reviewableTrackingId($viewer, $user);
+        if ($trackingId === null) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Ulasan hanya bisa diberikan setelah ada kolaborasi selesai dengan akun ini.',
+            ]);
+
+            return back();
+        }
+
+        $validated = $request->validate([
+            'rating' => ['required', 'integer', 'min:1', 'max:5'],
+            'comment' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        DB::transaction(function () use ($trackingId, $viewer, $user, $validated): void {
+            Review::create([
+                'idTracking' => $trackingId,
+                'from_user_id' => $viewer->id,
+                'to_user_id' => $user->id,
+                'rating' => (int) $validated['rating'],
+                'comment' => filled($validated['comment'] ?? null) ? trim((string) $validated['comment']) : null,
+            ]);
+
+            $average = (float) Review::query()->where('to_user_id', $user->id)->avg('rating');
+            User::query()->whereKey($user->id)->update(['rating' => round($average, 1)]);
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Ulasan berhasil dikirim.']);
+
+        return back();
+    }
+
+    public function report(Request $request, User $user): RedirectResponse
+    {
+        $viewer = $request->user();
+        abort_unless($viewer !== null && (int) $viewer->id !== (int) $user->id, 403);
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:100'],
+            'description' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        AccountReport::create([
+            'reporter_user_id' => $viewer->id,
+            'reported_user_id' => $user->id,
+            'reason' => trim($validated['reason']),
+            'description' => filled($validated['description'] ?? null) ? trim((string) $validated['description']) : null,
+            'status' => 'pending',
+        ]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Laporan akun berhasil dikirim. Tim kami akan meninjaunya.',
+        ]);
+
+        return back();
+    }
+
+    private function reviewableTrackingId(?User $viewer, User $target): ?int
+    {
+        if ($viewer === null || (int) $viewer->id === (int) $target->id) {
+            return null;
+        }
+
+        $query = TrackingPipeline::query()->where('stage', 'done');
+
+        if ($viewer->isCompany() && $target->isEventOrganizer()) {
+            $query->where('company_user_id', $viewer->id)
+                ->whereHas('proposal', fn ($p) => $p->where('idUser', $target->id));
+        } elseif ($viewer->isEventOrganizer() && $target->isCompany()) {
+            $query->where('company_user_id', $target->id)
+                ->whereHas('proposal', fn ($p) => $p->where('idUser', $viewer->id));
+        } else {
+            return null;
+        }
+
+        $tracking = $query
+            ->whereDoesntHave('reviews', fn ($r) => $r->where('from_user_id', $viewer->id))
+            ->orderByDesc('updatedAt')
+            ->first();
+
+        return $tracking?->idTracking;
     }
 }

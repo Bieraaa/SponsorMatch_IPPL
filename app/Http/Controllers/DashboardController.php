@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Campaign;
 use App\Models\Offer;
-use App\Models\Post;
 use App\Models\Proposal;
 use App\Models\SponsorMatch;
 use App\Models\TrackingPipeline;
@@ -12,6 +11,8 @@ use App\Models\User;
 use App\Services\CompanyMatchingService;
 use App\Services\CompanyPresenter;
 use App\Services\ProposalService;
+use App\Services\RecommendationScoringService;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
@@ -21,11 +22,24 @@ class DashboardController extends Controller
     public function __construct(
         private readonly ProposalService $proposalService,
         private readonly CompanyMatchingService $companyMatching,
+        private readonly RecommendationScoringService $scoring,
     ) {}
 
-    public function index(Request $request): Response
+    public function index(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
+
+        if ($user->isAdmin()) {
+            return to_route('admin.dashboard');
+        }
+
+        if (! $user->hasActiveAccount()) {
+            return to_route('account.status');
+        }
+
+        if (! $user->isVerifiedAccount()) {
+            return to_route('verification.pending');
+        }
 
         // Dashboard perusahaan memakai data nyata: campaign miliknya dan
         // proposal yang masuk. Campaign TIDAK wajib — perusahaan tanpa
@@ -77,7 +91,6 @@ class DashboardController extends Controller
                     'has_campaigns' => $campaigns->isNotEmpty(),
                     'has_profile' => $user->companyProfile()->exists(),
                     'optional_message' => 'Campaign bersifat opsional. Perusahaan tetap dapat menerima proposal dari EO meski belum membuat campaign.',
-                    'latestPosts' => $this->latestPosts($user),
                 ],
             ]);
         }
@@ -129,32 +142,8 @@ class DashboardController extends Controller
                     ])
                     ->values(),
                 'recommendations' => $this->eoRecommendationHighlights($user),
-                'latestPosts' => $this->latestPosts($user),
             ],
         ]);
-    }
-
-    /**
-     * Empat postingan terbaru milik pengguna untuk kartu dashboard.
-     *
-     * Hanya postingan yang belum dihapus. Dashboard menampilkan postingan
-     * milik sendiri agar tombol "Buat Postingan" langsung terasa relevan.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function latestPosts(User $user): array
-    {
-        return Post::query()
-            ->visible()
-            ->ownedBy($user)
-            ->with(['user.companyProfile'])
-            ->orderByDesc('createdAt')
-            ->orderByDesc('idPost')
-            ->limit(4)
-            ->get()
-            ->map(fn (Post $post) => CompanyPresenter::post($post))
-            ->values()
-            ->all();
     }
 
     /**
@@ -194,6 +183,7 @@ class DashboardController extends Controller
             ->keyBy('idProposal');
 
         $companies = User::query()
+            ->visible()
             ->whereIn('id', $matches->pluck('company_user_id')->unique()->all())
             ->where('role', 'sponsor')
             ->with('companyProfile')
@@ -235,6 +225,7 @@ class DashboardController extends Controller
                     'company_name' => $profile?->companyName ?? $company->name,
                     'logo_url' => $profile?->logoUrl(),
                     'score' => (int) $match->score,
+                    'level' => $this->scoring->level((int) $match->score),
                     'reason' => $match->reason,
                     'factors' => $match->factors ?? [],
                     'funding_min' => $fundingMin === null ? null : (int) $fundingMin,
@@ -278,6 +269,7 @@ class DashboardController extends Controller
         $proposals = Proposal::query()
             ->whereIn('idProposal', $matches->pluck('idProposal')->unique()->all())
             ->whereNull('deleteAt')
+            ->whereHas('user', fn ($query) => $query->visible())
             ->with('kategori')
             ->get()
             ->keyBy('idProposal');

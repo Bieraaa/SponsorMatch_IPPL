@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
+import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
 import { Building2, ImagePlus, Save, Tags } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
@@ -13,7 +14,7 @@ import type {
 /**
  * Form "Profil Perusahaan".
  *
- * Profil adalah sumber utama rekomendasi AI. Minimal nama perusahaan dan
+ * Profil adalah sumber utama rekomendasi/pencocokan. Minimal nama perusahaan dan
  * bidang industri wajib diisi; campaign tetap opsional.
  *
  * Input sengaja putih dengan border abu-abu agar konsisten dengan form
@@ -118,7 +119,7 @@ onBeforeUnmount(() => {
                         Profil Perusahaan
                     </h1>
                     <p class="mt-2 text-sm text-sm-card/70">
-                        Profil ini menjadi sumber utama rekomendasi AI untuk
+                        Profil ini menjadi sumber utama rekomendasi untuk
                         perusahaan kamu.
                     </p>
                 </div>
@@ -293,11 +294,17 @@ onBeforeUnmount(() => {
                             </label>
                             <input
                                 id="sponsorship_min"
-                                v-model="form.sponsorship_min"
-                                type="number"
-                                min="0"
-                                placeholder="40000000"
+                                :value="formatRupiahInput(form.sponsorship_min)"
+                                type="text"
+                                inputmode="numeric"
+                                placeholder="40.000.000"
                                 class="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-sm-navy outline-none placeholder:text-gray-400 focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                                @input="
+                                    form.sponsorship_min = rupiahInputDigits(
+                                        ($event.target as HTMLInputElement)
+                                            .value,
+                                    )
+                                "
                             />
                             <InputError
                                 class="mt-1"
@@ -314,11 +321,17 @@ onBeforeUnmount(() => {
                             </label>
                             <input
                                 id="sponsorship_max"
-                                v-model="form.sponsorship_max"
-                                type="number"
-                                min="0"
-                                placeholder="120000000"
+                                :value="formatRupiahInput(form.sponsorship_max)"
+                                type="text"
+                                inputmode="numeric"
+                                placeholder="120.000.000"
                                 class="mt-1.5 w-full rounded-lg border border-gray-300 bg-white px-3 py-2.5 text-sm text-sm-navy outline-none placeholder:text-gray-400 focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                                @input="
+                                    form.sponsorship_max = rupiahInputDigits(
+                                        ($event.target as HTMLInputElement)
+                                            .value,
+                                    )
+                                "
                             />
                             <InputError
                                 class="mt-1"
@@ -381,7 +394,7 @@ onBeforeUnmount(() => {
                         Kategori sponsorship yang diminati
                     </h2>
                     <p class="mt-1 text-[11px] text-sm-card/60">
-                        Kategori membantu AI mencocokkan profil dengan event
+                        Kategori membantu sistem mencocokkan profil dengan event
                         yang relevan.
                     </p>
 

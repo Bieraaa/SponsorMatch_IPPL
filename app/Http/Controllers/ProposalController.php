@@ -8,8 +8,11 @@ use App\Models\Kategori;
 use App\Models\Proposal;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Services\FeatureGate;
 use App\Services\PdfExtractionService;
+use App\Services\ProposalEventService;
 use App\Services\ProposalService;
+use App\Services\SubscriptionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -37,7 +40,12 @@ class ProposalController extends Controller
     /** Periode grafik yang diizinkan. */
     private const PERIODS = [7, 30, 90];
 
-    public function __construct(private readonly ProposalService $proposals) {}
+    public function __construct(
+        private readonly ProposalService $proposals,
+        private readonly SubscriptionService $subscriptions,
+        private readonly FeatureGate $gate,
+        private readonly ProposalEventService $events,
+    ) {}
 
     public function index(Request $request): Response
     {
@@ -142,6 +150,7 @@ class ProposalController extends Controller
                 'max_kb' => (int) config('sponsormatch.pdf.max_kb', 30720),
                 'max_mb' => (int) round((int) config('sponsormatch.pdf.max_kb', 30720) / 1024),
             ],
+            'usage' => $this->subscriptions->usage($user, 'proposal_upload'),
         ]);
     }
 
@@ -155,44 +164,85 @@ class ProposalController extends Controller
      */
     public function extract(Request $request, PdfExtractionService $extractor): JsonResponse
     {
-        $maxKb = (int) config('sponsormatch.pdf.max_kb', 30720);
+        // Endpoint ekstraksi memakai batas layanan ekstraksi, bukan batas
+        // unggah PDF saat menyimpan proposal. Keduanya sengaja berbeda.
+        $maxKb = (int) config('extraction.limits.max_file_kb', 20480);
         $maxMb = (int) round($maxKb / 1024);
 
-        $request->validate([
+        $validated = $request->validate([
             'file' => [
                 'required',
                 'file',
                 'mimes:pdf',
                 'max:'.$maxKb,
             ],
+            'ai_extraction_consent' => ['sometimes', 'boolean'],
+            'scanned_pdf_consent' => ['sometimes', 'boolean'],
         ], [
             'file.required' => 'Pilih file PDF proposal terlebih dahulu.',
             'file.mimes' => 'Dokumen proposal harus berupa file PDF.',
             'file.max' => 'Ukuran PDF maksimal '.$maxMb.' MB.',
         ]);
 
-        try {
-            $result = $extractor->extractProposal($request->file('file')->getRealPath());
-        } catch (\RuntimeException $exception) {
-            // Kode EMPTY_TEXT = PDF tidak punya lapisan teks (hasil scan).
-            if ($exception->getMessage() === 'EMPTY_TEXT') {
-                return response()->json([
-                    'message' => 'PDF ini tidak berisi teks yang bisa dibaca (kemungkinan hasil scan). Silakan isi form secara manual.',
-                ], 422);
-            }
+        /** @var User $user */
+        $user = $request->user();
+        $consent = (bool) ($validated['ai_extraction_consent'] ?? false);
+        $scannedConsent = (bool) ($validated['scanned_pdf_consent'] ?? false);
 
-            throw $exception;
+        try {
+            $result = $extractor->extractProposal(
+                $request->file('file')->getRealPath(),
+                $user,
+                $consent,
+                $scannedConsent,
+            );
+        } catch (\RuntimeException $exception) {
+            $code = $exception->getMessage();
+            $allowScanned = (bool) config('extraction.allow_scanned_upload', false);
+            $message = match ($code) {
+                'AI_UNAVAILABLE' => 'Layanan Gemini tidak tersedia. Isi form proposal secara manual.',
+                'EMPTY_TEXT' => 'PDF ini tidak berisi teks yang bisa dibaca. Silakan isi form secara manual.',
+                'SCANNED_CONSENT_REQUIRED' => $allowScanned
+                    ? 'PDF ini terdeteksi sebagai hasil pindai. Isi form secara manual, atau berikan persetujuan khusus untuk mengirim berkas pindai ke layanan ekstraksi.'
+                    : 'PDF ini terdeteksi sebagai hasil pindai dan tidak dapat dikirim ke layanan ekstraksi. Isi form proposal secara manual.',
+                'RATE_LIMIT_USER' => 'Batas ekstraksi Gemini per jam tercapai. Silakan isi form manual atau coba lagi nanti.',
+                'RATE_LIMIT_GLOBAL' => 'Kuota ekstraksi Gemini harian habis. Silakan isi form manual atau coba lagi besok.',
+                'FILE_TOO_LARGE' => 'Ukuran dokumen melebihi batas ekstraksi. Silakan isi form manual.',
+                'TOO_MANY_PAGES' => 'Jumlah halaman dokumen melebihi batas ekstraksi. Silakan isi form manual.',
+                default => 'Ekstraksi Gemini gagal. Silakan isi form secara manual.',
+            };
+
+            $status = str_starts_with($code, 'RATE_LIMIT_') ? 429 : 422;
+
+            return response()->json([
+                'code' => $code,
+                'message' => $message,
+                'allow_scanned_upload' => $allowScanned,
+            ], $status);
         } catch (\Throwable $exception) {
             report($exception);
 
             return response()->json([
+                'code' => 'EXTRACTION_FAILED',
                 'message' => 'Dokumen PDF tidak bisa dibaca. Pastikan file tidak rusak atau terkunci.',
+                'allow_scanned_upload' => (bool) config('extraction.allow_scanned_upload', false),
             ], 422);
+        } finally {
+            // Persetujuan berlaku per aksi dan hanya dicatat bila Gemini
+            // sungguhan dipanggil untuk aksi ini (bukan sekadar dicentang).
+            if ($consent && $extractor->aiCalled() && $user->ai_extraction_consent_at === null) {
+                $user->ai_extraction_consent_at = now();
+                $user->save();
+            }
         }
 
         if ($result['fields'] === []) {
             return response()->json([
+                'code' => 'NO_FIELDS_FOUND',
                 'message' => 'Tidak ada isian yang dikenali dari PDF ini. Kamu bisa mengisi form secara manual.',
+                'read_sections' => $result['read_sections'],
+                'skipped_sections' => $result['skipped_sections'],
+                'allow_scanned_upload' => (bool) config('extraction.allow_scanned_upload', false),
             ], 422);
         }
 
@@ -259,6 +309,7 @@ class ProposalController extends Controller
         $sentTo = $proposal->trackings()->pluck('company_user_id')->all();
 
         $sponsors = User::query()
+            ->visible()
             ->where('role', 'sponsor')
             ->where('id', '!=', $user->id)
             ->with('companyProfile')
@@ -306,6 +357,16 @@ class ProposalController extends Controller
             return back();
         }
 
+        $path = (string) $proposal->file_path;
+        if ($path === '' || ! Storage::disk('local')->exists($path)) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Unggah dokumen proposal terlebih dahulu sebelum mengirim ke perusahaan.',
+            ]);
+
+            return back();
+        }
+
         $validated = $request->validate([
             'sponsor_ids' => ['required', 'array', 'min:1', 'max:50'],
             'sponsor_ids.*' => ['integer', 'distinct', 'exists:users,id'],
@@ -318,8 +379,8 @@ class ProposalController extends Controller
         ]);
 
         $sponsors = User::query()
+            ->visible()
             ->where('role', 'sponsor')
-            ->where('isActive', true)
             ->whereIn('id', $validated['sponsor_ids'])
             ->pluck('id')
             ->map(fn ($id) => (int) $id)
@@ -421,6 +482,7 @@ class ProposalController extends Controller
         });
 
         $targets = User::query()
+            ->visible()
             ->with('companyProfile')
             ->whereIn('id', $sponsors)
             ->get()
@@ -520,7 +582,24 @@ class ProposalController extends Controller
             }
         }
 
-        $validated = $request->validate([
+        // Rangkaian acara dikirim sebagai JSON array dari dialog create.
+        // Diterima juga bila browser mengirimkannya sebagai string JSON.
+        $rawEvents = $request->input('events');
+
+        if (is_string($rawEvents)) {
+            $decoded = json_decode($rawEvents, true);
+            $request->merge(['events' => is_array($decoded) ? $decoded : []]);
+        }
+
+        $eventsInput = $request->input('events', []);
+
+        if (! is_array($eventsInput)) {
+            $eventsInput = [];
+        }
+
+        $this->events->assertCount(count($eventsInput));
+
+        $rules = [
             'title' => ['required', 'string', 'max:255'],
             'idKategori' => ['required', 'integer', 'exists:kategori,idKategori'],
             'location' => ['required', 'string', 'max:255'],
@@ -533,40 +612,99 @@ class ProposalController extends Controller
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'benefits' => ['nullable', 'string', 'max:2000'],
             'file' => [
-                'nullable',
+                'required',
                 'file',
                 'mimes:pdf',
                 'max:'.(int) config('sponsormatch.pdf.max_kb', 30720),
             ],
-        ], [
+            'events' => ['sometimes', 'array'],
+        ];
+
+        $normalized = [];
+
+        foreach ($eventsInput as $index => $event) {
+            if (! is_array($event)) {
+                continue;
+            }
+
+            $normalized[$index] = $event;
+
+            foreach (['budget_needed', 'expected_participants', 'sort_order'] as $numeric) {
+                $raw = $event[$numeric] ?? null;
+
+                if (is_string($raw) && preg_replace('/\D/', '', $raw) !== '') {
+                    $normalized[$index][$numeric] = (int) preg_replace('/\D/', '', $raw);
+                }
+            }
+
+            $rules = array_merge($rules, $this->events->rules('events.'.$index.'.'));
+        }
+
+        $request->merge(['events' => $normalized]);
+
+        $validated = $request->validate($rules, [
+            'file.required' => 'Dokumen proposal PDF wajib diunggah.',
             'file.mimes' => 'Dokumen proposal harus berupa file PDF.',
             'file.max' => 'Ukuran PDF maksimal '
                 .(int) round((int) config('sponsormatch.pdf.max_kb', 30720) / 1024)
                 .' MB.',
         ]);
 
+        // Pra-cek murah: bila kuota sudah habis, tolak SEBELUM menyimpan
+        // berkas. Pengecekan final tetap ada di dalam transaksi lewat
+        // `FeatureGate::consume()` setelah kunci user diambil.
+        $this->gate->ensureQuotaAvailable($request->user(), 'proposal_upload');
+
+        // File disimpan SEBELUM transaksi agar path bisa ikut dibuat. Bila
+        // transaksi gagal (mis. kuota habis karena request paralel), file
+        // dihapus lagi supaya tidak ada file yatim.
         $filePath = '';
 
         if ($request->hasFile('file')) {
             $filePath = $request->file('file')->store('proposals', 'local');
         }
 
-        $proposal = Proposal::create([
-            'idUser' => $request->user()->id,
-            'idKategori' => $validated['idKategori'],
-            'title' => $validated['title'],
-            'desctiption' => $validated['desctiption'],
-            'target_audience' => $validated['target_audience'],
-            'location' => $validated['location'],
-            'needType' => $validated['needType'],
-            'budgetMin' => $validated['budgetMin'],
-            'budgetMax' => $validated['budgetMax'],
-            'benefits' => $validated['benefits'] ?? '',
-            'file_path' => $filePath,
-            'status' => 'draft',
-            'start_date' => $validated['start_date'],
-            'end_date' => $validated['end_date'],
-        ]);
+        try {
+            $proposal = DB::transaction(function () use ($request, $validated, $filePath): Proposal {
+                // Kunci baris user pelaku supaya dua request paralel tidak
+                // sama-sama lolos dari kuota yang sama.
+                $lockedUser = User::query()
+                    ->whereKey($request->user()->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $proposal = Proposal::create([
+                    'idUser' => $lockedUser->id,
+                    'idKategori' => $validated['idKategori'],
+                    'title' => $validated['title'],
+                    'desctiption' => $validated['desctiption'],
+                    'target_audience' => $validated['target_audience'],
+                    'location' => $validated['location'],
+                    'needType' => $validated['needType'],
+                    'budgetMin' => $validated['budgetMin'],
+                    'budgetMax' => $validated['budgetMax'],
+                    'benefits' => $validated['benefits'] ?? '',
+                    'file_path' => $filePath,
+                    'status' => 'draft',
+                    'start_date' => $validated['start_date'],
+                    'end_date' => $validated['end_date'],
+                ]);
+
+                $this->gate->consume($lockedUser, 'proposal_upload', 'proposal', $proposal->idProposal);
+
+                // Rangkaian acara TIDAK memakai token; dibuat dalam transaksi
+                // yang sama dengan proposal induk.
+                $this->events->createMany($proposal, $validated['events'] ?? []);
+
+                return $proposal;
+            });
+        } catch (\Throwable $exception) {
+            if ($filePath !== '') {
+                Storage::disk('local')->delete($filePath);
+            }
+
+            throw $exception;
+        }
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -599,5 +737,83 @@ class ProposalController extends Controller
         return $tracking->proposal()
             ->where('idUser', $user->id)
             ->exists();
+    }
+
+    /**
+     * Hapus proposal milik EO.
+     *
+     * Proposal yang sudah memiliki kolaborasi diterima (`deal`, `waiting_report`,
+     * `done`) atau penawaran yang sudah diterima tidak boleh dihapus. Proposal
+     * yang hanya terkirim/ditinjau/ditolak masih bisa dihapus; tracking yang
+     * belum di-acc ikut dihapus agar tidak menggantung di sisi perusahaan.
+     */
+    public function destroy(Request $request, Proposal $proposal): RedirectResponse
+    {
+        $user = $request->user();
+
+        if ((int) $proposal->idUser !== (int) $user->id) {
+            abort(403);
+        }
+
+        $proposal->loadMissing(['trackings.offers', 'trackings.report', 'trackings.supportConfirmation']);
+
+        if ($proposal->isLockedForEditing()) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Proposal tidak bisa dihapus karena sudah diterima atau sedang berjalan sebagai kolaborasi.',
+            ]);
+
+            return back();
+        }
+
+        DB::transaction(function () use ($proposal): void {
+            foreach ($proposal->trackings as $tracking) {
+                $support = $tracking->supportConfirmation;
+
+                if ($support !== null && filled($support->proof_path)) {
+                    Storage::disk(config('sponsormatch.support_proof.disk', 'local'))
+                        ->delete($support->proof_path);
+                }
+
+                $report = $tracking->report;
+
+                if ($report !== null && filled($report->file_path)) {
+                    Storage::disk(config('sponsormatch.event_report.disk', 'local'))
+                        ->delete($report->file_path);
+                }
+
+                // FK trackingpipeline -> proposal adalah RESTRICT di skema ERD,
+                // jadi tracking yang belum di-acc harus dibersihkan dulu.
+                $tracking->followUps()->delete();
+                $tracking->offers()->delete();
+                $tracking->reviews()->delete();
+                $tracking->feedbacks()->delete();
+                $tracking->report()?->delete();
+                $tracking->supportConfirmation()?->delete();
+                $tracking->delete();
+            }
+
+            $proposal->viewLogs()->delete();
+
+            // Soft delete mengikuti proposal induk.
+            $proposal->events()->update(['deleteAt' => now()]);
+
+            $path = (string) $proposal->file_path;
+
+            if ($path !== '' && Storage::disk('local')->exists($path)) {
+                Storage::disk('local')->delete($path);
+            }
+
+            $proposal->deleteAt = now();
+            $proposal->file_path = '';
+            $proposal->save();
+        });
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Proposal berhasil dihapus. Pengiriman yang belum diterima juga ikut dihapus.',
+        ]);
+
+        return to_route('proposals.index');
     }
 }

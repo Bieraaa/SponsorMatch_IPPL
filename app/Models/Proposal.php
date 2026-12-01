@@ -3,10 +3,12 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasManyThrough;
+use Illuminate\Support\Carbon;
 
 /**
  * Proposal sponsorship (tabel `proposal`, rancangan ERD).
@@ -36,10 +38,10 @@ use Illuminate\Database\Eloquent\Relations\HasManyThrough;
  * @property string $benefits
  * @property string $file_path
  * @property string $status
- * @property \Illuminate\Support\Carbon $start_date
- * @property \Illuminate\Support\Carbon $end_date
- * @property \Illuminate\Support\Carbon|null $createdAt
- * @property \Illuminate\Support\Carbon|null $updateAt
+ * @property Carbon $start_date
+ * @property Carbon $end_date
+ * @property Carbon|null $createdAt
+ * @property Carbon|null $updateAt
  */
 #[Fillable([
     'idUser',
@@ -69,6 +71,18 @@ class Proposal extends Model
     public const UPDATED_AT = 'updateAt';
 
     /**
+     * Proposal yang sudah dihapus pemiliknya tidak boleh muncul lagi di
+     * daftar, dashboard, rekomendasi, maupun grafik. Penghapusan mengisi
+     * `deleteAt` (bukan menghapus baris) supaya data historis tetap utuh.
+     */
+    protected static function booted(): void
+    {
+        static::addGlobalScope('active', function (Builder $query): void {
+            $query->whereNull('proposal.deleteAt');
+        });
+    }
+
+    /**
      * @return array<string, string>
      */
     protected function casts(): array
@@ -88,7 +102,7 @@ class Proposal extends Model
      */
     public function user(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'idUser', 'id') ->withTrashed() ;
+        return $this->belongsTo(User::class, 'idUser', 'id')->withTrashed();
     }
 
     /**
@@ -107,6 +121,18 @@ class Proposal extends Model
     public function trackings(): HasMany
     {
         return $this->hasMany(TrackingPipeline::class, 'idProposal', 'idProposal');
+    }
+
+    /**
+     * Rangkaian acara proposal (opsional, tanpa token).
+     *
+     * @return HasMany<ProposalEvent, $this>
+     */
+    public function events(): HasMany
+    {
+        return $this->hasMany(ProposalEvent::class, 'proposal_id', 'idProposal')
+            ->orderBy('sort_order')
+            ->orderBy('id');
     }
 
     /**
@@ -132,5 +158,19 @@ class Proposal extends Model
             'idProposal',
             'idTracking',
         );
+    }
+
+    /**
+     * Proposal yang sudah masuk kolaborasi atau memiliki penawaran diterima
+     * dikunci: rangkaian acaranya tidak boleh lagi diubah EO.
+     */
+    public function isLockedForEditing(): bool
+    {
+        return $this->trackings()
+            ->where(function (Builder $query): void {
+                $query->whereIn('stage', ['deal', 'waiting_report', 'done'])
+                    ->orWhereHas('offers', fn (Builder $offers) => $offers->where('status', 'accepted'));
+            })
+            ->exists();
     }
 }

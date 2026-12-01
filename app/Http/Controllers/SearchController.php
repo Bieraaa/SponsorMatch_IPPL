@@ -33,8 +33,8 @@ class SearchController extends Controller
         $limit = max(1, min($limit, self::MAX_LIMIT));
 
         $query = User::query()
-            ->whereIn('role', ['eo', 'sponsor'])
-            ->where('isActive', true)
+            // Hanya akun terverifikasi + aktif + berperan publik.
+            ->visible()
             ->with(['companyProfile.categories', 'eoProfile'])
             ->withCount('reviewsReceived');
 

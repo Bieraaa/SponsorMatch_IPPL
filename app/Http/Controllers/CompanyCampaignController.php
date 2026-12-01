@@ -9,12 +9,16 @@ use App\Models\Kategori;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyPresenter;
+use App\Services\FeatureGate;
 use App\Services\PdfExtractionService;
+use App\Services\SubscriptionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\Rule;
 use Inertia\Inertia;
 use Inertia\Response;
 
@@ -29,6 +33,11 @@ use Inertia\Response;
  */
 class CompanyCampaignController extends Controller
 {
+    public function __construct(
+        private readonly SubscriptionService $subscriptions,
+        private readonly FeatureGate $gate,
+    ) {}
+
     public function index(Request $request): Response
     {
         $user = $request->user();
@@ -58,6 +67,17 @@ class CompanyCampaignController extends Controller
 
         return Inertia::render('company/campaigns/Index', [
             'campaigns' => $mapped,
+            'objectiveOptions' => collect(Campaign::OBJECTIVES)
+                ->map(fn (string $label, string $key) => ['key' => $key, 'label' => $label])
+                ->values()
+                ->all(),
+            'taxonomyOptions' => collect(config('recommendation.taxonomy', []))
+                ->map(fn (array $item, string $key) => [
+                    'key' => $key,
+                    'label' => (string) ($item['label'] ?? $key),
+                ])
+                ->values()
+                ->all(),
             'categories' => Kategori::query()
                 ->orderBy('name')
                 ->get()
@@ -69,9 +89,12 @@ class CompanyCampaignController extends Controller
                 ->values(),
             'stats' => [
                 'total' => $mapped->count(),
-                'active' => $mapped->where('is_active', true)->count(),
-                'draft' => $mapped->where('status', 'draft')->count(),
-                'closed' => $mapped->where('status', 'close')->count(),
+                'active' => $mapped->where('effective_status', 'active')->count(),
+                'draft' => $mapped->where('effective_status', 'draft')->count(),
+                'paused' => $mapped->where('effective_status', 'paused')->count(),
+                'ended' => $mapped->where('effective_status', 'ended')->count(),
+                // Kompatibilitas dengan UI lama.
+                'closed' => $mapped->where('effective_status', 'ended')->count(),
                 'proposals' => (int) $counts->sum(),
             ],
             'bannerConfig' => [
@@ -79,6 +102,7 @@ class CompanyCampaignController extends Controller
                 'extensions' => $banner['extensions'],
             ],
             'pdfMaxKb' => (int) config('sponsormatch.pdf.max_kb', 30720),
+            'usage' => $this->subscriptions->usage($user, 'campaign_create'),
         ]);
     }
 
@@ -95,44 +119,82 @@ class CompanyCampaignController extends Controller
 
         abort_unless($user?->isCompany(), 403, 'Halaman ini khusus akun perusahaan.');
 
-        $request->validate([
+        /** @var User $user */
+        $validated = $request->validate([
             'file' => [
                 'required',
                 'file',
                 'mimes:pdf',
-                'max:'.(int) config('sponsormatch.pdf.max_kb', 30720),
+                // Samakan dengan batas service ekstraksi supaya pengguna
+                // tidak lolos validasi upload lalu gagal FILE_TOO_LARGE.
+                'max:'.(int) config('extraction.limits.max_file_kb', 20480),
             ],
+            'ai_extraction_consent' => ['sometimes', 'boolean'],
+            'scanned_pdf_consent' => ['sometimes', 'boolean'],
         ], [
             'file.required' => 'Pilih file PDF campaign terlebih dahulu.',
             'file.mimes' => 'File harus berformat PDF.',
             'file.max' => 'Ukuran PDF maksimal '
-                .(int) round((int) config('sponsormatch.pdf.max_kb', 30720) / 1024)
+                .(int) round((int) config('extraction.limits.max_file_kb', 20480) / 1024)
                 .' MB.',
         ]);
 
+        $consent = (bool) ($validated['ai_extraction_consent'] ?? false);
+        $scannedConsent = (bool) ($validated['scanned_pdf_consent'] ?? false);
+
         try {
-            $result = $extractor->extractCampaign($request->file('file')->getRealPath());
+            $result = $extractor->extractCampaign(
+                $request->file('file')->getRealPath(),
+                $user,
+                $consent,
+                $scannedConsent,
+            );
         } catch (\RuntimeException $exception) {
-            if ($exception->getMessage() === 'AI_UNAVAILABLE') {
-                return response()->json([
-                    'message' => 'Layanan AI sedang tidak tersedia. Isi form secara manual atau coba lagi beberapa saat.',
-                ], 503);
-            }
+            $code = $exception->getMessage();
+            $allowScanned = (bool) config('extraction.allow_scanned_upload', false);
+            $message = match ($code) {
+                'AI_UNAVAILABLE' => 'Layanan Gemini tidak tersedia. Isi form campaign secara manual.',
+                'EMPTY_TEXT' => 'PDF ini tidak berisi teks yang bisa dibaca. Isi form campaign secara manual.',
+                'SCANNED_CONSENT_REQUIRED' => $allowScanned
+                    ? 'PDF ini terdeteksi sebagai hasil pindai. Isi form campaign secara manual, atau berikan persetujuan khusus untuk mengirim berkas pindai ke layanan ekstraksi.'
+                    : 'PDF ini terdeteksi sebagai hasil pindai dan tidak dapat dikirim ke layanan ekstraksi. Isi form campaign secara manual.',
+                'RATE_LIMIT_USER' => 'Batas ekstraksi Gemini per jam tercapai. Silakan isi form manual atau coba lagi nanti.',
+                'RATE_LIMIT_GLOBAL' => 'Kuota ekstraksi Gemini harian habis. Silakan isi form manual atau coba lagi besok.',
+                'FILE_TOO_LARGE' => 'Ukuran dokumen melebihi batas ekstraksi. Silakan isi form manual.',
+                'TOO_MANY_PAGES' => 'Jumlah halaman dokumen melebihi batas ekstraksi. Silakan isi form manual.',
+                default => 'Ekstraksi Gemini gagal. Silakan isi form campaign secara manual.',
+            };
+
+            $status = str_starts_with($code, 'RATE_LIMIT_') ? 429 : 422;
 
             return response()->json([
-                'message' => 'Dokumen PDF tidak bisa dibaca. Pastikan file tidak rusak atau terkunci.',
-            ], 422);
+                'code' => $code,
+                'message' => $message,
+                'allow_scanned_upload' => $allowScanned,
+            ], $status);
         } catch (\Throwable $exception) {
             report($exception);
 
             return response()->json([
+                'code' => 'EXTRACTION_FAILED',
                 'message' => 'Dokumen PDF tidak bisa dibaca. Pastikan file tidak rusak atau terkunci.',
+                'allow_scanned_upload' => (bool) config('extraction.allow_scanned_upload', false),
             ], 422);
+        } finally {
+            // Hanya catat persetujuan bila Gemini benar-benar dipanggil.
+            if ($consent && $extractor->aiCalled() && $user->ai_extraction_consent_at === null) {
+                $user->ai_extraction_consent_at = now();
+                $user->save();
+            }
         }
 
         if ($result['fields'] === []) {
             return response()->json([
+                'code' => 'NO_FIELDS_FOUND',
                 'message' => 'Tidak ada informasi campaign yang dikenali dari PDF ini. Kamu bisa mengisi form secara manual.',
+                'read_sections' => $result['read_sections'],
+                'skipped_sections' => $result['skipped_sections'],
+                'allow_scanned_upload' => (bool) config('extraction.allow_scanned_upload', false),
             ], 422);
         }
 
@@ -152,12 +214,39 @@ class CompanyCampaignController extends Controller
             ]);
         }
 
-        $campaign = new Campaign;
-        $campaign->fill($this->attributes($data, $request));
-        $campaign->idUser = $user->id;
-        $campaign->status = $status;
-        $campaign->file_path = $campaign->banner_path ?? '';
-        $campaign->save();
+        // Pra-cek murah sebelum `attributes()` menyimpan banner ke storage.
+        // Keputusan final tetap `consume()` di dalam transaksi di bawah.
+        $this->gate->ensureQuotaAvailable($user, 'campaign_create');
+
+        $attributes = $this->attributes($data, $request);
+        $bannerPath = $attributes['banner_path'] ?? null;
+
+        try {
+            $campaign = DB::transaction(function () use ($user, $attributes, $status): Campaign {
+                $lockedUser = User::query()
+                    ->whereKey($user->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $campaign = new Campaign;
+                $campaign->fill($attributes);
+                $campaign->idUser = $lockedUser->id;
+                $campaign->status = $status;
+                $campaign->save();
+
+                $this->gate->consume($lockedUser, 'campaign_create', 'campaign', $campaign->idCampaign);
+
+                return $campaign;
+            });
+        } catch (\Throwable $exception) {
+            // Banner sudah tersimpan sebelum transaksi; bersihkan bila gate
+            // atau insert campaign gagal.
+            if (filled($bannerPath)) {
+                Storage::disk('public')->delete($bannerPath);
+            }
+
+            throw $exception;
+        }
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -173,7 +262,16 @@ class CompanyCampaignController extends Controller
 
         $data = $request->validated();
 
-        if (($data['status'] ?? null) === 'active') {
+        if (($data['status'] ?? null) === Campaign::STATUS_ACTIVE) {
+            $objectives = $data['objectives'] ?? $campaign->objectives ?? [];
+            $eventCategories = $data['event_categories'] ?? $campaign->event_categories ?? [];
+
+            if ($objectives === [] || $eventCategories === []) {
+                return back()->withErrors([
+                    'status' => 'Campaign aktif wajib memiliki minimal satu tujuan dan satu kategori event.',
+                ]);
+            }
+
             $periodEnd = $data['periodEnd'] ?? $campaign->periodEnd?->toDateString();
 
             if ($periodEnd !== null && $this->hasEnded($periodEnd)) {
@@ -202,10 +300,28 @@ class CompanyCampaignController extends Controller
         $this->authorizeCampaign($request->user(), $campaign);
 
         $validated = $request->validate([
-            'status' => ['required', 'in:draft,active,close'],
+            'status' => ['required', Rule::in(Campaign::STATUSES)],
         ]);
 
-        if ($validated['status'] === 'active') {
+        if ($validated['status'] === Campaign::STATUS_ACTIVE) {
+            $missing = collect([
+                'title' => $campaign->title,
+                'description' => $campaign->description,
+                'idKategori' => $campaign->idKategori,
+                'budgetMin' => $campaign->budgetMin,
+                'budgetMax' => $campaign->budgetMax,
+                'periodStart' => $campaign->periodStart,
+                'periodEnd' => $campaign->periodEnd,
+                'objectives' => $campaign->objectives,
+                'event_categories' => $campaign->event_categories,
+            ])->filter(fn ($value) => $value === null || $value === '' || $value === [])->keys()->all();
+
+            if ($missing !== []) {
+                return back()->withErrors([
+                    'status' => 'Lengkapi data campaign (termasuk tujuan dan kategori) sebelum mengaktifkannya.',
+                ]);
+            }
+
             if ($campaign->periodEnd === null || $this->hasEnded($campaign->periodEnd->toDateString())) {
                 return back()->withErrors([
                     'status' => 'Campaign tidak bisa diaktifkan karena tanggal berakhir sudah lewat.',
@@ -221,8 +337,9 @@ class CompanyCampaignController extends Controller
         Inertia::flash('toast', [
             'type' => 'success',
             'message' => match ($validated['status']) {
-                'active' => 'Campaign berhasil diaktifkan.',
-                'close' => 'Campaign telah diakhiri.',
+                Campaign::STATUS_ACTIVE => 'Campaign berhasil diaktifkan.',
+                Campaign::STATUS_PAUSED => 'Campaign dijeda sementara.',
+                Campaign::STATUS_CLOSED => 'Campaign telah diakhiri.',
                 default => 'Campaign dinonaktifkan menjadi draft.',
             },
         ]);
@@ -256,23 +373,46 @@ class CompanyCampaignController extends Controller
     private function attributes(array $data, Request $request): array
     {
         $attributes = [
-            'idKategori' => $data['idKategori'],
-            'title' => $data['title'],
-            'description' => $data['description'],
+            // `file_path` kolom lama yang NOT NULL dipakai ulang sebagai brief
+            // document. Nilai kosong diperbolehkan bila tidak ada PDF.
+            'file_path' => $data['file_path'] ?? '',
+            'idKategori' => $data['idKategori'] ?? null,
+            'title' => $data['title'] ?? null,
+            'description' => $data['description'] ?? null,
             'purpose' => $data['purpose'] ?? null,
+            'objectives' => array_values($data['objectives'] ?? []),
             'target_audience' => $data['target_audience'] ?? '',
-            'budgetMin' => $data['budgetMin'],
-            'budgetMax' => $data['budgetMax'],
+            'event_categories' => array_values($data['event_categories'] ?? []),
+            'budgetMin' => $data['budgetMin'] ?? null,
+            'budgetMax' => $data['budgetMax'] ?? null,
+            'total_budget' => $data['total_budget'] ?? null,
             'supportType' => $data['supportType'] ?? 'Dana',
             'benefits' => $data['benefits'] ?? null,
+            'desired_benefits' => $data['desired_benefits'] ?? null,
+            'exclusions' => $data['exclusions'] ?? null,
+            'regions' => array_values($data['regions'] ?? []),
             'estimatedParticipant' => $data['estimatedParticipant'] ?? 0,
-            'periodStart' => $data['periodStart'],
-            'periodEnd' => $data['periodEnd'],
+            'periodStart' => $data['periodStart'] ?? null,
+            'periodEnd' => $data['periodEnd'] ?? null,
         ];
 
         // Saat update, hanya sertakan field yang memang dikirim.
         if ($request->isMethod('patch') || $request->isMethod('put')) {
             $attributes = array_intersect_key($attributes, $data);
+        }
+
+        // Kolom lama `file_path` dipakai ulang sebagai brief document
+        // (sumber ekstraksi). Berkas disimpan di disk lokal seperti proposal.
+        if ($request->hasFile('brief_document')) {
+            $oldBrief = $request->isMethod('patch') || $request->isMethod('put')
+                ? $request->route('campaign')?->getRawOriginal('file_path')
+                : null;
+
+            $attributes['file_path'] = $request->file('brief_document')->store('campaign-briefs', 'local');
+
+            if (filled($oldBrief)) {
+                Storage::disk('local')->delete($oldBrief);
+            }
         }
 
         if ($request->hasFile('banner')) {

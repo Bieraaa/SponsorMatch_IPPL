@@ -3,7 +3,7 @@ import { computed } from 'vue';
 import type { CompanyTab } from '@/types/company';
 
 /**
- * Tab halaman detail perusahaan: Profil, Campaign, Postingan.
+ * Tab halaman detail perusahaan: Profil dan Campaign.
  *
  * Tab Campaign tetap ditampilkan meski perusahaan belum punya campaign
  * aktif — di dalamnya ada empty state yang menegaskan proposal tetap bisa
@@ -21,7 +21,6 @@ const emit = defineEmits<{
 const tabs = computed<{ key: CompanyTab; label: string }[]>(() => [
     { key: 'profile', label: 'Profil' },
     { key: 'campaign', label: 'Campaign' },
-    { key: 'posts', label: 'Postingan' },
 ]);
 </script>
 

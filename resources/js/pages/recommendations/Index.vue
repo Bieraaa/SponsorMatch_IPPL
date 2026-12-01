@@ -3,27 +3,23 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import {
     AlertCircle,
     CheckCircle2,
-    Crown,
     FileText,
     Loader2,
-    Megaphone,
     RefreshCw,
-    Search,
     Send,
-    Upload,
     Users,
     X,
 } from '@lucide/vue';
 import { computed, nextTick, ref, watch } from 'vue';
+import UpgradeBanner from '@/components/layout/UpgradeBanner.vue';
 import SendProposalModal from '@/components/recommendations/SendProposalModal.vue';
 import SponsorPagination from '@/components/recommendations/SponsorPagination.vue';
 import SponsorRecommendationCard from '@/components/recommendations/SponsorRecommendationCard.vue';
 import { index as recommendationsIndex } from '@/routes/recommendations';
 import { refresh as refreshRecommendationsRoute } from '@/routes/recommendations';
 import type {
-    LatestPost,
     ProposalOption,
-    RecommendationAiStatus,
+    RecommendationStatus,
     RecommendationItem,
     RecommendationPagination,
     SendableCompany,
@@ -36,14 +32,14 @@ import type {
  *   halaman ini hanya menampilkan SATU halaman berisi maksimal 6 kartu.
  * - Pagination memakai query string `page`, jadi tidak ada infinite scroll
  *   maupun "load more". Setiap pindah halaman, daftar digulir ke atas.
- * - Panel kanan tetap: Aksi Cepat, Upgrade ke Premium, Postingan Terbaru.
+ * - Konten memakai satu kolom penuh (konsisten dengan dashboard).
+ * - Banner Upgrade ke Premium diletakkan PALING BAWAH, setelah rekomendasi.
  */
 const props = defineProps<{
     proposals: ProposalOption[];
     selectedProposalId: number | null;
     recommendations: RecommendationPagination;
-    ai: RecommendationAiStatus;
-    latestPosts: LatestPost[];
+    recommendation_status: RecommendationStatus;
 }>();
 
 const loading = ref(false);
@@ -103,13 +99,6 @@ const summary = computed(() =>
           } dari ${props.recommendations.total} perusahaan`,
 );
 
-const quickActions = [
-    { label: 'Buat Proposal', icon: FileText, href: '/proposals?buat=1' },
-    { label: 'Upload Proposal', icon: Upload, href: '/proposals?buat=1' },
-    { label: 'Cari Perusahaan', icon: Search, href: '/search' },
-    { label: 'Proposal Saya', icon: Send, href: '/proposals' },
-];
-
 /** Gulir ke awal daftar rekomendasi setelah halaman berubah. */
 async function scrollToList(): Promise<void> {
     await nextTick();
@@ -166,7 +155,7 @@ function changeProposal(): void {
     );
 }
 
-/** Paksa analisis ulang dengan AI (mis. profil perusahaan baru diperbarui). */
+/** Hitung ulang rekomendasi (mis. profil perusahaan baru diperbarui). */
 function refreshRecommendations(): void {
     if (props.selectedProposalId === null) {
         return;
@@ -234,27 +223,13 @@ function openBulkSend(): void {
     modalTargets.value = selectedItems.value.map(toSendable);
     modalOpen.value = true;
 }
-
-function formatDate(value: string | null): string {
-    if (!value) {
-        return 'Baru saja';
-    }
-
-    return new Date(value).toLocaleDateString('id-ID', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-    });
-}
 </script>
 
 <template>
     <Head title="Rekomendasi Sponsor" />
 
     <div class="min-h-full bg-[#F7F8FA] pb-10">
-        <div
-            class="mx-auto grid w-full max-w-[1180px] items-start gap-6 px-4 py-6 xl:grid-cols-[minmax(0,1fr)_294px] xl:px-0"
-        >
+        <div class="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 xl:px-10">
             <!-- ===================== Kolom utama ===================== -->
             <div class="min-w-0">
                 <div ref="listTop" class="scroll-mt-24">
@@ -325,21 +300,25 @@ function formatDate(value: string | null): string {
                         </div>
                     </div>
 
-                    <!-- Status AI -->
+                    <!-- Status perhitungan rekomendasi -->
                     <div
-                        v-if="ai.message"
+                        v-if="recommendation_status.message"
                         class="mt-4 flex items-start gap-2 rounded-lg border px-3 py-2.5 text-[11px] leading-relaxed"
                         :class="
-                            ai.generated
+                            recommendation_status.generated
                                 ? 'border-emerald-200 bg-emerald-50 text-emerald-800'
                                 : 'border-amber-200 bg-amber-50 text-amber-800'
                         "
                     >
                         <component
-                            :is="ai.generated ? CheckCircle2 : AlertCircle"
+                            :is="
+                                recommendation_status.generated
+                                    ? CheckCircle2
+                                    : AlertCircle
+                            "
                             class="mt-0.5 h-3.5 w-3.5 shrink-0"
                         />
-                        <span>{{ ai.message }}</span>
+                        <span>{{ recommendation_status.message }}</span>
                     </div>
                 </div>
 
@@ -503,123 +482,10 @@ function formatDate(value: string | null): string {
                         @change="changePage"
                     />
                 </template>
+
+                <!-- Banner premium: paling bawah, setelah rekomendasi -->
+                <UpgradeBanner class="mt-6" />
             </div>
-
-            <!-- ===================== Panel kanan ===================== -->
-            <aside class="min-w-0 space-y-5 xl:sticky xl:top-24">
-                <!-- Aksi Cepat -->
-                <section>
-                    <h2 class="text-sm font-semibold text-sm-navy">
-                        Aksi Cepat
-                    </h2>
-                    <div
-                        class="mt-2 grid grid-cols-2 gap-2.5 rounded-xl bg-[#EFEFEF] p-3"
-                    >
-                        <Link
-                            v-for="action in quickActions"
-                            :key="action.label"
-                            :href="action.href"
-                            class="flex flex-col items-center justify-center gap-2 rounded-lg bg-white px-2 py-3 text-center text-[11px] font-medium text-sm-card shadow-[0_1px_3px_rgba(22,30,47,0.08)] transition-shadow hover:shadow-[0_2px_6px_rgba(22,30,47,0.14)]"
-                        >
-                            <component
-                                :is="action.icon"
-                                class="h-6 w-6 text-sm-navy"
-                            />
-                            {{ action.label }}
-                        </Link>
-                    </div>
-                </section>
-
-                <!-- Upgrade ke Premium -->
-                <section
-                    class="rounded-xl bg-gradient-to-b from-sm-red to-[#5D0F19] p-5 text-white shadow-sm"
-                >
-                    <div class="flex items-center gap-2">
-                        <Crown class="h-5 w-5 shrink-0 text-sm-amber" />
-                        <h2 class="text-lg font-semibold">
-                            Upgrade ke Premium
-                        </h2>
-                    </div>
-                    <p class="mt-2 text-xs leading-relaxed text-white/85">
-                        Dapatkan lebih banyak fitur yang memudahkanmu dalam
-                        mengelola proposal
-                    </p>
-                    <a
-                        href="/billing"
-                        class="mt-4 inline-flex w-full items-center justify-center rounded-md bg-sm-amber py-2.5 text-xs font-semibold text-sm-navy transition-opacity hover:opacity-90"
-                    >
-                        Lihat Paket
-                    </a>
-                </section>
-
-                <!-- Postingan Terbaru -->
-                <section
-                    class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <div class="flex items-start justify-between gap-3">
-                        <h2 class="font-semibold text-sm-navy">
-                            Postingan Terbaru
-                        </h2>
-                        <span
-                            class="text-right text-[10px] leading-tight font-medium text-sm-card/55"
-                        >
-                            Informasi<br />perusahaan
-                        </span>
-                    </div>
-
-                    <ul
-                        v-if="latestPosts.length"
-                        class="mt-2 divide-y divide-gray-100"
-                    >
-                        <li
-                            v-for="post in latestPosts"
-                            :key="post.id"
-                            class="flex gap-3 py-3 first:pt-2 last:pb-0"
-                        >
-                            <div
-                                class="h-12 w-12 shrink-0 overflow-hidden rounded-lg bg-gray-100"
-                            >
-                                <img
-                                    v-if="post.image_url"
-                                    :src="post.image_url"
-                                    :alt="
-                                        post.company_name ??
-                                        'Postingan perusahaan'
-                                    "
-                                    class="h-full w-full object-cover"
-                                />
-                                <div
-                                    v-else
-                                    class="flex h-full w-full items-center justify-center bg-sm-navy text-white"
-                                >
-                                    <Megaphone class="h-5 w-5" />
-                                </div>
-                            </div>
-                            <div class="min-w-0">
-                                <p
-                                    class="line-clamp-2 text-[11px] leading-snug font-semibold text-sm-navy"
-                                >
-                                    {{
-                                        post.description ||
-                                        'Postingan perusahaan'
-                                    }}
-                                </p>
-                                <p class="mt-1 text-[10px] text-sm-card/55">
-                                    {{ post.company_name ?? 'Perusahaan' }} ·
-                                    {{ formatDate(post.created_at) }}
-                                </p>
-                            </div>
-                        </li>
-                    </ul>
-
-                    <p
-                        v-else
-                        class="mt-3 text-[11px] leading-relaxed text-sm-card/60"
-                    >
-                        Belum ada postingan perusahaan.
-                    </p>
-                </section>
-            </aside>
         </div>
 
         <SendProposalModal

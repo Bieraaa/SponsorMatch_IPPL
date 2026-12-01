@@ -28,8 +28,9 @@ import axios from 'axios';
  *
  * Hasil analisis piksel:
  * - Bar putih tinggi 67px dengan garis pemisah tipis.
- * - Search pill LEBAR warna navy #242F49 (radius penuh), placeholder
- *   "Cari akun, perusahaan, atau event organizer" teks putih.
+ * - Search pill warna navy #242F49 (radius penuh) tetap tersedia di layar
+ *   kecil; placeholder disingkat agar tidak terpotong, dan panel hasil
+ *   memakai lebar penuh viewport di bawah breakpoint `lg`.
  * - Lonceng notifikasi dengan badge angka merah bila ada notifikasi belum dibaca.
  * - Chip navy berisi angka kredit ("250" pada desain) dengan ikon koin.
  * - Kanan: foto avatar + nama user + peran — nama & peran diambil dari
@@ -37,14 +38,14 @@ import axios from 'axios';
  */
 const page = usePage();
 const auth = computed(() => page.props.auth);
+const sharedPlan = computed(
+    () =>
+        (page.props as { plan?: { is_premium: boolean; label: string } }).plan,
+);
 const roleName = computed(() =>
     auth.value.user?.role === 'sponsor' ? 'Perusahaan' : 'Event Organizer',
 );
-const planLabel = computed(() =>
-    auth.value.user?.status_subscription === 'Subscription'
-        ? 'Premium'
-        : 'Reguler',
-);
+const planLabel = computed(() => sharedPlan.value?.label ?? 'Reguler');
 const displayName = computed(() => {
     const companyName = auth.value.user?.company_name;
 
@@ -316,26 +317,26 @@ withDefaults(
 
 <template>
     <header
-        class="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-3 border-b border-gray-200 bg-white px-4 transition-[width,height] ease-linear md:px-6"
+        class="sticky top-0 z-40 flex h-16 shrink-0 items-center gap-2 border-b border-gray-200 bg-white px-3 transition-[width,height] ease-linear md:gap-3 md:px-6"
     >
         <SidebarTrigger class="-ml-1 shrink-0 text-sm-card" />
 
         <Breadcrumbs
             v-if="breadcrumbs.length > 0"
             :breadcrumbs="breadcrumbs"
-            class="shrink-0"
+            class="hidden shrink-0 md:block"
         />
 
         <!-- Search lebar navy (Figma: pill dari x~296 s.d. x~1121) -->
-        <div class="app-search relative hidden flex-1 lg:block">
+        <div class="app-search relative min-w-0 flex-1">
             <Search
-                class="pointer-events-none absolute top-1/2 left-5 h-4 w-4 -translate-y-1/2 text-white/70"
+                class="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-white/70 sm:left-5"
             />
             <input
                 v-model="searchQuery"
                 type="search"
-                placeholder="Cari akun, perusahaan, atau event organizer"
-                class="h-10 w-full max-w-[820px] rounded-full bg-sm-card pr-10 pl-12 text-sm text-white placeholder:text-white/70 focus:outline-none"
+                placeholder="Cari akun, perusahaan, atau event"
+                class="h-10 w-full max-w-[820px] rounded-full bg-sm-card pr-9 pl-10 text-sm text-white placeholder:text-white/70 focus:outline-none sm:pr-10 sm:pl-12"
                 @input="onSearchInput"
                 @focus="onSearchFocus"
             />
@@ -350,7 +351,7 @@ withDefaults(
 
             <div
                 v-if="searchOpen"
-                class="absolute top-[calc(100%+8px)] left-0 z-50 w-full max-w-[820px] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl"
+                class="fixed top-16 right-4 left-4 z-50 w-auto overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl lg:absolute lg:top-[calc(100%+8px)] lg:right-auto lg:left-0 lg:w-full lg:max-w-[820px]"
             >
                 <div
                     class="flex items-center justify-between border-b border-gray-100 px-4 py-2.5"
@@ -510,7 +511,7 @@ withDefaults(
 
                 <div
                     v-if="notificationsOpen"
-                    class="absolute top-[calc(100%+8px)] right-0 z-50 w-[340px] overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl"
+                    class="fixed top-16 right-4 left-4 z-50 w-auto overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-xl lg:absolute lg:top-[calc(100%+8px)] lg:right-0 lg:left-auto lg:w-[340px]"
                 >
                     <div
                         class="flex items-center justify-between border-b border-gray-100 px-4 py-2.5"

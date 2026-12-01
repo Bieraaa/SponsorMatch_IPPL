@@ -46,6 +46,13 @@ const props = defineProps<{
         max_kb: number;
         max_mb: number;
     };
+    usage: {
+        is_premium: boolean;
+        limit: number | null;
+        used: number;
+        remaining: number | null;
+        unlimited: boolean;
+    };
 }>();
 
 /** Dialog tambah proposal. */
@@ -244,6 +251,7 @@ function changeChartProposal(proposalId: number | null): void {
             v-model:open="createOpen"
             :kategori="kategori"
             :pdf-max-kb="pdfConfig.max_kb"
+            :usage="usage"
         />
     </div>
 </template>

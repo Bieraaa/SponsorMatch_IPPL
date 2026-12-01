@@ -2,72 +2,234 @@
 
 namespace App\Http\Controllers;
 
+use App\Exceptions\XenditConfigurationException;
+use App\Models\Payment;
+use App\Services\PaymentService;
+use App\Services\SubscriptionService;
+use App\Services\XenditClient;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
 use Inertia\Response;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 /**
- * Halaman langganan & pembayaran (tampilan saja).
+ * Halaman langganan & pembayaran.
  *
- * Gateway pembayaran BELUM diintegrasikan. Halaman ini menyiapkan struktur
- * paket, metode pembayaran, ringkasan pesanan, dan riwayat transaksi agar
- * integrasi berikutnya tidak perlu mengubah tata letak. Tidak ada transaksi
- * atau perubahan status langganan yang dilakukan di sini.
+ * Status langganan memakai sumber kebenaran (`subscriptions` +
+ * `SubscriptionService`) dan riwayat diambil dari tabel `payments`.
+ * Invoice Xendit sandbox dibuat lewat `PaymentService`; halaman redirect
+ * TIDAK mengaktifkan Premium (hanya webhook / pengecekan server-ke-server).
+ *
+ * Metode pembayaran tidak di-hardcode — dipilih di halaman checkout Xendit.
  */
 class BillingController extends Controller
 {
-    public function index(Request $request): Response
+    public function __construct(
+        private readonly SubscriptionService $subscriptions,
+        private readonly XenditClient $xendit,
+        private readonly PaymentService $payments,
+    ) {}
+
+    public function index(Request $request): Response|RedirectResponse
     {
         $user = $request->user();
 
         abort_unless($user, 403);
 
-        $currentPlan = $user->status_subscription === 'Subscription'
-            ? 'premium'
-            : 'free';
+        if ($user->isAdmin()) {
+            return to_route('admin.dashboard');
+        }
+
+        // Status langganan dan tagihan kedaluwarsa dievaluasi lazy hanya
+        // untuk user yang sedang login (tanpa scheduler).
+        $isPremium = $this->subscriptions->isPremium($user);
+        $this->payments->expireStalePayments($user);
+
+        $currentPlan = $isPremium ? 'premium' : 'free';
+        $roleKey = $user->isCompany() ? 'sponsor' : 'eo';
+        $premiumPlan = (array) config("subscription.plans.{$roleKey}", []);
+        $paymentReady = $this->paymentReady();
 
         return Inertia::render('billing/Index', [
             'role' => $user->isCompany() ? 'company' : 'eo',
+            // Suspended hanya boleh membaca riwayat. Pembelian baru dan
+            // perubahan paket dikunci untuk akun non-verified/non-active.
+            'can_purchase' => $user->canUseMainFeatures(),
             'current_plan' => $currentPlan,
-            'current_plan_label' => $currentPlan === 'premium' ? 'Premium' : 'Reguler',
+            'current_plan_label' => $isPremium ? 'Premium' : 'Reguler',
+            'current_plan_ends_at' => $this->subscriptions->endsAt($user)?->toIso8601String(),
             'plans' => [
                 [
                     'key' => 'free',
                     'name' => 'Reguler',
                     'description' => 'Cukup untuk mulai membangun kolaborasi sponsorship.',
-                    'price_monthly' => 0,
-                    'price_yearly' => 0,
-                    'features' => [
-                        'Profil perusahaan / Event Organizer',
-                        'Postingan dan pencarian akun',
-                        'Rekomendasi dasar dari data profil',
-                        'Negosiasi penawaran tanpa batas',
-                    ],
+                    'price' => 0,
+                    'duration_days' => 30,
+                    'features' => $this->freeFeatures($roleKey),
                     'highlight' => false,
                 ],
                 [
                     'key' => 'premium',
-                    'name' => 'Premium',
-                    'description' => 'Untuk tim yang aktif mengelola banyak kolaborasi.',
-                    'price_monthly' => 99000,
-                    'price_yearly' => 990000,
-                    'features' => [
-                        'Semua fitur Reguler',
-                        'Analisis rekomendasi AI lebih sering',
-                        'Prioritas tampil di rekomendasi mitra',
-                        'Riwayat kolaborasi & laporan event',
-                        'Dukungan prioritas',
-                    ],
+                    'name' => (string) ($premiumPlan['name'] ?? 'Premium'),
+                    'description' => (string) ($premiumPlan['description'] ?? 'Untuk tim yang aktif mengelola banyak kolaborasi.'),
+                    'price' => (int) ($premiumPlan['price'] ?? 0),
+                    'duration_days' => (int) ($premiumPlan['duration_days'] ?? 30),
+                    'features' => $this->premiumFeatures($roleKey),
                     'highlight' => true,
                 ],
             ],
-            'payment_methods' => [
-                ['key' => 'va', 'name' => 'Virtual Account', 'description' => 'BCA, Mandiri, BNI, BRI'],
-                ['key' => 'qris', 'name' => 'QRIS', 'description' => 'Semua aplikasi pembayaran'],
-                ['key' => 'ewallet', 'name' => 'E-Wallet', 'description' => 'GoPay, OVO, DANA'],
+            'invoices' => $user->payments()
+                ->limit(20)
+                ->get()
+                ->map(fn (Payment $payment) => $this->invoice($payment))
+                ->values(),
+            'usage' => [
+                'proposal_upload' => $this->subscriptions->usage($user, 'proposal_upload'),
+                'offer_send' => $this->subscriptions->usage($user, 'offer_send'),
+                'campaign_create' => $this->subscriptions->usage($user, 'campaign_create'),
             ],
-            'invoices' => [],
-            'payment_ready' => false,
+            'payment_ready' => $paymentReady,
+            'payment_message' => $paymentReady ? null : 'Pembayaran belum dikonfigurasi',
         ]);
+    }
+
+    /**
+     * Buat invoice Xendit sandbox. Harga/paket diambil server, bukan client.
+     */
+    public function subscribe(Request $request): SymfonyResponse
+    {
+        $user = $request->user();
+
+        if ($user->isAdmin()) {
+            return to_route('admin.dashboard');
+        }
+
+        try {
+            $payment = $this->payments->createPayment(
+                $user,
+                $request->input('plan'),
+            );
+        } catch (XenditConfigurationException $exception) {
+            return back()->withErrors(['billing' => $exception->getMessage()]);
+        }
+
+        if (filled($payment->invoice_url)) {
+            return Inertia::location($payment->invoice_url);
+        }
+
+        return back()->withErrors([
+            'billing' => 'Invoice berhasil dibuat tetapi tautan checkout tidak tersedia.',
+        ]);
+    }
+
+    /**
+     * Pengecekan status server-ke-server (fallback bila webhook tidak sampai).
+     * Memakai logika aktivasi yang sama dengan webhook.
+     */
+    public function checkPayment(Request $request, Payment $payment): RedirectResponse
+    {
+        $this->payments->checkStatus($request->user(), $payment);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Status pembayaran diperbarui.',
+        ]);
+
+        return back();
+    }
+
+    /**
+     * Tujuan redirect Xendit. Sengaja TIDAK mengaktifkan Premium — hanya
+     * webhook atau pengecekan server-ke-server yang boleh mengaktifkan.
+     */
+    public function paymentCallback(): RedirectResponse
+    {
+        Inertia::flash('toast', [
+            'type' => 'info',
+            'message' => 'Pembayaran sedang diproses. Status langganan akan diperbarui otomatis.',
+        ]);
+
+        return to_route('billing.index');
+    }
+
+    /**
+     * Penjaga yang SAMA dengan pembuatan invoice (XenditClient). Selain itu,
+     * kunci wajib berawalan `xnd_development_` — kunci produksi ditolak (D12).
+     */
+    private function paymentReady(): bool
+    {
+        return $this->xendit->isConfigured();
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function freeFeatures(string $role): array
+    {
+        if ($role === 'sponsor') {
+            $offers = (int) config('subscription.free_limits.sponsor.offer_send', 3);
+            $campaigns = (int) config('subscription.free_limits.sponsor.campaign_create', 3);
+
+            return [
+                'Profil perusahaan dan pencarian mitra',
+                $offers.' token penawaran dan '.$campaigns.' token campaign',
+                'Terima/tolak penawaran tanpa batas',
+                'Riwayat kolaborasi dasar',
+            ];
+        }
+
+        $proposals = (int) config('subscription.free_limits.eo.proposal_upload', 5);
+
+        return [
+            'Profil Event Organizer dan pencarian sponsor',
+            $proposals.' token unggah proposal',
+            'Terima/tolak penawaran tanpa batas',
+            'Riwayat kolaborasi dasar',
+        ];
+    }
+
+    /**
+     * @return array<int, string>
+     */
+    private function premiumFeatures(string $role): array
+    {
+        if ($role === 'sponsor') {
+            return [
+                'Semua fitur Reguler',
+                'Penawaran dan campaign tanpa batas token',
+                'Riwayat kolaborasi dan ulasan',
+            ];
+        }
+
+        return [
+            'Semua fitur Reguler',
+            'Unggah proposal tanpa batas token',
+            'Negosiasi balik (counter offer)',
+            'Riwayat kolaborasi dan ulasan',
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function invoice(Payment $payment): array
+    {
+        return [
+            'id' => $payment->id,
+            'number' => $payment->external_id ?: 'INV-'.$payment->id,
+            'date' => $payment->created_at?->format('d M Y') ?? '-',
+            'amount' => (int) $payment->amount,
+            'status' => match ($payment->status) {
+                'paid' => 'Lunas',
+                'pending' => 'Menunggu pembayaran',
+                'expired' => 'Kedaluwarsa',
+                'failed' => 'Gagal',
+                default => ucfirst($payment->status),
+            },
+            'status_key' => $payment->status,
+            'can_check' => $payment->status === 'pending' && filled($payment->xendit_invoice_id),
+            'check_url' => route('billing.payments.check', $payment),
+        ];
     }
 }

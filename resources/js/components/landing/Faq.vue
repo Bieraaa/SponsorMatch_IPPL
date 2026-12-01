@@ -10,35 +10,34 @@ import { useReveal } from '@/composables/useReveal';
  * Seksi FAQ (#faq) — disesuaikan dengan Figma "landing page desktop".
  *
  * Struktur desain (hasil ukur piksel Figma, kanvas 1440px):
- *   - Header rata tengah: pill merah "FAQ" (155x44) → judul 2 warna 32px
- *     "Pertanyaan Yang" putih + "Sering Diajukan" merah → subjudul 16px.
+ *   - Header rata tengah: pill merah "FAQ" → judul 2 warna
+ *     "Pertanyaan Yang" putih + "Sering Diajukan" merah → subjudul.
  *   - Grid 2 kolom (gap 24px, lebar total 1350px):
  *       • Kolom kiri  (607px): kartu kontak #242F49 — ilustrasi, teks, tombol merah
  *         "Hubungi Kami" (255x54, radius 8px), SEMUA rata kiri kecuali tombol (center).
  *       • Kolom kanan (717px): 6 kartu pertanyaan #242F49, tinggi 83px, jarak 14px,
  *         radius 12px — tiap kartu diawali lingkaran putih Ø50 berisi tanda "?".
  *
- * PERTANYAAN diambil VERBATIM dari Figma (termasuk ejaan & tanda baca aslinya).
- * Jawaban di bawah adalah PLACEHOLDER dari SRS — GANTI dengan teks dari frame
- * Figma "isi konten faq" begitu export-nya tersedia.
+ * Pertanyaan mengikuti desain; jawaban diselaraskan dengan fitur & harga
+ * yang benar-benar tersedia di aplikasi (config/subscription.php).
  */
 const faqs = [
     {
         q: 'Apa itu SponsorMatch?',
-        a: 'SponsorMatch adalah platform berbasis web yang membantu event organizer menemukan dan mengelola sponsor. Sistem memanfaatkan pencocokan berbasis AI untuk merekomendasikan perusahaan yang relevan dengan kebutuhan acara Anda.',
+        a: 'SponsorMatch adalah platform berbasis web yang membantu event organizer menemukan dan mengelola sponsor. Sistem memakai pencocokan deterministik untuk merekomendasikan perusahaan yang relevan dengan kebutuhan acara Anda.',
     },
     {
         // Ejaan verbatim dari Figma (tanpa tanda tanya, sesuai desain)
         q: 'Siapa aja yang dapat menggunakan SponsorMatch',
-        a: 'SponsorMatch digunakan oleh dua peran utama: event organizer (EO) yang membuat dan mengelola proposal event, serta perusahaan/sponsor yang memposting kebutuhan campaign dan menerima proposal. Keduanya dapat mendaftar dan langsung saling terhubung.',
+        a: 'SponsorMatch digunakan oleh dua peran utama: event organizer (EO) yang membuat dan mengelola proposal event, serta perusahaan/sponsor yang membuat campaign dan menerima proposal. Keduanya dapat mendaftar dan langsung saling terhubung.',
     },
     {
-        q: 'Bagaimana cara kerja AI dalam SponsorMatch?',
-        a: 'AI dipakai untuk dua hal: mengekstrak data penting dari proposal yang Anda unggah agar tidak perlu input manual, dan mencocokan karakteristik event dengan profil perusahaan sehingga rekomendasi yang muncul paling relevan dengan kebutuhan Anda.',
+        q: 'Bagaimana cara kerja rekomendasi dan ekstraksi di SponsorMatch?',
+        a: 'Rekomendasi dihitung dengan aturan transparan dari kategori, anggaran, audiens, jadwal, wilayah, dan benefit — tanpa kecerdasan buatan. Gemini (AI) hanya dipakai untuk ekstraksi otomatis dari dokumen, dan hanya bila Anda memberikan persetujuan eksplisit.',
     },
     {
         q: 'Apakah SponsorMatch gratis?',
-        a: 'Mendaftar dan menggunakan fitur dasar SponsorMatch gratis. Fitur lengkap — ekstraksi AI tanpa batas, counter-offer, laporan statistik lengkap, dan lainnya — tersedia pada paket Premium seharga Rp.199.000 /Bulan.',
+        a: 'Mendaftar dan menggunakan fitur dasar SponsorMatch gratis. Paket Premium menambahkan kuota tanpa batas untuk proposal (EO) atau penawaran dan campaign (Perusahaan), serta negosiasi balik untuk EO. Harga dan masa berlaku terkini ditampilkan di halaman Langganan.',
     },
     {
         q: 'Apakah data proposal dan campaign aman?',
@@ -46,7 +45,7 @@ const faqs = [
     },
     {
         q: 'Apa saja fitur SponsorMatch',
-        a: 'Fitur utama SponsorMatch antara lain: pencarian & filter perusahaan/EO, pencocokan berbasis AI, kirim proposal, penawaran & counter-offer, tracking status proposal, laporan statistik, serta notifikasi match terbaru.',
+        a: 'Fitur utama SponsorMatch antara lain: pencarian & filter perusahaan/EO, rekomendasi deterministik, kirim proposal, penawaran & counter-offer, tracking status proposal, serta riwayat kolaborasi dan ulasan.',
     },
 ];
 
@@ -58,10 +57,10 @@ const { el: sectionEl, revealed } = useReveal(0.25);
     <section
         id="faq"
         ref="sectionEl"
-        class="flex min-h-svh snap-start scroll-mt-[68px] items-center bg-sm-navy font-jakarta text-white"
+        class="flex min-h-svh snap-start scroll-mt-16 items-center bg-sm-navy font-jakarta text-white"
     >
         <!-- px-11 (44px) di layar besar = margin Figma x44–x1394 (konten 1350px) -->
-        <div class="mx-auto w-full max-w-[1440px] px-5 py-14 lg:px-11 lg:py-16">
+        <div class="mx-auto w-full max-w-[1440px] px-5 py-14 lg:px-10 lg:py-16">
             <!--
                 Header seksi (rata tengah):
                 pill merah "FAQ" → judul 2 warna → subjudul. Ukuran font dari hasil ukur
@@ -76,12 +75,12 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                 "
             >
                 <span
-                    class="inline-flex rounded-full bg-sm-red px-11 py-1.5 font-poppins text-3xl leading-none font-bold"
+                    class="inline-flex rounded-full bg-sm-red px-8 py-1.5 font-poppins text-xl leading-none font-bold sm:text-2xl"
                 >
                     FAQ
                 </span>
                 <h2
-                    class="mt-4 font-poppins text-3xl leading-tight font-bold lg:text-[32px]"
+                    class="mt-4 font-poppins text-2xl leading-tight font-bold sm:text-3xl"
                 >
                     Pertanyaan Yang
                     <span class="text-sm-red">Sering Diajukan</span>
@@ -104,7 +103,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                     Teks rata kiri; tombol "Hubungi Kami" merah di-center.
                 -->
                 <div
-                    class="rounded-xl bg-sm-card p-8 transition-all delay-150 duration-700 ease-out lg:p-10"
+                    class="rounded-xl border border-white/5 bg-sm-card p-6 transition-all delay-150 duration-700 ease-out sm:p-8"
                     :class="
                         revealed
                             ? 'translate-y-0 opacity-100'
@@ -116,18 +115,22 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                         alt="Ilustrasi pertanyaan seputar SponsorMatch"
                         class="mx-auto mb-6 block w-full max-w-[500px]"
                     />
-                    <!-- Split warna verbatim: "Masih ada" putih, sisanya merah (termasuk typo desain) -->
+                    <!-- Split warna: "Masih ada" putih, sisanya merah -->
                     <h3
-                        class="font-poppins text-3xl leading-tight font-bold lg:text-4xl"
+                        class="font-poppins text-2xl leading-tight font-bold sm:text-3xl"
                     >
                         Masih ada
-                        <span class="text-sm-red">pertanyaaan lagi ?</span>
+                        <span class="text-sm-red">pertanyaan lagi?</span>
                     </h3>
-                    <p class="mt-5 text-lg leading-8 text-white/80">
+                    <p
+                        class="mt-4 text-base leading-7 text-white/80 sm:text-lg sm:leading-8"
+                    >
                         Jika anda tidak menemukan jawaban yang anda cari, jangan
                         ragu untuk menghubungi tim kami.
                     </p>
-                    <p class="mt-3 text-lg leading-8 text-white/80">
+                    <p
+                        class="mt-2 text-base leading-7 text-white/80 sm:text-lg sm:leading-8"
+                    >
                         Kami siap membantu anda.
                     </p>
                     <a
@@ -148,7 +151,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                     <Collapsible
                         v-for="(faq, index) in faqs"
                         :key="faq.q"
-                        class="overflow-hidden rounded-xl bg-sm-card transition-all duration-500 ease-out"
+                        class="overflow-hidden rounded-xl border border-white/5 bg-sm-card transition-all duration-500 ease-out"
                         :class="
                             revealed
                                 ? 'translate-y-0 opacity-100'
@@ -161,18 +164,18 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                         >
                             <!-- Lingkaran putih Ø50 berisi tanda "?" (warna kartu) sesuai Figma -->
                             <span
-                                class="grid size-[50px] shrink-0 place-items-center rounded-full bg-white font-poppins text-2xl font-bold text-sm-card"
+                                class="grid size-11 shrink-0 place-items-center rounded-full bg-white font-poppins text-xl font-bold text-sm-card sm:size-[50px] sm:text-2xl"
                                 aria-hidden="true"
                             >
                                 ?
                             </span>
-                            <span class="text-lg font-medium lg:text-xl">{{
+                            <span class="text-base font-medium sm:text-lg">{{
                                 faq.q
                             }}</span>
                         </CollapsibleTrigger>
-                        <!-- Jawaban: indentasi sejajar dengan teks pertanyaan (4 + 50 + 16 = 70px) -->
+                        <!-- Jawaban: indentasi sejajar dengan teks pertanyaan (4 + 44 + 16 = 64px) -->
                         <CollapsibleContent
-                            class="pr-4 pb-5 pl-[70px] text-base leading-7 text-white/70"
+                            class="pr-4 pb-5 pl-16 text-sm leading-7 text-white/70 sm:pl-[70px] sm:text-base"
                         >
                             {{ faq.a }}
                         </CollapsibleContent>

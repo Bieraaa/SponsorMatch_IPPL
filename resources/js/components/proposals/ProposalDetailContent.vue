@@ -5,8 +5,10 @@ import {
     Download,
     FileText,
     History,
+    ListChecks,
     MapPin,
     Target,
+    Trash2,
     Users,
     Wallet,
     X,
@@ -33,6 +35,7 @@ const emit = defineEmits<{
     toggleReport: [];
     publish: [];
     send: [];
+    delete: [];
 }>();
 
 function formatDate(value: string | null): string {
@@ -182,6 +185,123 @@ function formatBytes(size: number | null): string {
                     </dl>
                 </div>
             </div>
+        </section>
+
+        <!-- Rangkaian Acara -->
+        <section class="mt-5 border-t border-gray-100 pt-4">
+            <h3
+                class="flex items-center gap-1.5 text-[13px] font-semibold text-sm-navy"
+            >
+                <ListChecks class="size-4 text-gray-400" />
+                Rangkaian Acara
+            </h3>
+
+            <template v-if="detail.events.events.length">
+                <ul class="mt-3 space-y-2">
+                    <li
+                        v-for="item in detail.events.events"
+                        :key="item.id"
+                        class="rounded-lg border border-gray-200 bg-gray-50/60 p-2.5 text-[12px]"
+                    >
+                        <div class="flex items-start justify-between gap-2">
+                            <div class="min-w-0">
+                                <p class="font-medium text-sm-navy">
+                                    {{ item.title }}
+                                </p>
+                                <p
+                                    v-if="item.type"
+                                    class="mt-0.5 text-[10px] tracking-wide text-gray-400 uppercase"
+                                >
+                                    {{ item.type }}
+                                </p>
+                            </div>
+                            <span
+                                v-if="item.budget_needed"
+                                class="shrink-0 font-semibold text-sm-navy"
+                            >
+                                {{ formatRupiah(item.budget_needed) }}
+                            </span>
+                        </div>
+                        <p
+                            v-if="item.starts_at || item.ends_at"
+                            class="mt-1.5 flex items-center gap-1.5 text-gray-600"
+                        >
+                            <CalendarDays
+                                class="size-3.5 shrink-0 text-gray-400"
+                            />
+                            {{ formatDate(item.starts_at) }}
+                            <template
+                                v-if="
+                                    item.ends_at &&
+                                    item.ends_at !== item.starts_at
+                                "
+                            >
+                                – {{ formatDate(item.ends_at) }}
+                            </template>
+                        </p>
+                        <p
+                            v-if="item.expected_participants"
+                            class="mt-1 flex items-center gap-1.5 text-gray-600"
+                        >
+                            <Users class="size-3.5 shrink-0 text-gray-400" />
+                            {{
+                                item.expected_participants.toLocaleString(
+                                    'id-ID',
+                                )
+                            }}
+                            peserta
+                        </p>
+                        <p
+                            v-if="item.description"
+                            class="mt-1 leading-relaxed text-gray-500"
+                        >
+                            {{ item.description }}
+                        </p>
+                        <p
+                            v-if="item.sponsor_benefits"
+                            class="mt-1 leading-relaxed text-gray-500"
+                        >
+                            Benefit: {{ item.sponsor_benefits }}
+                        </p>
+                    </li>
+                </ul>
+
+                <dl
+                    class="mt-3 grid grid-cols-3 gap-2 rounded-lg border border-gray-200 bg-white p-2 text-[11px]"
+                >
+                    <div>
+                        <dt class="text-gray-400">Total dana</dt>
+                        <dd class="font-semibold text-sm-navy">
+                            {{ formatRupiah(detail.events.budget_total) }}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-gray-400">Terpakai</dt>
+                        <dd class="font-semibold text-sm-navy">
+                            {{ formatRupiah(detail.events.budget_used) }}
+                        </dd>
+                    </div>
+                    <div>
+                        <dt class="text-gray-400">Dana umum</dt>
+                        <dd class="font-semibold text-sm-navy">
+                            {{ formatRupiah(detail.events.budget_remaining) }}
+                        </dd>
+                    </div>
+                </dl>
+
+                <p
+                    v-for="warning in detail.events.warnings"
+                    :key="warning"
+                    class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] leading-relaxed text-amber-800"
+                >
+                    {{ warning }}
+                </p>
+            </template>
+
+            <p v-else class="mt-2 text-[11px] leading-relaxed text-gray-400">
+                Proposal ini tidak punya rangkaian terpisah dan diperlakukan
+                sebagai satu acara tunggal.
+            </p>
         </section>
 
         <!-- Sponsor Tujuan -->
@@ -417,6 +537,26 @@ function formatBytes(size: number | null): string {
             >
                 Lihat Laporan
             </button>
+            <button
+                type="button"
+                class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[13px] font-medium transition-colors"
+                :class="
+                    detail.actions.canDelete
+                        ? 'border-red-200 bg-red-50 text-red-700 hover:bg-red-100'
+                        : 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400'
+                "
+                :disabled="!detail.actions.canDelete"
+                :title="
+                    detail.actions.canDelete
+                        ? 'Hapus proposal ini'
+                        : (detail.actions.deleteBlockedReason ??
+                          'Proposal tidak bisa dihapus.')
+                "
+                @click="emit('delete')"
+            >
+                <Trash2 class="h-4 w-4" />
+                Hapus Proposal
+            </button>
             <p
                 v-if="detail.event.ended"
                 class="w-full text-[11px] text-amber-700"
@@ -444,6 +584,15 @@ function formatBytes(size: number | null): string {
                 class="w-full text-[11px] text-sm-red"
             >
                 Proposal ditolak.
+            </p>
+            <p
+                v-if="
+                    !detail.actions.canDelete &&
+                    detail.actions.deleteBlockedReason
+                "
+                class="w-full rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800"
+            >
+                {{ detail.actions.deleteBlockedReason }}
             </p>
         </section>
     </div>

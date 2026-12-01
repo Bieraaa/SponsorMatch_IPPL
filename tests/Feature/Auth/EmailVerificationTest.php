@@ -2,14 +2,12 @@
 
 namespace Tests\Feature\Auth;
 
-use App\Enums\OtpVerifyStatus;
 use App\Models\OtpCode;
 use App\Models\User;
 use App\Notifications\OtpNotification;
 use App\Notifications\VerifyEmailNotification;
 use App\Services\OtpService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
-use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Notification;
 use Tests\TestCase;
 

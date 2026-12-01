@@ -9,7 +9,9 @@ import {
     ScanText,
 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
+import ExtractionReviewPanel from '@/components/ExtractionReviewPanel.vue';
 import InputError from '@/components/InputError.vue';
+import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
 import {
     Dialog,
     DialogContent,
@@ -20,7 +22,15 @@ import {
 } from '@/components/ui/dialog';
 import { ekstrak, store, update } from '@/routes/company/campaigns';
 import type {
+    ExtractionErrorCode,
+    ExtractionErrorResponse,
+    ExtractionFieldResult,
+    ExtractionSectionKey,
+} from '@/types/extraction';
+import type {
     CampaignCategoryOption,
+    CampaignObjectiveOption,
+    CampaignTaxonomyOption,
     CompanyCampaign,
     UploadConfig,
 } from '@/types/company';
@@ -30,17 +40,22 @@ import type {
  *
  * Campaign bersifat opsional: perusahaan boleh menyimpan sebagai `draft`
  * lebih dulu. Campaign hanya muncul sebagai peluang aktif bila statusnya
- * `active` dan tanggal berakhirnya belum lewat.
+ * `active`, lengkap dengan tujuan & kategori, dan tanggal berakhirnya belum
+ * lewat. Status `paused` tersedia untuk jeda sementara.
  */
 const props = withDefaults(
     defineProps<{
         open: boolean;
         campaign: CompanyCampaign | null;
         categories: CampaignCategoryOption[];
+        objectiveOptions: CampaignObjectiveOption[];
+        taxonomyOptions: CampaignTaxonomyOption[];
         bannerConfig: UploadConfig;
         pdfMaxKb?: number;
     }>(),
     {
+        objectiveOptions: () => [],
+        taxonomyOptions: () => [],
         pdfMaxKb: 30720,
     },
 );
@@ -54,38 +69,74 @@ const emit = defineEmits<{
 const bannerPreview = ref<string | null>(null);
 const bannerName = ref<string | null>(null);
 
-/** Berkas PDF yang dipilih untuk ekstraksi AI (tidak ikut tersimpan). */
+/** PDF brief dipakai untuk ekstraksi dan disimpan saat tombol simpan ditekan. */
 const pdfFile = ref<File | null>(null);
 const pdfName = ref<string | null>(null);
 const pdfSize = ref<number>(0);
 const pdfError = ref<string | null>(null);
 const extracting = ref(false);
 const extractError = ref<string | null>(null);
+const extractErrorCode = ref<ExtractionErrorCode | null>(null);
+const extractReadSections = ref<ExtractionSectionKey[]>([]);
+const extractSkippedSections = ref<ExtractionSectionKey[]>([]);
+const scannedUploadAllowed = ref(false);
 const extractedLabels = ref<string[]>([]);
 const extractedByAi = ref(false);
+const extractedResults = ref<Record<string, ExtractionFieldResult>>({});
+const extractedWarnings = ref<string[]>([]);
+const extractedUnmapped = ref<string[]>([]);
+const extractedScanned = ref(false);
+
+/** Persetujuan eksplisit untuk mengirim teks dokumen ke Google Gemini. */
+const aiExtractionConsent = ref(false);
+
+/** Persetujuan khusus untuk mengirim berkas PDF pindai penuh. */
+const scannedPdfConsent = ref(false);
 
 /** Respons CompanyCampaignController::extract. */
+type ExtractFieldValue = string | number | string[] | null;
+
 type CampaignExtractResponse = {
-    fields: Record<string, string | number | null>;
+    fields: Record<string, ExtractFieldValue>;
+    field_results?: Record<string, ExtractionFieldResult>;
     filled: string[];
-    source?: 'gemini';
+    source?: 'gemini' | 'regex';
+    scanned?: boolean;
+    warnings?: string[];
+    unmapped?: string[];
+    read_sections?: ExtractionSectionKey[];
+    skipped_sections?: ExtractionSectionKey[];
 };
+
+type CampaignExtractPayload = CampaignExtractResponse &
+    Partial<ExtractionErrorResponse> & {
+        allow_scanned_upload?: boolean;
+    };
+
+type CampaignFormStatus = 'draft' | 'active' | 'paused';
 
 const form = useForm({
     title: '',
     description: '',
     idKategori: '' as number | string,
     purpose: '',
+    objectives: [] as string[],
     target_audience: '',
+    event_categories: [] as string[],
     budgetMin: '' as number | string,
     budgetMax: '' as number | string,
+    total_budget: '' as number | string,
     supportType: 'Dana',
     benefits: '',
+    desired_benefits: '',
+    exclusions: '',
+    regions: [] as string[],
     estimatedParticipant: '' as number | string,
     periodStart: '',
     periodEnd: '',
-    status: 'draft' as 'draft' | 'active',
+    status: 'draft' as CampaignFormStatus,
     banner: null as File | null,
+    brief_document: null as File | null,
 });
 
 const inputClass =
@@ -94,9 +145,63 @@ const inputClass =
 const textareaClass =
     'w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-sm-navy outline-none placeholder:text-gray-400 focus:border-sm-red focus:ring-2 focus:ring-sm-red/15';
 
+const sectionClass =
+    'rounded-xl border border-gray-200 bg-gray-50/50 p-3 sm:p-4';
+
+const sectionTitleClass =
+    'text-[13px] font-semibold tracking-wide text-sm-navy uppercase';
+
 const accept = props.bannerConfig.extensions
     .map((extension) => `.${extension}`)
     .join(',');
+
+/** Terima hasil ekstraksi dalam bentuk array maupun string dipisah koma. */
+function stringList(value: ExtractFieldValue, allowed?: string[]): string[] {
+    const parts = Array.isArray(value)
+        ? value
+        : typeof value === 'string'
+          ? value.split(',')
+          : [];
+
+    const items = parts
+        .filter((part): part is string => typeof part === 'string')
+        .map((part) => part.trim())
+        .filter((part) => part !== '' && part !== '[DIHAPUS]');
+
+    const unique = [...new Set(items)];
+
+    return allowed ? unique.filter((item) => allowed.includes(item)) : unique;
+}
+
+function toggleSelection(
+    field: 'objectives' | 'event_categories',
+    key: string,
+): void {
+    const values = form[field];
+    form[field] = values.includes(key)
+        ? values.filter((item) => item !== key)
+        : [...values, key];
+}
+
+function onRegionsInput(event: Event): void {
+    form.regions = stringList((event.target as HTMLInputElement).value).slice(
+        0,
+        10,
+    );
+}
+
+function resetExtractionReview(): void {
+    extractErrorCode.value = null;
+    extractReadSections.value = [];
+    extractSkippedSections.value = [];
+    scannedUploadAllowed.value = false;
+    extractedLabels.value = [];
+    extractedByAi.value = false;
+    extractedResults.value = {};
+    extractedWarnings.value = [];
+    extractedUnmapped.value = [];
+    extractedScanned.value = false;
+}
 
 function syncForm(): void {
     form.clearErrors();
@@ -106,51 +211,44 @@ function syncForm(): void {
     pdfSize.value = 0;
     pdfError.value = null;
     extractError.value = null;
-    extractedLabels.value = [];
-    extractedByAi.value = false;
+    resetExtractionReview();
+    aiExtractionConsent.value = false;
+    scannedPdfConsent.value = false;
 
-    if (props.campaign) {
-        const campaign = props.campaign;
+    const campaign = props.campaign;
 
-        form.defaults({
-            title: campaign.title,
-            description: campaign.description,
-            idKategori: campaign.category_id,
-            purpose: campaign.purpose ?? '',
-            target_audience: campaign.target_audience ?? '',
-            budgetMin: campaign.budget_min,
-            budgetMax: campaign.budget_max,
-            supportType: campaign.support_type ?? 'Dana',
-            benefits: campaign.benefits ?? '',
-            estimatedParticipant: campaign.estimated_participant ?? '',
-            periodStart: campaign.period_start ?? '',
-            periodEnd: campaign.period_end ?? '',
-            status: campaign.status === 'active' ? 'active' : 'draft',
-            banner: null,
-        });
+    const status: CampaignFormStatus =
+        campaign?.effective_status === 'active'
+            ? 'active'
+            : campaign?.effective_status === 'paused'
+              ? 'paused'
+              : 'draft';
 
-        bannerPreview.value = campaign.banner_url;
-    } else {
-        form.defaults({
-            title: '',
-            description: '',
-            idKategori: '',
-            purpose: '',
-            target_audience: '',
-            budgetMin: '',
-            budgetMax: '',
-            supportType: 'Dana',
-            benefits: '',
-            estimatedParticipant: '',
-            periodStart: '',
-            periodEnd: '',
-            status: 'draft',
-            banner: null,
-        });
+    form.defaults({
+        title: campaign?.title ?? '',
+        description: campaign?.description ?? '',
+        idKategori: campaign?.category_id ?? '',
+        purpose: campaign?.purpose ?? '',
+        objectives: [...(campaign?.objectives ?? [])],
+        target_audience: campaign?.target_audience ?? '',
+        event_categories: [...(campaign?.event_categories ?? [])],
+        budgetMin: campaign?.budget_min ?? '',
+        budgetMax: campaign?.budget_max ?? '',
+        total_budget: campaign?.total_budget ?? '',
+        supportType: campaign?.support_type ?? 'Dana',
+        benefits: campaign?.benefits ?? '',
+        desired_benefits: campaign?.desired_benefits ?? '',
+        exclusions: campaign?.exclusions ?? '',
+        regions: [...(campaign?.regions ?? [])],
+        estimatedParticipant: campaign?.estimated_participant ?? '',
+        periodStart: campaign?.period_start ?? '',
+        periodEnd: campaign?.period_end ?? '',
+        status,
+        banner: null,
+        brief_document: null,
+    });
 
-        bannerPreview.value = null;
-    }
-
+    bannerPreview.value = campaign?.banner_url ?? null;
     form.reset();
 }
 
@@ -181,12 +279,17 @@ function onPdfChange(event: Event): void {
     const file = input.files?.[0] ?? null;
 
     pdfFile.value = file;
+    // PDF yang dipakai untuk ekstraksi juga disimpan sebagai brief document
+    // saat form disubmit (D8: tidak ada penyimpanan sebelum pengguna menekan
+    // tombol simpan).
+    form.brief_document = file;
     pdfName.value = file?.name ?? null;
     pdfSize.value = file?.size ?? 0;
     pdfError.value = null;
     extractError.value = null;
-    extractedLabels.value = [];
-    extractedByAi.value = false;
+    resetExtractionReview();
+    aiExtractionConsent.value = false;
+    scannedPdfConsent.value = false;
 
     if (!file) {
         return;
@@ -273,11 +376,46 @@ function applyExtracted(fields: CampaignExtractResponse['fields']): void {
     if (typeof fields.periodEnd === 'string') {
         form.periodEnd = fields.periodEnd;
     }
+
+    // Field Bagian 4.2 diterapkan sebagai usulan. Semua tetap bisa diubah
+    // pengguna sebelum tombol simpan ditekan (D8).
+    const objectiveKeys = props.objectiveOptions.map((item) => item.key);
+    const taxonomyKeys = props.taxonomyOptions.map((item) => item.key);
+
+    if (fields.objectives !== undefined && fields.objectives !== null) {
+        form.objectives = stringList(fields.objectives, objectiveKeys);
+    }
+
+    if (
+        fields.event_categories !== undefined &&
+        fields.event_categories !== null
+    ) {
+        form.event_categories = stringList(
+            fields.event_categories,
+            taxonomyKeys,
+        );
+    }
+
+    if (fields.regions !== undefined && fields.regions !== null) {
+        form.regions = stringList(fields.regions).slice(0, 10);
+    }
+
+    if (fields.total_budget !== undefined && fields.total_budget !== null) {
+        form.total_budget = String(fields.total_budget).replace(/\D/g, '');
+    }
+
+    if (typeof fields.desired_benefits === 'string') {
+        form.desired_benefits = fields.desired_benefits;
+    }
+
+    if (typeof fields.exclusions === 'string') {
+        form.exclusions = fields.exclusions;
+    }
 }
 
 /**
  * Minta server membaca PDF campaign dan mengisi form.
- * File TIDAK disimpan di sini; penyimpanan tetap lewat submit form.
+ * File baru disimpan permanen bila pengguna menekan tombol simpan.
  */
 async function extractFromPdf(): Promise<void> {
     if (!pdfFile.value) {
@@ -297,12 +435,16 @@ async function extractFromPdf(): Promise<void> {
 
     extracting.value = true;
     extractError.value = null;
-    extractedLabels.value = [];
-    extractedByAi.value = false;
+    resetExtractionReview();
 
     try {
         const body = new FormData();
         body.append('file', pdfFile.value);
+        body.append(
+            'ai_extraction_consent',
+            aiExtractionConsent.value ? '1' : '0',
+        );
+        body.append('scanned_pdf_consent', scannedPdfConsent.value ? '1' : '0');
 
         const response = await fetch(ekstrak().url, {
             method: 'POST',
@@ -315,26 +457,39 @@ async function extractFromPdf(): Promise<void> {
         });
 
         if (response.status === 419) {
+            extractErrorCode.value = 'SESSION_EXPIRED';
             extractError.value =
                 'Sesi kamu sudah berakhir. Muat ulang halaman lalu coba lagi.';
             return;
         }
 
-        const payload = (await response.json().catch(() => null)) as
-            | (CampaignExtractResponse & { message?: string })
-            | null;
+        const payload = (await response
+            .json()
+            .catch(() => null)) as CampaignExtractPayload | null;
 
         if (!response.ok) {
+            extractErrorCode.value = payload?.code ?? null;
             extractError.value =
                 payload?.message ??
                 'Ekstraksi gagal. Coba lagi atau isi form manual.';
+            extractReadSections.value = payload?.read_sections ?? [];
+            extractSkippedSections.value = payload?.skipped_sections ?? [];
+            // Persetujuan pindai hanya muncul bila diizinkan server.
+            scannedUploadAllowed.value = payload?.allow_scanned_upload === true;
             return;
         }
 
         applyExtracted(payload?.fields ?? {});
         extractedLabels.value = payload?.filled ?? [];
         extractedByAi.value = payload?.source === 'gemini';
+        extractedResults.value = payload?.field_results ?? {};
+        extractedWarnings.value = payload?.warnings ?? [];
+        extractedUnmapped.value = payload?.unmapped ?? [];
+        extractedScanned.value = payload?.scanned ?? false;
+        extractReadSections.value = payload?.read_sections ?? [];
+        extractSkippedSections.value = payload?.skipped_sections ?? [];
     } catch {
+        extractErrorCode.value = 'NETWORK_ERROR';
         extractError.value =
             'Tidak bisa menghubungi server. Periksa koneksimu lalu coba lagi.';
     } finally {
@@ -398,7 +553,7 @@ function submit(): void {
                     </ul>
                 </div>
 
-                <!-- ============ Upload PDF + ekstraksi AI (paling atas) ============ -->
+                <!-- ============ Brief PDF + ekstraksi (usulan) ============ -->
                 <div
                     class="rounded-xl border border-dashed border-gray-300 bg-gray-50/70 p-3"
                 >
@@ -413,15 +568,19 @@ function submit(): void {
                                 for="campaign-pdf"
                                 class="block text-[13px] font-medium text-sm-navy"
                             >
-                                Upload Campaign PDF
+                                Brief campaign (PDF, opsional)
                             </label>
                             <p
                                 class="mt-0.5 text-[11px] leading-relaxed text-sm-card/65"
                             >
-                                Unggah dokumen campaign, lalu klik
-                                <strong>Ekstrak dengan AI</strong> — nama,
-                                deskripsi, tujuan, kategori, audiens, anggaran,
-                                dan periode akan terisi otomatis.
+                                Unggah brief lalu klik
+                                <strong>Ekstrak dari PDF</strong> untuk mengisi
+                                form sebagai usulan: tujuan, audiens, kategori,
+                                anggaran, periode, wilayah, benefit, dan
+                                pengecualian. Tinjau semua hasil sebelum
+                                menyimpan. Centang persetujuan bila ingin
+                                memakai Google Gemini; tanpa persetujuan, PDF
+                                hasil pindai harus diisi manual.
                             </p>
 
                             <input
@@ -442,6 +601,13 @@ function submit(): void {
                                     · {{ formatBytes(pdfSize) }}
                                 </span>
                             </p>
+                            <p
+                                v-else-if="campaign?.brief_document"
+                                class="mt-1.5 truncate text-[11px] text-gray-500"
+                            >
+                                Brief tersimpan:
+                                {{ campaign.brief_document }}
+                            </p>
 
                             <p
                                 v-if="pdfError"
@@ -450,6 +616,45 @@ function submit(): void {
                                 <CircleAlert class="mt-px size-3.5 shrink-0" />
                                 {{ pdfError }}
                             </p>
+                            <InputError
+                                :message="form.errors.brief_document"
+                                class="mt-1"
+                            />
+
+                            <label
+                                class="mt-2 flex items-start gap-2 rounded-lg border border-gray-200 bg-gray-50 px-2.5 py-2 text-[10px] leading-relaxed text-gray-600"
+                            >
+                                <input
+                                    v-model="aiExtractionConsent"
+                                    type="checkbox"
+                                    class="mt-0.5 size-3.5 shrink-0 accent-sm-red"
+                                />
+                                <span>
+                                    Saya setuju teks dokumen ini dikirim ke
+                                    Google Gemini untuk ekstraksi. Redaksi
+                                    berbasis pola hanya untuk email, telepon,
+                                    NIK, dan NPWP; nama kontak/alamat tidak
+                                    dihapus dan tidak semua format pasti
+                                    terdeteksi.
+                                </span>
+                            </label>
+
+                            <label
+                                v-if="scannedUploadAllowed"
+                                class="mt-1.5 flex items-start gap-2 rounded-lg border border-amber-200 bg-amber-50/60 px-2.5 py-2 text-[10px] leading-relaxed text-amber-700"
+                            >
+                                <input
+                                    v-model="scannedPdfConsent"
+                                    type="checkbox"
+                                    class="mt-0.5 size-3.5 shrink-0 accent-amber-600"
+                                />
+                                <span>
+                                    Khusus PDF hasil pindai: saya setuju berkas
+                                    pindai penuh dikirim ke layanan ekstraksi.
+                                    Tanpa centangan ini, PDF pindai wajib diisi
+                                    manual dan berkas tidak dikirim.
+                                </span>
+                            </label>
 
                             <button
                                 type="button"
@@ -463,12 +668,12 @@ function submit(): void {
                                 />
                                 <ScanText v-else class="size-3.5" />
                                 <template v-if="extracting">
-                                    Membaca dokumen dengan AI...
+                                    Membaca dokumen, bisa puluhan detik...
                                 </template>
                                 <template v-else-if="!pdfFile">
                                     Pilih PDF dulu untuk ekstrak
                                 </template>
-                                <template v-else>Ekstrak dengan AI</template>
+                                <template v-else>Ekstrak dari PDF</template>
                             </button>
 
                             <div
@@ -479,10 +684,11 @@ function submit(): void {
                                     class="text-[11px] font-medium text-emerald-700"
                                 >
                                     <template v-if="extractedByAi">
-                                        Hasil ekstraksi AI ·
+                                        Hasil ekstraksi Gemini ·
                                     </template>
                                     {{ extractedLabels.length }} bagian terisi
-                                    otomatis. Periksa lagi sebelum menyimpan.
+                                    sebagai usulan. Periksa lagi sebelum
+                                    menyimpan.
                                 </p>
                                 <div class="mt-1 flex flex-wrap gap-1">
                                     <span
@@ -494,6 +700,20 @@ function submit(): void {
                                     </span>
                                 </div>
                             </div>
+
+                            <ExtractionReviewPanel
+                                :results="extractedResults"
+                                :filled="extractedLabels"
+                                :warnings="extractedWarnings"
+                                :unmapped="extractedUnmapped"
+                                :scanned="extractedScanned"
+                                :source="extractedByAi ? 'gemini' : 'regex'"
+                                :loading="extracting"
+                                :error-code="extractErrorCode ?? undefined"
+                                :error-message="extractError"
+                                :read-sections="extractReadSections"
+                                :skipped-sections="extractSkippedSections"
+                            />
 
                             <p
                                 v-if="extractError"
@@ -507,7 +727,8 @@ function submit(): void {
                                 class="mt-1.5 flex items-center gap-1 text-[10px] text-sm-card/50"
                             >
                                 <ScanText class="size-3" />
-                                Maks. {{ pdfMaxMb }} MB · PDF saja
+                                Maks. {{ pdfMaxMb }} MB · PDF saja · tidak
+                                memakai token
                             </p>
                         </div>
                     </div>
@@ -529,328 +750,582 @@ function submit(): void {
                     </div>
                 </div>
 
-                <div>
-                    <label
-                        for="campaign-title"
-                        class="mb-1 block text-xs font-semibold text-sm-navy"
-                    >
-                        Nama campaign <span class="text-sm-red">*</span>
-                    </label>
-                    <input
-                        id="campaign-title"
-                        v-model="form.title"
-                        type="text"
-                        maxlength="150"
-                        :class="inputClass"
-                        placeholder="Contoh: Kampanye Produk Baru 2026"
-                    />
-                    <InputError :message="form.errors.title" class="mt-1" />
-                </div>
+                <!-- ================== Identitas & Tujuan ================== -->
+                <section :class="sectionClass">
+                    <h3 :class="sectionTitleClass">Identitas &amp; Tujuan</h3>
+                    <p class="mt-1 text-[10px] text-gray-400">
+                        Campaign aktif wajib memiliki minimal satu tujuan.
+                    </p>
 
-                <div>
-                    <label
-                        for="campaign-description"
-                        class="mb-1 block text-xs font-semibold text-sm-navy"
-                    >
-                        Deskripsi <span class="text-sm-red">*</span>
-                    </label>
-                    <textarea
-                        id="campaign-description"
-                        v-model="form.description"
-                        rows="3"
-                        maxlength="3000"
-                        :class="textareaClass"
-                        placeholder="Jelaskan campaign dan peluang kolaborasinya"
-                    ></textarea>
-                    <InputError
-                        :message="form.errors.description"
-                        class="mt-1"
-                    />
-                </div>
-
-                <div class="grid gap-4 sm:grid-cols-2">
-                    <div>
-                        <label
-                            for="campaign-category"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Kategori event <span class="text-sm-red">*</span>
-                        </label>
-                        <select
-                            id="campaign-category"
-                            v-model="form.idKategori"
-                            :class="inputClass"
-                        >
-                            <option value="" disabled>Pilih kategori</option>
-                            <option
-                                v-for="category in categories"
-                                :key="category.id"
-                                :value="category.id"
+                    <div class="mt-3 space-y-3">
+                        <div>
+                            <label
+                                for="campaign-title"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
                             >
-                                {{ category.name }}
-                            </option>
-                        </select>
-                        <InputError
-                            :message="form.errors.idKategori"
-                            class="mt-1"
-                        />
-                    </div>
+                                Nama campaign <span class="text-sm-red">*</span>
+                            </label>
+                            <input
+                                id="campaign-title"
+                                v-model="form.title"
+                                type="text"
+                                maxlength="150"
+                                :class="inputClass"
+                                placeholder="Contoh: Kampanye Produk Baru 2026"
+                            />
+                            <InputError
+                                :message="form.errors.title"
+                                class="mt-1"
+                            />
+                        </div>
 
-                    <div>
+                        <div>
+                            <label
+                                for="campaign-description"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Deskripsi <span class="text-sm-red">*</span>
+                            </label>
+                            <textarea
+                                id="campaign-description"
+                                v-model="form.description"
+                                rows="3"
+                                maxlength="3000"
+                                :class="textareaClass"
+                                placeholder="Jelaskan campaign dan peluang kolaborasinya"
+                            ></textarea>
+                            <InputError
+                                :message="form.errors.description"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <label
+                                for="campaign-purpose"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Ringkasan tujuan
+                            </label>
+                            <textarea
+                                id="campaign-purpose"
+                                v-model="form.purpose"
+                                rows="2"
+                                maxlength="1000"
+                                :class="textareaClass"
+                                placeholder="Apa yang ingin dicapai dari campaign ini?"
+                            ></textarea>
+                            <InputError
+                                :message="form.errors.purpose"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <p class="mb-1 text-xs font-semibold text-sm-navy">
+                                Tujuan campaign
+                                <span class="text-sm-red">*</span>
+                            </p>
+                            <div class="flex flex-wrap gap-1.5">
+                                <label
+                                    v-for="option in objectiveOptions"
+                                    :key="option.key"
+                                    class="inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors"
+                                    :class="
+                                        form.objectives.includes(option.key)
+                                            ? 'border-sm-red bg-sm-red/10 font-semibold text-sm-red'
+                                            : 'border-gray-200 bg-white text-gray-600 hover:border-sm-navy/30'
+                                    "
+                                >
+                                    <input
+                                        type="checkbox"
+                                        class="sr-only"
+                                        :checked="
+                                            form.objectives.includes(option.key)
+                                        "
+                                        @change="
+                                            toggleSelection(
+                                                'objectives',
+                                                option.key,
+                                            )
+                                        "
+                                    />
+                                    {{ option.label }}
+                                </label>
+                            </div>
+                            <p
+                                v-if="!objectiveOptions.length"
+                                class="mt-1 text-[10px] text-amber-600"
+                            >
+                                Opsi tujuan belum tersedia dari server.
+                            </p>
+                            <InputError
+                                :message="form.errors.objectives"
+                                class="mt-1"
+                            />
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ================ Target & Kategori ==================== -->
+                <section :class="sectionClass">
+                    <h3 :class="sectionTitleClass">Target &amp; Kategori</h3>
+                    <p class="mt-1 text-[10px] text-gray-400">
+                        Campaign aktif wajib memiliki minimal satu kategori
+                        event sesuai taksonomi rekomendasi.
+                    </p>
+
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label
+                                for="campaign-category"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Kategori utama
+                                <span class="text-sm-red">*</span>
+                            </label>
+                            <select
+                                id="campaign-category"
+                                v-model="form.idKategori"
+                                :class="inputClass"
+                            >
+                                <option value="" disabled>
+                                    Pilih kategori
+                                </option>
+                                <option
+                                    v-for="category in categories"
+                                    :key="category.id"
+                                    :value="category.id"
+                                >
+                                    {{ category.name }}
+                                </option>
+                            </select>
+                            <InputError
+                                :message="form.errors.idKategori"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <label
+                                for="campaign-audience"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Target audiens
+                            </label>
+                            <input
+                                id="campaign-audience"
+                                v-model="form.target_audience"
+                                type="text"
+                                maxlength="500"
+                                :class="inputClass"
+                                placeholder="Contoh: Gen Z, penggemar musik, 5.000 orang"
+                            />
+                            <InputError
+                                :message="form.errors.target_audience"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <p class="mb-1 text-xs font-semibold text-sm-navy">
+                                Kategori event yang dicari
+                                <span class="text-sm-red">*</span>
+                            </p>
+                            <div class="flex flex-wrap gap-1.5">
+                                <label
+                                    v-for="option in taxonomyOptions"
+                                    :key="option.key"
+                                    class="inline-flex cursor-pointer items-center gap-1 rounded-full border px-2.5 py-1 text-[11px] transition-colors"
+                                    :class="
+                                        form.event_categories.includes(
+                                            option.key,
+                                        )
+                                            ? 'border-sm-red bg-sm-red/10 font-semibold text-sm-red'
+                                            : 'border-gray-200 bg-white text-gray-600 hover:border-sm-navy/30'
+                                    "
+                                >
+                                    <input
+                                        type="checkbox"
+                                        class="sr-only"
+                                        :checked="
+                                            form.event_categories.includes(
+                                                option.key,
+                                            )
+                                        "
+                                        @change="
+                                            toggleSelection(
+                                                'event_categories',
+                                                option.key,
+                                            )
+                                        "
+                                    />
+                                    {{ option.label }}
+                                </label>
+                            </div>
+                            <InputError
+                                :message="form.errors.event_categories"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <label
+                                for="campaign-regions"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Wilayah
+                            </label>
+                            <input
+                                id="campaign-regions"
+                                :value="form.regions.join(', ')"
+                                type="text"
+                                :class="inputClass"
+                                placeholder="Jakarta, Bandung, atau Nasional"
+                                @input="onRegionsInput"
+                            />
+                            <p class="mt-1 text-[10px] text-gray-400">
+                                Pisahkan dengan koma. Maksimal 10 wilayah.
+                            </p>
+                            <InputError
+                                :message="form.errors.regions"
+                                class="mt-1"
+                            />
+                        </div>
+                    </div>
+                </section>
+
+                <!-- =============== Anggaran & Periode ==================== -->
+                <section :class="sectionClass">
+                    <h3 :class="sectionTitleClass">Anggaran &amp; Periode</h3>
+                    <p class="mt-1 text-[10px] text-gray-400">
+                        Anggaran minimum/maksimum berlaku per sponsorship; total
+                        anggaran campaign bersifat opsional.
+                    </p>
+
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label
+                                for="campaign-budget-min"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Anggaran minimum
+                                <span class="text-sm-red">*</span>
+                            </label>
+                            <input
+                                id="campaign-budget-min"
+                                :value="formatRupiahInput(form.budgetMin)"
+                                type="text"
+                                inputmode="numeric"
+                                :class="inputClass"
+                                placeholder="40.000.000"
+                                @input="
+                                    form.budgetMin = rupiahInputDigits(
+                                        ($event.target as HTMLInputElement)
+                                            .value,
+                                    )
+                                "
+                            />
+                            <InputError
+                                :message="form.errors.budgetMin"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <label
+                                for="campaign-budget-max"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Anggaran maksimum
+                                <span class="text-sm-red">*</span>
+                            </label>
+                            <input
+                                id="campaign-budget-max"
+                                :value="formatRupiahInput(form.budgetMax)"
+                                type="text"
+                                inputmode="numeric"
+                                :class="inputClass"
+                                placeholder="120.000.000"
+                                @input="
+                                    form.budgetMax = rupiahInputDigits(
+                                        ($event.target as HTMLInputElement)
+                                            .value,
+                                    )
+                                "
+                            />
+                            <InputError
+                                :message="form.errors.budgetMax"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <label
+                                for="campaign-total-budget"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Total anggaran campaign (opsional)
+                            </label>
+                            <input
+                                id="campaign-total-budget"
+                                :value="formatRupiahInput(form.total_budget)"
+                                type="text"
+                                inputmode="numeric"
+                                :class="inputClass"
+                                placeholder="500.000.000"
+                                @input="
+                                    form.total_budget = rupiahInputDigits(
+                                        ($event.target as HTMLInputElement)
+                                            .value,
+                                    )
+                                "
+                            />
+                            <InputError
+                                :message="form.errors.total_budget"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <label
+                                for="campaign-start"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Mulai pelaksanaan
+                                <span class="text-sm-red">*</span>
+                            </label>
+                            <input
+                                id="campaign-start"
+                                v-model="form.periodStart"
+                                type="date"
+                                :class="inputClass"
+                            />
+                            <InputError
+                                :message="form.errors.periodStart"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <label
+                                for="campaign-end"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Selesai pelaksanaan
+                                <span class="text-sm-red">*</span>
+                            </label>
+                            <input
+                                id="campaign-end"
+                                v-model="form.periodEnd"
+                                type="date"
+                                :min="form.periodStart || undefined"
+                                :class="inputClass"
+                            />
+                            <InputError
+                                :message="form.errors.periodEnd"
+                                class="mt-1"
+                            />
+                        </div>
+                    </div>
+                </section>
+
+                <!-- =============== Preferensi & Dukungan ================= -->
+                <section :class="sectionClass">
+                    <h3 :class="sectionTitleClass">
+                        Preferensi &amp; Dukungan
+                    </h3>
+
+                    <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                        <div>
+                            <label
+                                for="campaign-support"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Jenis dukungan
+                            </label>
+                            <input
+                                id="campaign-support"
+                                v-model="form.supportType"
+                                type="text"
+                                maxlength="150"
+                                :class="inputClass"
+                                placeholder="Dana & sampling produk"
+                            />
+                            <InputError
+                                :message="form.errors.supportType"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <label
+                                for="campaign-participant"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Perkiraan audiens minimal
+                            </label>
+                            <input
+                                id="campaign-participant"
+                                v-model="form.estimatedParticipant"
+                                type="number"
+                                min="0"
+                                :class="inputClass"
+                                placeholder="15000"
+                            />
+                            <InputError
+                                :message="form.errors.estimatedParticipant"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <label
+                                for="campaign-benefits"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Dukungan yang bisa diberikan
+                            </label>
+                            <textarea
+                                id="campaign-benefits"
+                                v-model="form.benefits"
+                                rows="2"
+                                maxlength="2000"
+                                :class="textareaClass"
+                                placeholder="Apa yang didapat EO dari kolaborasi ini?"
+                            ></textarea>
+                            <InputError
+                                :message="form.errors.benefits"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div class="sm:col-span-2">
+                            <label
+                                for="campaign-desired-benefits"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Benefit yang diinginkan
+                            </label>
+                            <textarea
+                                id="campaign-desired-benefits"
+                                v-model="form.desired_benefits"
+                                rows="2"
+                                maxlength="2000"
+                                :class="textareaClass"
+                                placeholder="Booth, logo, naming rights, pembicara, sampling, data leads, konten media sosial"
+                            ></textarea>
+                            <InputError
+                                :message="form.errors.desired_benefits"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <label
+                                for="campaign-status"
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Status
+                            </label>
+                            <select
+                                id="campaign-status"
+                                v-model="form.status"
+                                :class="inputClass"
+                            >
+                                <option value="draft">Draft</option>
+                                <option value="active">Aktif</option>
+                                <option value="paused">Dijeda</option>
+                            </select>
+                            <p class="mt-1 text-[10px] text-sm-card/55">
+                                Aktif butuh tujuan &amp; kategori, dan tanggal
+                                belum lewat. Dijeda bisa diaktifkan lagi kapan
+                                saja.
+                            </p>
+                            <InputError
+                                :message="form.errors.status"
+                                class="mt-1"
+                            />
+                        </div>
+
+                        <div>
+                            <label
+                                class="mb-1 block text-xs font-semibold text-sm-navy"
+                            >
+                                Banner campaign
+                            </label>
+                            <label
+                                class="flex h-[92px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-gray-300 bg-gray-50 transition-colors hover:border-sm-red/40"
+                            >
+                                <img
+                                    v-if="bannerPreview"
+                                    :src="bannerPreview"
+                                    alt="Pratinjau banner campaign"
+                                    class="h-full w-full object-cover"
+                                />
+                                <span
+                                    v-else
+                                    class="flex flex-col items-center gap-1 text-[10px] text-sm-card/55"
+                                >
+                                    <ImagePlus class="h-5 w-5" />
+                                    Pilih gambar (maks.
+                                    {{ bannerConfig.max_kb }} KB)
+                                </span>
+                                <input
+                                    type="file"
+                                    class="hidden"
+                                    :accept="accept"
+                                    @change="onBannerChange"
+                                />
+                            </label>
+                            <p
+                                v-if="bannerName"
+                                class="mt-1 truncate text-[10px] text-sm-card/60"
+                            >
+                                {{ bannerName }}
+                            </p>
+                            <p v-else class="mt-1 text-[10px] text-sm-card/50">
+                                Format:
+                                {{ bannerConfig.extensions.join(', ') }}
+                            </p>
+                            <InputError
+                                :message="form.errors.banner"
+                                class="mt-1"
+                            />
+                        </div>
+                    </div>
+                </section>
+
+                <!-- ================== Pengecualian ====================== -->
+                <section :class="sectionClass">
+                    <h3 :class="sectionTitleClass">Pengecualian</h3>
+                    <p class="mt-1 text-[10px] text-gray-400">
+                        Tulis kategori atau tema yang ingin dihindari, misalnya
+                        politik. Proposal yang termasuk pengecualian akan
+                        disembunyikan dari rekomendasi dengan alasan yang
+                        terlihat.
+                    </p>
+                    <div class="mt-3">
                         <label
-                            for="campaign-audience"
+                            for="campaign-exclusions"
                             class="mb-1 block text-xs font-semibold text-sm-navy"
                         >
-                            Target audiens
-                        </label>
-                        <input
-                            id="campaign-audience"
-                            v-model="form.target_audience"
-                            type="text"
-                            maxlength="500"
-                            :class="inputClass"
-                            placeholder="Gen Z, penggemar musik"
-                        />
-                        <InputError
-                            :message="form.errors.target_audience"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div class="sm:col-span-2">
-                        <label
-                            for="campaign-purpose"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Tujuan campaign
+                            Kategori / tema yang dihindari
                         </label>
                         <textarea
-                            id="campaign-purpose"
-                            v-model="form.purpose"
+                            id="campaign-exclusions"
+                            v-model="form.exclusions"
                             rows="2"
                             maxlength="1000"
                             :class="textareaClass"
-                            placeholder="Apa yang ingin dicapai dari campaign ini?"
+                            placeholder="Contoh: Politik, keagamaan"
                         ></textarea>
                         <InputError
-                            :message="form.errors.purpose"
+                            :message="form.errors.exclusions"
                             class="mt-1"
                         />
                     </div>
-
-                    <div>
-                        <label
-                            for="campaign-budget-min"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Anggaran minimum <span class="text-sm-red">*</span>
-                        </label>
-                        <input
-                            id="campaign-budget-min"
-                            v-model="form.budgetMin"
-                            type="number"
-                            min="0"
-                            :class="inputClass"
-                            placeholder="40000000"
-                        />
-                        <InputError
-                            :message="form.errors.budgetMin"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div>
-                        <label
-                            for="campaign-budget-max"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Anggaran maksimum <span class="text-sm-red">*</span>
-                        </label>
-                        <input
-                            id="campaign-budget-max"
-                            v-model="form.budgetMax"
-                            type="number"
-                            min="0"
-                            :class="inputClass"
-                            placeholder="120000000"
-                        />
-                        <InputError
-                            :message="form.errors.budgetMax"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div>
-                        <label
-                            for="campaign-start"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Tanggal mulai <span class="text-sm-red">*</span>
-                        </label>
-                        <input
-                            id="campaign-start"
-                            v-model="form.periodStart"
-                            type="date"
-                            :class="inputClass"
-                        />
-                        <InputError
-                            :message="form.errors.periodStart"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div>
-                        <label
-                            for="campaign-end"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Tanggal berakhir <span class="text-sm-red">*</span>
-                        </label>
-                        <input
-                            id="campaign-end"
-                            v-model="form.periodEnd"
-                            type="date"
-                            :class="inputClass"
-                        />
-                        <InputError
-                            :message="form.errors.periodEnd"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div>
-                        <label
-                            for="campaign-support"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Jenis dukungan
-                        </label>
-                        <input
-                            id="campaign-support"
-                            v-model="form.supportType"
-                            type="text"
-                            maxlength="150"
-                            :class="inputClass"
-                            placeholder="Dana & sampling produk"
-                        />
-                        <InputError
-                            :message="form.errors.supportType"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div>
-                        <label
-                            for="campaign-participant"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Perkiraan peserta
-                        </label>
-                        <input
-                            id="campaign-participant"
-                            v-model="form.estimatedParticipant"
-                            type="number"
-                            min="0"
-                            :class="inputClass"
-                            placeholder="15000"
-                        />
-                        <InputError
-                            :message="form.errors.estimatedParticipant"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div class="sm:col-span-2">
-                        <label
-                            for="campaign-benefits"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Benefit untuk event
-                        </label>
-                        <textarea
-                            id="campaign-benefits"
-                            v-model="form.benefits"
-                            rows="2"
-                            maxlength="2000"
-                            :class="textareaClass"
-                            placeholder="Apa yang didapat EO dari kolaborasi ini?"
-                        ></textarea>
-                        <InputError
-                            :message="form.errors.benefits"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div>
-                        <label
-                            for="campaign-status"
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Status
-                        </label>
-                        <select
-                            id="campaign-status"
-                            v-model="form.status"
-                            :class="inputClass"
-                        >
-                            <option value="draft">Draft</option>
-                            <option value="active">Aktif</option>
-                        </select>
-                        <p class="mt-1 text-[10px] text-sm-card/55">
-                            Campaign aktif akan tampil sebagai peluang
-                            sponsorship selama tanggal berakhir belum lewat.
-                        </p>
-                        <InputError
-                            :message="form.errors.status"
-                            class="mt-1"
-                        />
-                    </div>
-
-                    <div>
-                        <label
-                            class="mb-1 block text-xs font-semibold text-sm-navy"
-                        >
-                            Banner campaign
-                        </label>
-                        <label
-                            class="flex h-[92px] cursor-pointer items-center justify-center overflow-hidden rounded-lg border border-dashed border-gray-300 bg-gray-50 transition-colors hover:border-sm-red/40"
-                        >
-                            <img
-                                v-if="bannerPreview"
-                                :src="bannerPreview"
-                                alt="Pratinjau banner campaign"
-                                class="h-full w-full object-cover"
-                            />
-                            <span
-                                v-else
-                                class="flex flex-col items-center gap-1 text-[10px] text-sm-card/55"
-                            >
-                                <ImagePlus class="h-5 w-5" />
-                                Pilih gambar (maks.
-                                {{ bannerConfig.max_kb }} KB)
-                            </span>
-                            <input
-                                type="file"
-                                class="hidden"
-                                :accept="accept"
-                                @change="onBannerChange"
-                            />
-                        </label>
-                        <p
-                            v-if="bannerName"
-                            class="mt-1 truncate text-[10px] text-sm-card/60"
-                        >
-                            {{ bannerName }}
-                        </p>
-                        <p v-else class="mt-1 text-[10px] text-sm-card/50">
-                            Format: {{ bannerConfig.extensions.join(', ') }}
-                        </p>
-                        <InputError
-                            :message="form.errors.banner"
-                            class="mt-1"
-                        />
-                    </div>
-                </div>
+                </section>
 
                 <DialogFooter class="gap-2 border-t border-gray-100 pt-4">
                     <button

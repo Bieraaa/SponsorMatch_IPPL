@@ -166,7 +166,9 @@ class ProposalService
      */
     public function statusCounts(User $user, string $search = ''): array
     {
-        $query = DB::table('proposal as p')->where('p.idUser', $user->id);
+        $query = DB::table('proposal as p')
+            ->where('p.idUser', $user->id)
+            ->whereNull('p.deleteAt');
 
         $search = trim($search);
 
@@ -228,6 +230,7 @@ class ProposalService
 
         $rows = DB::table('proposal as p')
             ->where('p.idUser', $user->id)
+            ->whereNull('p.deleteAt')
             ->selectRaw("CASE
                 WHEN ({$base}) = 'waiting' THEN (
                     CASE WHEN EXISTS (
@@ -303,6 +306,7 @@ class ProposalService
     {
         $rows = DB::table('proposal as p')
             ->where('p.idUser', $user->id)
+            ->whereNull('p.deleteAt')
             ->whereExists(function ($query) use ($from, $to) {
                 $query->select(DB::raw(1))
                     ->from('trackingpipeline as t')
@@ -471,6 +475,7 @@ class ProposalService
             ->join('users as u', 'u.id', '=', 't.company_user_id')
             ->leftJoin('company_profiles as cp', 'cp.idUser', '=', 'u.id')
             ->where('p.idUser', $user->id)
+            ->whereNull('p.deleteAt')
             ->where('t.idProposal', $proposalId)
             ->whereBetween('t.createdAt', [$from, $to])
             ->orderByDesc('t.createdAt')
@@ -508,6 +513,7 @@ class ProposalService
         $rows = DB::table('trackingpipeline as t')
             ->join('proposal as p', 'p.idProposal', '=', 't.idProposal')
             ->where('p.idUser', $user->id)
+            ->whereNull('p.deleteAt')
             ->when($proposalId !== null, fn ($query) => $query->where('t.idProposal', $proposalId))
             ->whereNotNull($dateColumn)
             ->whereBetween($dateColumn, [$from, $to])
@@ -694,6 +700,7 @@ class ProposalService
         $company = $tracking?->company;
         $profile = $company?->companyProfile;
         $documentPath = (string) $proposal->file_path;
+        $accepted = $this->hasAcceptedCollaboration($proposal);
 
         return [
             'id' => $proposal->idProposal,
@@ -707,6 +714,10 @@ class ProposalService
             'eventEndDate' => $proposal->end_date?->format('Y-m-d'),
             'eventEnded' => $this->eventEnded($proposal),
             'canSendMore' => $this->canSendMore($proposal),
+            'canDelete' => ! $accepted,
+            'deleteBlockedReason' => $accepted
+                ? 'Proposal tidak bisa dihapus karena sudah diterima atau sedang berjalan sebagai kolaborasi.'
+                : null,
             'sponsorName' => $profile?->companyName ?? $company?->name,
             'sponsorIndustry' => $profile?->industry,
             'sponsorInitials' => $this->initials($profile?->companyName ?? $company?->name ?? '?'),
@@ -717,6 +728,14 @@ class ProposalService
             'canFollowUp' => $tracking !== null && $this->followUpAction($tracking) !== null,
             'documentAvailable' => $documentPath !== '' && Storage::disk('local')->exists($documentPath),
         ];
+    }
+
+    public function hasAcceptedCollaboration(Proposal $proposal): bool
+    {
+        return $proposal->trackings->contains(function (TrackingPipeline $tracking): bool {
+            return in_array($tracking->stage, ['deal', 'waiting_report', 'done'], true)
+                || $tracking->offers->contains(fn (Offer $offer) => $offer->status === 'accepted');
+        });
     }
 
     /**
@@ -815,6 +834,7 @@ class ProposalService
                 'status' => $offer?->status,
                 'benefits' => $this->splitBenefits($proposal->benefits),
             ],
+            'events' => app(ProposalEventService::class)->summary($proposal),
             'document' => [
                 'fileName' => $documentPath === '' ? '-' : basename($documentPath),
                 'path' => $documentPath,
@@ -834,6 +854,10 @@ class ProposalService
                 'hasReport' => $tracking?->report !== null,
                 'canFollowUp' => $tracking !== null && $this->followUpAction($tracking) !== null,
                 'canSendMore' => $this->canSendMore($proposal),
+                'canDelete' => ! $this->hasAcceptedCollaboration($proposal),
+                'deleteBlockedReason' => $this->hasAcceptedCollaboration($proposal)
+                    ? 'Proposal tidak bisa dihapus karena sudah diterima atau sedang berjalan sebagai kolaborasi.'
+                    : null,
                 'trackingId' => $tracking?->idTracking,
             ],
         ];

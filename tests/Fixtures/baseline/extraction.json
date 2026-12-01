@@ -1,0 +1,80 @@
+{
+    "fixture": "synthetic",
+    "network": false,
+    "gemini_mode": "disabled",
+    "rupiah_parser": {
+        "correct": 7,
+        "total": 7,
+        "accuracy": 1
+    },
+    "date_parser": {
+        "correct": 6,
+        "total": 6,
+        "accuracy": 1
+    },
+    "field_accuracy": {
+        "correct": 13,
+        "total": 13,
+        "accuracy": 1,
+        "per_field": {
+            "title": {
+                "correct": 2,
+                "total": 2
+            },
+            "location": {
+                "correct": 1,
+                "total": 1
+            },
+            "target_audience": {
+                "correct": 1,
+                "total": 1
+            },
+            "start_date": {
+                "correct": 1,
+                "total": 1
+            },
+            "end_date": {
+                "correct": 1,
+                "total": 1
+            },
+            "budget_min": {
+                "correct": 2,
+                "total": 2
+            },
+            "budget_max": {
+                "correct": 2,
+                "total": 2
+            },
+            "total_budget": {
+                "correct": 1,
+                "total": 1
+            },
+            "period_start": {
+                "correct": 1,
+                "total": 1
+            },
+            "period_end": {
+                "correct": 1,
+                "total": 1
+            }
+        }
+    },
+    "fund_accuracy": {
+        "total_budget_correct": 1,
+        "total_budget_total": 1,
+        "series_correct": 2,
+        "series_total": 2
+    },
+    "event_recall": {
+        "found": 2,
+        "expected": 2,
+        "recall": 1
+    },
+    "ungrounded_fields": {
+        "ambiguous": 0,
+        "valued": 22,
+        "percent": 0
+    },
+    "fund_warning_present": true,
+    "injection_field_dropped": true
+}

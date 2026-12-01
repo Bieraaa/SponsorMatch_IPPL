@@ -9,7 +9,9 @@ import CampaignFormModal from '@/components/company/CampaignFormModal.vue';
 import { destroy, status as updateStatus } from '@/routes/company/campaigns';
 import type {
     CampaignCategoryOption,
+    CampaignObjectiveOption,
     CampaignStats,
+    CampaignTaxonomyOption,
     CompanyCampaign,
     UploadConfig,
 } from '@/types/company';
@@ -24,6 +26,8 @@ import type {
 const props = defineProps<{
     campaigns: CompanyCampaign[];
     categories: CampaignCategoryOption[];
+    objectiveOptions: CampaignObjectiveOption[];
+    taxonomyOptions: CampaignTaxonomyOption[];
     stats: CampaignStats;
     bannerConfig: UploadConfig;
     pdfMaxKb: number;
@@ -63,6 +67,14 @@ const statCards = computed(() => [
         hint: 'Belum ditayangkan ke Event Organizer',
     },
     {
+        key: 'paused',
+        label: 'Campaign dijeda',
+        value: props.stats.paused,
+        icon: FileText,
+        circle: 'bg-[#8B7BB8]',
+        hint: 'Ditunda sementara, bisa diaktifkan lagi',
+    },
+    {
         key: 'proposals',
         label: 'Proposal masuk',
         value: props.stats.proposals,
@@ -84,7 +96,7 @@ function openEdit(campaign: CompanyCampaign): void {
 
 function changeStatus(
     campaign: CompanyCampaign,
-    status: 'active' | 'draft' | 'close',
+    status: 'active' | 'draft' | 'paused' | 'close',
 ): void {
     busyId.value = campaign.id;
 
@@ -281,6 +293,8 @@ onMounted(() => {
             v-model:open="modalOpen"
             :campaign="editing"
             :categories="categories"
+            :objective-options="objectiveOptions"
+            :taxonomy-options="taxonomyOptions"
             :banner-config="bannerConfig"
             :pdf-max-kb="pdfMaxKb"
         />

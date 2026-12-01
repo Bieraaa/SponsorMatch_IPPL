@@ -17,8 +17,18 @@ use Illuminate\Support\Facades\Storage;
  * Campaign bersifat OPSIONAL: perusahaan tetap bisa muncul di rekomendasi
  * EO hanya dengan profil perusahaan.
  *
- * Hanya campaign berstatus `active` yang belum melewati `periodEnd` dan
- * belum dihapus (`deleteAt`) yang dianggap sebagai peluang aktif.
+ * Status tersimpan: `draft`, `active`, `paused`, `close`. Nilai `close`
+ * dipertahankan demi data lama dan ditampilkan sebagai "Selesai". Campaign
+ * `active` yang sudah melewati `periodEnd` juga DIBACA sebagai `ended`
+ * tanpa scheduler (lihat `effectiveStatus()`).
+ *
+ * CATATAN KOLOM
+ * -------------
+ * `file_path` adalah kolon lama yang DIPAKAI ULANG sebagai berkas BRIEF
+ * campaign (dokumen penjelas kebutuhan sponsorship). Kolom ini menjadi
+ * sumber ekstraksi campaign; `banner_path` tetap terpisah untuk gambar
+ * banner. Form menyebut berkas ini `brief_document` tetapi yang tersimpan
+ * di database adalah `file_path`.
  *
  * @property int $idCampaign
  * @property int $idUser
@@ -30,11 +40,17 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $target_audience
  * @property int $budgetMin
  * @property int $budgetMax
+ * @property int|null $total_budget
+ * @property array<int, string>|null $objectives
+ * @property array<int, string>|null $event_categories
+ * @property array<int, string>|null $regions
+ * @property string|null $desired_benefits
+ * @property string|null $exclusions
  * @property string $supportType
  * @property int $estimatedParticipant
  * @property Carbon $periodStart
  * @property Carbon $periodEnd
- * @property string $file_path
+ * @property string $file_path berkas brief campaign (dulunya kolom dokumen umum)
  * @property string|null $banner_path
  * @property string $status
  * @property Carbon|null $deleteAt
@@ -45,11 +61,17 @@ use Illuminate\Support\Facades\Storage;
     'title',
     'description',
     'purpose',
-    'benefits',
+    'objectives',
     'target_audience',
+    'event_categories',
     'budgetMin',
     'budgetMax',
+    'total_budget',
+    'regions',
+    'desired_benefits',
+    'exclusions',
     'supportType',
+    'benefits',
     'estimatedParticipant',
     'periodStart',
     'periodEnd',
@@ -60,6 +82,34 @@ use Illuminate\Support\Facades\Storage;
 ])]
 class Campaign extends Model
 {
+    public const STATUS_DRAFT = 'draft';
+
+    public const STATUS_ACTIVE = 'active';
+
+    public const STATUS_PAUSED = 'paused';
+
+    public const STATUS_CLOSED = 'close';
+
+    public const STATUS_ENDED = 'ended';
+
+    /** @var array<int, string> */
+    public const STATUSES = [
+        self::STATUS_DRAFT,
+        self::STATUS_ACTIVE,
+        self::STATUS_PAUSED,
+        self::STATUS_CLOSED,
+    ];
+
+    /** Tujuan yang diizinkan (dapat dipilih lebih dari satu). */
+    public const OBJECTIVES = [
+        'brand_awareness' => 'Brand awareness',
+        'lead_generation' => 'Lead generation',
+        'penjualan' => 'Penjualan / sampling produk',
+        'csr' => 'CSR',
+        'employer_branding' => 'Employer branding',
+        'edukasi_pasar' => 'Edukasi pasar',
+    ];
+
     protected $table = 'campaign';
 
     protected $primaryKey = 'idCampaign';
@@ -76,6 +126,10 @@ class Campaign extends Model
         return [
             'budgetMin' => 'integer',
             'budgetMax' => 'integer',
+            'total_budget' => 'integer',
+            'objectives' => 'array',
+            'event_categories' => 'array',
+            'regions' => 'array',
             'estimatedParticipant' => 'integer',
             'periodStart' => 'date',
             'periodEnd' => 'date',
@@ -100,9 +154,43 @@ class Campaign extends Model
     public function scopeActive(Builder $query): Builder
     {
         return $query
-            ->where('status', 'active')
+            ->where('status', self::STATUS_ACTIVE)
             ->whereNull('deleteAt')
             ->whereDate('periodEnd', '>=', now()->toDateString());
+    }
+
+    /**
+     * Status yang DIBACA pengguna, tanpa mengubah data tersimpan.
+     *
+     * `close` tetap dipertahankan di database tetapi dilaporkan `ended`,
+     * begitu pula `active` yang sudah melewati `periodEnd`.
+     */
+    public function effectiveStatus(): string
+    {
+        if ($this->status === self::STATUS_CLOSED || ($this->status === self::STATUS_ACTIVE && $this->hasEnded())) {
+            return self::STATUS_ENDED;
+        }
+
+        return $this->status;
+    }
+
+    /**
+     * Label UI. `close`/kedaluwarsa sengaja ditampilkan sebagai "Selesai".
+     */
+    public function statusLabel(): string
+    {
+        return match ($this->effectiveStatus()) {
+            self::STATUS_ACTIVE => 'Aktif',
+            self::STATUS_PAUSED => 'Dijeda',
+            self::STATUS_ENDED => 'Selesai',
+            default => 'Draft',
+        };
+    }
+
+    public function hasEnded(): bool
+    {
+        return $this->periodEnd !== null
+            && $this->periodEnd->copy()->endOfDay()->isPast();
     }
 
     /**
@@ -110,10 +198,8 @@ class Campaign extends Model
      */
     public function isActive(): bool
     {
-        return $this->status === 'active'
-            && $this->deleteAt === null
-            && $this->periodEnd !== null
-            && $this->periodEnd->endOfDay()->isFuture();
+        return $this->effectiveStatus() === self::STATUS_ACTIVE
+            && $this->deleteAt === null;
     }
 
     /**
@@ -131,6 +217,15 @@ class Campaign extends Model
         }
 
         return Storage::disk('public')->url($this->banner_path);
+    }
+
+    /**
+     * Nama berkas brief (kolom lama `file_path` dipakai ulang sebagai
+     * sumber ekstraksi; `banner_path` tetap terpisah).
+     */
+    public function briefDocumentName(): ?string
+    {
+        return filled($this->file_path) ? basename((string) $this->file_path) : null;
     }
 
     /**

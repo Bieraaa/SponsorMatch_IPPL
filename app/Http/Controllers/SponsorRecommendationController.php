@@ -3,12 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Campaign;
-use App\Models\Post;
 use App\Models\Proposal;
 use App\Models\SponsorMatch;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyPresenter;
+use App\Services\RecommendationRankingService;
+use App\Services\RecommendationScoringService;
 use App\Services\SponsorMatchingService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -22,8 +23,8 @@ use Inertia\Response;
  * Halaman "Rekomendasi Sponsor" untuk Event Organizer.
  *
  * Alur:
- *   proposal EO → pre-filter (SponsorMatchingService) → Gemini →
- *   validasi → simpan di `matches` → tampilkan 6 per halaman.
+ *   proposal EO → pre-filter (SponsorMatchingService) → skor aturan
+ *   deterministik → simpan di `matches` → tampilkan 6 per halaman.
  *
  * Halaman TIDAK memuat seluruh hasil ke frontend: pagination dilakukan
  * di server (LengthAwarePaginator) dan hanya 6 kartu yang dikirim.
@@ -32,6 +33,8 @@ class SponsorRecommendationController extends Controller
 {
     public function __construct(
         private readonly SponsorMatchingService $matching,
+        private readonly RecommendationScoringService $scoring,
+        private readonly RecommendationRankingService $ranking,
     ) {}
 
     public function index(Request $request): Response
@@ -59,7 +62,7 @@ class SponsorRecommendationController extends Controller
         $requestedId = (int) $request->query('proposal', 0);
         $proposal = $proposals->firstWhere('idProposal', $requestedId) ?? $proposals->first();
 
-        $ai = $proposal !== null
+        $recommendationStatus = $proposal !== null
             ? $this->matching->ensure($proposal)
             : ['generated' => false, 'message' => null];
 
@@ -93,8 +96,7 @@ class SponsorRecommendationController extends Controller
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
             ],
-            'ai' => $ai,
-            'latestPosts' => $this->latestPosts(),
+            'recommendation_status' => $recommendationStatus,
         ]);
     }
 
@@ -121,7 +123,7 @@ class SponsorRecommendationController extends Controller
         Inertia::flash('toast', [
             'type' => $result['generated'] ? 'success' : 'error',
             'message' => $result['generated']
-                ? 'Rekomendasi berhasil diperbarui dengan analisis AI.'
+                ? 'Rekomendasi berhasil dihitung ulang berdasarkan aturan pencocokan.'
                 : ($result['message'] ?? 'Rekomendasi berhasil diperbarui.'),
         ]);
 
@@ -138,18 +140,28 @@ class SponsorRecommendationController extends Controller
         $matches = SponsorMatch::query()
             ->where('direction', SponsorMatch::DIRECTION_EO_TO_COMPANY)
             ->where('idProposal', $proposal->idProposal)
-            ->orderByDesc('score')
-            ->orderBy('idMatches')
             ->get();
 
         if ($matches->isEmpty()) {
             return collect();
         }
 
+        // Urutan dalam pita seri memakai benih stabil yang sama saat generate.
+        $ordered = $this->ranking->rank($matches->map(fn (SponsorMatch $match): array => [
+            'idMatches' => (int) $match->idMatches,
+            'company_id' => (int) $match->company_user_id,
+            'score' => (int) $match->score,
+        ])->all());
+        $byId = $matches->keyBy('idMatches');
+        $matches = collect(array_column($ordered, 'idMatches'))
+            ->map(fn (int $id) => $byId->get($id))
+            ->filter()
+            ->values();
+
         $companies = User::query()
+            ->visible()
             ->whereIn('id', $matches->pluck('company_user_id')->unique()->all())
             ->where('role', 'sponsor')
-            ->where('isActive', true)
             ->with(['companyProfile.categories'])
             ->get()
             ->keyBy('id');
@@ -186,6 +198,19 @@ class SponsorRecommendationController extends Controller
                 );
 
                 $source = $campaign !== null ? 'campaign' : 'profile';
+                $legacy = $match->isLegacy();
+                $profileFallback = $source !== 'campaign' && $activeCampaigns->isEmpty();
+                $explanation = $legacy
+                    ? $match->maskedExplanation()
+                    : [
+                        'reason' => $match->reason,
+                        'factors' => $this->scoring->calculatedFactors($match->factors ?? []),
+                        'data_less' => $this->scoring->dataLessFromFactors($match->factors ?? []),
+                        'explanation' => $this->scoring->explanationFromFactors($match->factors ?? []),
+                        'event_scores' => $match->event_scores ?? [],
+                        'partial_sponsorship' => $match->partial_sponsorship,
+                        'legacy_explanation' => false,
+                    ];
 
                 $fundingMin = $profile->sponsorship_min ?? $campaign?->budgetMin;
                 $fundingMax = $profile->sponsorship_max ?? $campaign?->budgetMax;
@@ -202,14 +227,22 @@ class SponsorRecommendationController extends Controller
                     'description' => $profile->description,
                     'rating' => $company->rating,
                     'score' => (int) $match->score,
+                    'level' => $this->scoring->level((int) $match->score),
+                    'data_less' => $explanation['data_less'],
                     'source' => $source,
                     'source_label' => $source === 'campaign'
                         ? 'Berdasarkan Campaign'
-                        : 'Berdasarkan Profil',
+                        : ($profileFallback ? 'Berdasarkan profil (lebih kasar)' : 'Berdasarkan Profil'),
+                    'profile_fallback' => $profileFallback,
                     'funding_min' => $fundingMin,
                     'funding_max' => $fundingMax,
-                    'reason' => $match->reason,
-                    'factors' => $match->factors ?? [],
+                    'reason' => $explanation['reason'],
+                    'factors' => $explanation['factors'],
+                    'explanation' => $explanation['explanation'],
+                    'event_scores' => $explanation['event_scores'],
+                    'partial_sponsorship' => $explanation['partial_sponsorship'],
+                    'legacy_explanation' => $explanation['legacy_explanation'],
+                    'slot_label' => $match->slot_label,
                     'campaign' => $campaign !== null
                         ? CompanyPresenter::campaign($campaign)
                         : null,
@@ -230,25 +263,5 @@ class SponsorRecommendationController extends Controller
             })
             ->filter()
             ->values();
-    }
-
-    /**
-     * Postingan terbaru untuk panel kanan.
-     *
-     * @return array<int, array<string, mixed>>
-     */
-    private function latestPosts(): array
-    {
-        return Post::query()
-            ->visible()
-            ->whereHas('user', fn ($author) => $author->where('isActive', true))
-            ->with(['user.companyProfile'])
-            ->orderByDesc('createdAt')
-            ->orderByDesc('idPost')
-            ->limit(4)
-            ->get()
-            ->map(fn (Post $post) => CompanyPresenter::post($post))
-            ->values()
-            ->all();
     }
 }

@@ -3,6 +3,7 @@
 namespace App\Services;
 
 use App\Models\Kategori;
+use App\Models\ProposalEvent;
 use Carbon\CarbonImmutable;
 use Illuminate\Support\Str;
 use Smalot\PdfParser\Parser;
@@ -38,21 +39,38 @@ class PdfProposalExtractor
     /** Batas panjang teks yang dipakai untuk pencarian. */
     private const MAX_TEXT = 60000;
 
-    /** Nama bulan Indonesia + Inggris → angka. */
+    /** Nama bulan Indonesia + Inggris (singkatan & lengkap) → angka. */
     private const MONTHS = [
-        'januari' => 1, 'jan' => 1,
-        'februari' => 2, 'feb' => 2, 'pebruari' => 2,
-        'maret' => 3, 'mar' => 3,
+        'januari' => 1, 'january' => 1, 'jan' => 1,
+        'februari' => 2, 'february' => 2, 'feb' => 2, 'pebruari' => 2,
+        'maret' => 3, 'march' => 3, 'mar' => 3,
         'april' => 4, 'apr' => 4,
         'mei' => 5, 'may' => 5,
-        'juni' => 6, 'jun' => 6,
-        'juli' => 7, 'jul' => 7,
-        'agustus' => 8, 'agu' => 8, 'agt' => 8, 'aug' => 8,
+        'juni' => 6, 'june' => 6, 'jun' => 6,
+        'juli' => 7, 'july' => 7, 'jul' => 7,
+        'agustus' => 8, 'august' => 8, 'agu' => 8, 'agt' => 8, 'aug' => 8,
         'september' => 9, 'sep' => 9, 'sept' => 9,
-        'oktober' => 10, 'okt' => 10, 'oct' => 10,
+        'oktober' => 10, 'october' => 10, 'okt' => 10, 'oct' => 10,
         'november' => 11, 'nov' => 11,
-        'desember' => 12, 'des' => 12, 'dec' => 12,
+        'desember' => 12, 'december' => 12, 'des' => 12, 'dec' => 12,
     ];
+
+    /** Pengali singkatan mata uang lokal. */
+    private const AMOUNT_MULTIPLIERS = [
+        'miliar' => 1_000_000_000,
+        'milyar' => 1_000_000_000,
+        'juta' => 1_000_000,
+        'jt' => 1_000_000,
+        // "M" di sini mengikuti konvensi fixture Indonesia: M = miliar.
+        'm' => 1_000_000_000,
+        'ribu' => 1_000,
+        'rb' => 1_000,
+    ];
+
+    /** Tahun yang masih masuk akal untuk dokumen sponsorship. */
+    private const MIN_YEAR = 2000;
+
+    private const MAX_YEAR = 2100;
 
     /**
      * Baca PDF dan kembalikan nilai form yang berhasil dikenali.
@@ -136,11 +154,146 @@ class PdfProposalExtractor
             $fields['end_date'] = $end;
         }
 
+        // Rangkaian acara bersifat OPSIONAL. Hanya bagian yang benar-benar
+        // tertulis di dokumen yang dikembalikan sebagai usulan.
+        $events = $this->events($text);
+
+        if ($events !== []) {
+            $fields['events'] = $events;
+        }
+
         return [
             'fields' => $fields,
             'filled' => $this->labelsFor(array_keys($fields)),
             'textLength' => mb_strlen($text),
         ];
+    }
+
+    /**
+     * Ekstraksi campaign/brief dengan parser lokal (cadangan saat Gemini mati).
+     *
+     * Mengembalikan field KANONIK yang dipakai PdfExtractionService, bukan
+     * langsung kunci form, supaya aturan taksonomi tetap satu tempat.
+     *
+     * @return array<string, mixed>
+     */
+    public function campaign(string $text): array
+    {
+        $data = [];
+
+        $title = $this->firstLabelValue($text, ['judul', 'judul campaign', 'nama campaign', 'title']);
+
+        if ($title !== null) {
+            $data['title'] = $title;
+        }
+
+        foreach ([
+            'purpose' => ['tujuan', 'purpose', 'objective', 'tujuan campaign'],
+            'target_audience' => ['target audiens', 'target audience', 'audiens', 'target peserta'],
+            'target_location' => ['lokasi target', 'target lokasi', 'target location'],
+            'regions' => ['wilayah', 'region', 'regions'],
+            'support_type' => ['jenis dukungan', 'support type', 'bentuk dukungan'],
+            'desired_benefits' => ['benefit yang diinginkan', 'benefit sponsor', 'benefit', 'benefits'],
+            'exclusions' => ['pengecualian', 'exclusion', 'exclusions', 'tidak diterima'],
+        ] as $key => $labels) {
+            $value = $this->firstLabelValue($text, $labels);
+
+            if ($value !== null) {
+                $data[$key] = $value;
+            }
+        }
+
+        $category = $this->firstLabelValue($text, ['kategori', 'kategori campaign', 'category']);
+
+        if ($category !== null) {
+            $data['category'] = $category;
+        }
+
+        [$min, $max] = $this->budget($text);
+
+        if ($min !== null) {
+            $data['budget_min'] = $min;
+        }
+
+        if ($max !== null) {
+            $data['budget_max'] = $max;
+        }
+
+        $total = $this->parseAmounts(
+            $this->firstLabelValue($text, ['total anggaran', 'total budget', 'anggaran total']) ?? '',
+        );
+
+        if ($total !== []) {
+            $data['total_budget'] = $total[0];
+        }
+
+        [$start, $end] = $this->period($text);
+
+        if ($start !== null) {
+            $data['period_start'] = $start;
+        }
+
+        if ($end !== null) {
+            $data['period_end'] = $end;
+        }
+
+        return $data;
+    }
+
+    /**
+     * Teks per halaman (1-indexed) untuk kutipan sumber + nomor halaman.
+     *
+     * @return array<int, string>
+     */
+    public function pages(string $absolutePath): array
+    {
+        try {
+            $pages = (new Parser)->parseFile($absolutePath)->getPages();
+        } catch (Throwable) {
+            return [];
+        }
+
+        $result = [];
+
+        foreach ($pages as $index => $page) {
+            $result[$index + 1] = $this->normalize($page->getText());
+        }
+
+        return $result;
+    }
+
+    /**
+     * Semua jumlah uang yang dikenali dari teks Mentah, dipakai pemverifikasi
+     * angka Gemini (termasuk "500 juta", "1,5 miliar", "IDR 500.000.000").
+     *
+     * @return array<int, int>
+     */
+    public function parseAmounts(string $text): array
+    {
+        preg_match_all($this->amountPattern(), $text, $matches);
+
+        $amounts = [];
+
+        foreach ($matches[1] as $index => $raw) {
+            $suffix = mb_strtolower((string) ($matches[2][$index] ?? ''));
+            $value = $this->parseAmount($raw, $suffix);
+
+            if ($value !== null && $value > 0) {
+                $amounts[] = $value;
+            }
+        }
+
+        return array_values(array_unique($amounts));
+    }
+
+    /**
+     * Tanggal yang dikenali; dipakai pemverifikasi tanggal Gemini.
+     *
+     * @return array<int, string>
+     */
+    public function parseDates(string $text): array
+    {
+        return $this->datesIn($text);
     }
 
     /**
@@ -154,6 +307,18 @@ class PdfProposalExtractor
     }
 
     /**
+     * Jumlah halaman PDF. Dipakai pembatas ekstraksi eksternal.
+     */
+    public function pageCount(string $absolutePath): int
+    {
+        try {
+            return count((new Parser)->parseFile($absolutePath)->getPages());
+        } catch (Throwable) {
+            return 0;
+        }
+    }
+
+    /**
      * Ambil teks dari PDF.
      */
     private function readText(string $absolutePath): string
@@ -161,9 +326,15 @@ class PdfProposalExtractor
         $parser = new Parser;
         $document = $parser->parseFile($absolutePath);
 
-        // Rapikan spasi ganda & banyak baris kosong supaya regex label
-        // tidak "pecah" karena layout PDF yang berantakan.
-        $text = $document->getText();
+        return $this->normalize($document->getText());
+    }
+
+    /**
+     * Rapikan spasi ganda & banyak baris kosong supaya regex label tidak
+     * "pecah" karena layout PDF yang berantakan.
+     */
+    private function normalize(string $text): string
+    {
         $text = str_replace(["\r\n", "\r", "\u{00A0}"], "\n", $text);
         $text = preg_replace('/[ \t]+/u', ' ', $text) ?? $text;
 
@@ -223,7 +394,7 @@ class PdfProposalExtractor
             return null;
         }
 
-        $items = preg_split('/\n|•|·|\u{2022}|;/u', $raw) ?: [];
+        $items = preg_split('/\n|[•·;]/u', $raw) ?: [];
 
         $items = collect($items)
             ->map(fn (string $item) => $this->clean(preg_replace('/^\s*(?:[-*–]|\d+[.)])\s*/u', '', $item) ?? ''))
@@ -243,11 +414,8 @@ class PdfProposalExtractor
         // 1. Baris berlabel: "Anggaran : Rp50.000.000 - Rp150.000.000".
         $line = $this->firstLabelValue($text, ['anggaran', 'budget', 'dana', 'nilai sponsorship', 'kebutuhan dana']);
 
-        $source = $line ?? $text;
-
-        if (preg_match_all('/(?:rp\.?\s*)?(\d[\d.,]{3,})/iu', $source, $matches)) {
-            $numbers = collect($matches[1])
-                ->map(fn (string $number) => $this->toNumber($number))
+        if ($line !== null) {
+            $numbers = collect($this->parseAmounts($line))
                 ->filter(fn (int $number) => $number >= 1000)
                 ->values();
 
@@ -259,7 +427,67 @@ class PdfProposalExtractor
             }
         }
 
+        // 2. Tanpa label: hanya pertimbangkan baris yang memang berbicara
+        //    tentang uang supaya tanggal tidak salah dibaca sebagai anggaran.
+        $moneyLines = collect(preg_split('/\n/u', $text) ?: [])
+            ->filter(fn (string $row) => preg_match(
+                '/(?:rp\.?|idr|anggaran|budget|dana|juta|jt|miliar|m\b)/iu',
+                $row,
+            ) === 1)
+            ->implode("\n");
+
+        $numbers = collect($this->parseAmounts($moneyLines))
+            ->filter(fn (int $number) => $number >= 1000)
+            ->values();
+
+        if ($numbers->isNotEmpty()) {
+            $min = (int) $numbers->first();
+            $max = (int) ($numbers->get(1) ?? $min);
+
+            return [$min, max($min, $max)];
+        }
+
         return [null, null];
+    }
+
+    /**
+     * Pola angka mata uang: "500.000.000", "1,5", "500 juta", "1.5 M", ...
+     */
+    private function amountPattern(): string
+    {
+        return '/(?:rp\.?\s*|idr\.?\s*)?(\d{1,3}(?:[.,]\d{3})+|\d+(?:[.,]\d{1,2})?)'
+            .'\s*(miliar|milyar|juta|jt|m|ribu|rb)?\b/iu';
+    }
+
+    /**
+     * Konversi satu temuan angka menjadi rupiah bulat.
+     */
+    private function parseAmount(string $raw, string $suffix): ?int
+    {
+        $suffix = mb_strtolower(trim($suffix));
+
+        if ($suffix !== '' && ! isset(self::AMOUNT_MULTIPLIERS[$suffix])) {
+            return null;
+        }
+
+        // "1,5" dan "1.5" sebelum pengali = desimal; "500.000.000" tidak.
+        $normalized = $suffix !== ''
+            ? str_replace(',', '.', $raw)
+            : preg_replace('/\D/', '', $raw);
+
+        if (! is_string($normalized) || $normalized === '') {
+            return null;
+        }
+
+        if ($suffix !== '' && ! preg_match('/^\d+(?:\.\d{1,2})?$/', $normalized)) {
+            return null;
+        }
+
+        if ($suffix !== '') {
+            return (int) round(((float) $normalized) * self::AMOUNT_MULTIPLIERS[$suffix]);
+        }
+
+        return (int) $normalized;
     }
 
     /**
@@ -292,6 +520,265 @@ class PdfProposalExtractor
     }
 
     /**
+     * Ekstrak rangkaian acara dari bagian "Rangkaian Acara" / "Event Series".
+     *
+     * Setiap baris boleh memakai format:
+     *   "1. Opening | Jenis: opening | Jadwal: 12 Maret 2027 | Lokasi: Aula |
+     *    Peserta: 500 | Dana: Rp 80.000.000 | Benefit Sponsor: Logo"
+     *
+     * Hanya field yang benar-benar tertulis yang dikembalikan.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    public function events(string $text): array
+    {
+        $section = $this->eventSection($text);
+
+        if ($section === null) {
+            return [];
+        }
+
+        $events = [];
+
+        foreach ($this->eventRows($section) as $index => $row) {
+            // RAB (venue, konsumsi, honor, dst.) bukan rangkaian acara.
+            if ($this->looksLikeBudgetLine($row)) {
+                continue;
+            }
+
+            $parts = preg_split('/\s*[|;]\s*/u', $row) ?: [];
+            $title = $this->clean((string) array_shift($parts));
+
+            if ($title === '') {
+                continue;
+            }
+
+            $event = ['title' => $title, 'sort_order' => $index];
+
+            foreach ($parts as $part) {
+                if (! preg_match('/^\s*([^:]{2,40})\s*[:\-–]\s*(.+)$/u', (string) $part, $pair)) {
+                    continue;
+                }
+
+                $label = Str::lower(Str::ascii(trim($pair[1])));
+                $value = $this->clean($pair[2]);
+
+                if (str_contains($label, 'jenis') || str_contains($label, 'type')) {
+                    $type = $this->eventType($value);
+
+                    if ($type !== null) {
+                        $event['type'] = $type;
+                    }
+
+                    continue;
+                }
+
+                if (str_contains($label, 'jadwal') || str_contains($label, 'tanggal') || str_contains($label, 'schedule') || str_contains($label, 'date')) {
+                    $dates = $this->datesIn($value);
+
+                    if ($dates !== []) {
+                        $event['starts_at'] = $dates[0];
+                        $event['ends_at'] = $dates[1] ?? null;
+                    }
+
+                    continue;
+                }
+
+                if (str_contains($label, 'lokasi') || str_contains($label, 'location') || str_contains($label, 'tempat')) {
+                    if ($value !== '') {
+                        $event['location'] = mb_substr($value, 0, 150);
+                    }
+
+                    continue;
+                }
+
+                if (str_contains($label, 'peserta') || str_contains($label, 'participant') || str_contains($label, 'audiens')) {
+                    $digits = preg_replace('/\D/', '', $value) ?? '';
+
+                    if ($digits !== '') {
+                        $event['expected_participants'] = (int) $digits;
+                    }
+
+                    continue;
+                }
+
+                if (str_contains($label, 'dana') || str_contains($label, 'anggaran') || str_contains($label, 'budget')) {
+                    $amounts = $this->parseAmounts($value);
+
+                    if ($amounts !== []) {
+                        $event['budget_needed'] = $amounts[0];
+                    }
+
+                    continue;
+                }
+
+                if (str_contains($label, 'benefit') || str_contains($label, ' hak ') || str_contains($label, 'fasilitas')) {
+                    if ($value !== '') {
+                        $event['sponsor_benefits'] = mb_substr($value, 0, 500);
+                    }
+                }
+            }
+
+            $events[] = $event;
+        }
+
+        return array_slice($events, 0, max(1, (int) config('sponsormatch.proposal_events.max', 20)));
+    }
+
+    /**
+     * Ambil isi bagian rangkaian acara, atau null bila tidak ada.
+     */
+    private function eventSection(string $text): ?string
+    {
+        $titles = collect(config('sponsormatch.proposal_events.section_titles', []))
+            ->map(fn ($title) => preg_quote((string) $title, '/'))
+            ->implode('|');
+        $budgets = collect(config('sponsormatch.proposal_events.budget_titles', []))
+            ->map(fn ($title) => preg_quote((string) $title, '/'))
+            ->implode('|');
+
+        if ($titles === '') {
+            return null;
+        }
+
+        $stop = $budgets === ''
+            ? ''
+            : '\n\s*(?:'.$budgets.')\b|';
+
+        $pattern = '/(?:^|\n)\s*(?:'.$titles.')\s*[:\-–]?\s*\n([\s\S]*?)'.
+            '(?='.$stop.'\n\s*\n\s*[A-Z][A-Za-z ]{2,40}\s*[:\-–]|$)/iu';
+
+        if (! preg_match($pattern, $text, $match)) {
+            return null;
+        }
+
+        return $match[1];
+    }
+
+    /**
+     * Baris kegiatan, bukan baris tabel anggaran.
+     *
+     * @return array<int, string>
+     */
+    private function eventRows(string $section): array
+    {
+        preg_match_all('/^\s*(?:\d+[.)]|[-•·])\s*(.+)$/mu', $section, $lines);
+        $rows = $lines[1];
+
+        if ($rows === []) {
+            $rows = array_values(array_filter(
+                array_map('trim', preg_split('/\n\s*\n/u', $section) ?: []),
+                fn (string $row) => $row !== '',
+            ));
+        }
+
+        return $rows;
+    }
+
+    /**
+     * Apakah sebuah baris lebih mirip baris RAB daripada kegiatan?
+     *
+     * Penanda kuat: judulnya adalah kategori biaya DAN ada angka dana, tanpa
+     * penanda jadwal/jenis kegiatan. Baris seperti ini sengaja dilewati dan
+     * membuat field `events` ditandai ambiguous untuk ditinjau pengguna.
+     */
+    private function looksLikeBudgetLine(string $row): bool
+    {
+        $parts = preg_split('/\s*[|;]\s*/u', $row) ?: [];
+        $title = $this->clean((string) array_shift($parts));
+
+        if (! $this->isCostCategory($title)) {
+            return false;
+        }
+
+        $rest = Str::lower(Str::ascii(implode(' ', $parts)));
+
+        foreach (['jadwal', 'tanggal', 'schedule', 'date', 'jenis', 'type', 'peserta', 'participant'] as $marker) {
+            if (str_contains($rest, $marker)) {
+                return false;
+            }
+        }
+
+        return $this->parseAmounts($rest) !== []
+            || preg_match('/\b(?:rp|idr)\b|\bjuta\b|\bjt\b|\bmiliar\b/u', $rest) === 1;
+    }
+
+    /**
+     * Apakah teks benar-benar menyebut nama kategori biaya (bukan acara)?
+     */
+    public function isCostCategory(string $title): bool
+    {
+        $needle = trim(Str::lower(Str::ascii($title)), " \t\n\r\0\x0B:-–•·1234567890.)");
+
+        if ($needle === '') {
+            return false;
+        }
+
+        foreach (config('sponsormatch.proposal_events.cost_labels', []) as $label) {
+            $label = Str::lower(Str::ascii((string) $label));
+
+            if ($needle === $label || str_starts_with($needle, $label.' ')) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Ada baris yang mirip RAB di dalam bagian rangkaian acara?
+     */
+    public function eventsNeedReview(string $text): bool
+    {
+        $section = $this->eventSection($text);
+
+        if ($section === null) {
+            return false;
+        }
+
+        foreach ($this->eventRows($section) as $row) {
+            if ($this->looksLikeBudgetLine($row)) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    /**
+     * Normalkan jenis acara bebas ke pilihan yang diterima form.
+     */
+    private function eventType(string $value): ?string
+    {
+        $needle = Str::lower(Str::ascii($value));
+
+        $aliases = [
+            'opening' => 'opening',
+            'pembukaan' => 'opening',
+            'kompetisi' => 'kompetisi',
+            'lomba' => 'kompetisi',
+            'competition' => 'kompetisi',
+            'talkshow' => 'seminar/talkshow',
+            'talk show' => 'seminar/talkshow',
+            'seminar' => 'seminar/talkshow',
+            'pameran' => 'pameran/bazar',
+            'bazar' => 'pameran/bazar',
+            'expo' => 'pameran/bazar',
+            'hiburan' => 'hiburan',
+            'konser' => 'hiburan',
+            'workshop' => 'workshop',
+            'penutupan' => 'penutupan',
+            'closing' => 'penutupan',
+        ];
+
+        if (in_array($needle, ProposalEvent::TYPES, true)) {
+            return $needle;
+        }
+
+        return $aliases[$needle] ?? null;
+    }
+
+    /**
      * Cari semua tanggal pada sebuah teks, urut sesuai posisi kemunculan.
      *
      * @return array<int, string> format Y-m-d
@@ -300,7 +787,35 @@ class PdfProposalExtractor
     {
         $found = [];
 
-        // 15 Nov 2026 / 15 November 2026
+        // Rentang: "12-14 Maret 2027", "12–14 March 2027".
+        if (preg_match_all(
+            '/\b(\d{1,2})\s*[-–—]\s*(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(\d{4})\b/u',
+            $text,
+            $matches,
+            PREG_SET_ORDER | PREG_OFFSET_CAPTURE,
+        )) {
+            foreach ($matches as $match) {
+                $month = self::MONTHS[mb_strtolower($match[3][0])] ?? null;
+
+                if ($month === null) {
+                    continue;
+                }
+
+                $year = (int) $match[4][0];
+
+                foreach ([(int) $match[1][0], (int) $match[2][0]] as $offset => $day) {
+                    $date = $this->buildDate($year, $month, $day);
+
+                    if ($date !== null) {
+                        // Offset harus berbeda supaya dua tanggal tidak saling
+                        // menimpa di array yang di-index menurut posisi.
+                        $found[$match[0][1] + $offset] = $date;
+                    }
+                }
+            }
+        }
+
+        // 15 Nov 2026 / 15 November 2026 / 12 March 2027
         if (preg_match_all('/\b(\d{1,2})\s+([A-Za-z]{3,9})\.?\s+(\d{4})\b/u', $text, $matches, PREG_SET_ORDER | PREG_OFFSET_CAPTURE)) {
             foreach ($matches as $match) {
                 $month = self::MONTHS[mb_strtolower($match[2][0])] ?? null;
@@ -349,6 +864,12 @@ class PdfProposalExtractor
      */
     private function buildDate(int $year, int $month, int $day): ?string
     {
+        // Tahun di luar rentang wajar dianggap bukan tanggal (mis. 2026-13-45
+        // atau 1999 tertukar dari nomor telepon).
+        if ($year < self::MIN_YEAR || $year > self::MAX_YEAR) {
+            return null;
+        }
+
         if (! checkdate($month, $day, $year)) {
             return null;
         }

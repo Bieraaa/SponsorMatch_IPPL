@@ -31,6 +31,24 @@ export type CampaignOption = {
     period_end: string | null;
 };
 
+export type RecommendationEventScore = {
+    id: number | null;
+    title: string;
+    type: string;
+    category: string;
+    score: number;
+    level: string;
+    budget_needed: number | null;
+};
+
+export type RecommendationExplanation = {
+    pros: string[];
+    cons: string[];
+    data_less: string[];
+    events: string[];
+    partial: string | null;
+};
+
 export type RecommendationItem = {
     company_id: number;
     company_name: string;
@@ -41,12 +59,20 @@ export type RecommendationItem = {
     description: string | null;
     rating: string | number | null;
     score: number;
+    level: string;
+    data_less: string[];
     source: 'profile' | 'campaign';
     source_label: string;
+    profile_fallback: boolean;
+    legacy_explanation: boolean;
     funding_min: number | null;
     funding_max: number | null;
     reason: string | null;
     factors: string[];
+    explanation: RecommendationExplanation;
+    event_scores: RecommendationEventScore[];
+    partial_sponsorship: string | null;
+    slot_label: string | null;
     campaign: RecommendationCampaign | null;
     campaign_options: CampaignOption[];
     active_campaign_count: number;
@@ -73,18 +99,13 @@ export type ProposalOption = {
     budget_max: number;
 };
 
-export type LatestPost = {
-    id: number;
-    description: string;
-    image_url: string | null;
-    created_at: string | null;
-    company_name: string | null;
-};
-
-export type RecommendationAiStatus = {
+export type RecommendationStatus = {
     generated: boolean;
     message: string | null;
 };
+
+/** @deprecated Gunakan RecommendationStatus. */
+export type RecommendationAiStatus = RecommendationStatus;
 
 /**
  * Data minimal yang dibutuhkan modal "Kirim Proposal".
@@ -97,6 +118,13 @@ export type SendableCompany = {
     logo_url: string | null;
     industry: string | null;
     campaign_options: CampaignOption[];
+};
+
+export type ProposalEventOption = {
+    id: number;
+    title: string;
+    type: string | null;
+    budget_needed: number | null;
 };
 
 /**
@@ -121,10 +149,20 @@ export type ProposalRecommendationItem = {
     benefits: string | null;
     document_available: boolean;
     score: number;
+    level: string;
+    data_less: string[];
     source: 'profile' | 'campaign';
     source_label: string;
+    profile_fallback: boolean;
+    legacy_explanation: boolean;
     reason: string | null;
     factors: string[];
+    explanation: RecommendationExplanation;
+    event_scores: RecommendationEventScore[];
+    partial_sponsorship: string | null;
+    suggested_event_ids: number[];
+    event_options: ProposalEventOption[];
+    slot_label: string | null;
     campaign: {
         id: number;
         title: string;
@@ -139,6 +177,7 @@ export type ProposalRecommendationItem = {
     support_confirmation: {
         support_type: string;
         summary: string;
+        event_ids: number[];
         has_proof: boolean;
     } | null;
     support_types: string[];

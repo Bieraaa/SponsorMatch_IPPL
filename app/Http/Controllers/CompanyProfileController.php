@@ -2,26 +2,32 @@
 
 namespace App\Http\Controllers;
 
+use App\Enums\AccountStatus;
+use App\Enums\VerificationStatus;
 use App\Http\Requests\Company\UpdateCompanyProfileRequest;
+use App\Models\AccountReport;
 use App\Models\Campaign;
 use App\Models\CompanyProfile;
+use App\Models\IdentityNumber;
 use App\Models\Kategori;
-use App\Models\Post;
 use App\Models\Proposal;
 use App\Models\Review;
+use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyPresenter;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 
 /**
  * Profil perusahaan.
  *
- * - `show`  : halaman publik (bagi pengguna login) berisi tab Profil,
- *             Campaign aktif, dan Postingan.
+ * - `show`  : halaman publik (bagi pengguna login) berisi tab Profil dan
+ *             Campaign aktif.
  * - `edit`  : formulir profil milik perusahaan yang sedang login.
  * - `update`: simpan profil + logo + minat kategori.
  *
@@ -37,9 +43,11 @@ class CompanyProfileController extends Controller
     {
         $companyUser = User::query()
             ->where('role', 'sponsor')
-            ->where('isActive', true)
             ->with(['companyProfile.categories'])
             ->findOrFail($company);
+
+        // Profil non-visible hanya boleh dibuka pemilik akun sendiri/admin.
+        abort_unless($companyUser->canBeViewedBy($request->user()), 404);
 
         $profile = $companyUser->companyProfile;
 
@@ -52,28 +60,44 @@ class CompanyProfileController extends Controller
             ->map(fn (Campaign $campaign) => CompanyPresenter::campaign($campaign))
             ->values();
 
-        $posts = Post::query()
-            ->where('idUser', $companyUser->id)
-            ->visible()
-            ->with(['user.companyProfile'])
-            ->orderByDesc('createdAt')
-            ->limit(12)
-            ->get()
-            ->map(fn (Post $post) => CompanyPresenter::post($post))
-            ->values();
-
         /*
          * Rating perusahaan: pakai `users.rating` bila sudah diisi. Bila
          * masih kosong, hitung rata-rata ulasan yang diterima agar profil
          * baru tetap punya nilai yang masuk akal.
          */
-        $reviews = Review::query()->where('to_user_id', $companyUser->id);
-        $reviewCount = (clone $reviews)->count();
-        $reviewAverage = (float) ((clone $reviews)->avg('rating') ?? 0);
+        $reviewsQuery = Review::query()
+            ->where('to_user_id', $companyUser->id)
+            ->with(['fromUser', 'tracking.proposal']);
+        $reviewCount = (clone $reviewsQuery)->count();
+        $reviewAverage = (float) ((clone $reviewsQuery)->avg('rating') ?? 0);
 
         $rating = $companyUser->rating !== null
             ? (float) $companyUser->rating
             : ($reviewCount > 0 ? round($reviewAverage, 1) : 0.0);
+
+        $reviews = $reviewsQuery
+            ->orderByDesc('createdAt')
+            ->limit(10)
+            ->get()
+            ->map(function (Review $review): array {
+                $reviewer = $review->fromUser;
+
+                return [
+                    'id' => (int) $review->idRiviews,
+                    'rating' => (int) $review->rating,
+                    'comment' => $review->comment,
+                    'created_at' => $review->createdAt?->toIso8601String(),
+                    'reviewer_name' => $reviewer?->name ?? 'Akun tidak tersedia',
+                    'reviewer_avatar' => $reviewer?->avatar,
+                    'reviewer_role' => $reviewer?->isCompany() ? 'Perusahaan' : ($reviewer !== null ? 'Event Organizer' : null),
+                    'event_title' => $review->tracking?->proposal?->title,
+                ];
+            })
+            ->values()
+            ->all();
+
+        $viewer = $request->user();
+        $reviewTrackingId = $this->reviewableTrackingId($viewer, $companyUser);
 
         $companyName = $profile?->companyName ?? $companyUser->name;
 
@@ -112,13 +136,16 @@ class CompanyProfileController extends Controller
                 'contact_email' => $companyUser->email,
                 'contact_phone' => $companyUser->nomor_telepon,
                 'email' => $companyUser->email,
+                'is_self' => (int) $viewer?->id === (int) $companyUser->id,
+                'can_review' => $reviewTrackingId !== null,
+                'review_tracking_id' => $reviewTrackingId,
+                'can_report' => $viewer !== null && (int) $viewer->id !== (int) $companyUser->id,
             ],
             'campaigns' => $campaigns,
-            'posts' => $posts,
-            'proposals' => $request->user()?->isEventOrganizer()
+            'reviews' => $reviews,
+            'proposals' => $viewer?->isEventOrganizer()
                 ? Proposal::query()
-                    ->where('idUser', $request->user()->id)
-                    ->whereNull('deleteAt')
+                    ->where('idUser', $viewer->id)
                     ->with('kategori')
                     ->orderByDesc('idProposal')
                     ->get()
@@ -165,6 +192,12 @@ class CompanyProfileController extends Controller
         $profile->fill([
             'companyName' => $data['company_name'],
             'industry' => $data['industry'],
+            'business_form' => array_key_exists('business_form', $data)
+                ? $data['business_form']
+                : $profile->business_form,
+            'is_authorized_representative' => array_key_exists('is_authorized_representative', $data)
+                ? $data['is_authorized_representative']
+                : $profile->is_authorized_representative,
             'description' => $data['description'] ?? null,
             'website' => $data['website'] ?? null,
             'sponsorship_min' => $data['sponsorship_min'] ?? null,
@@ -173,11 +206,23 @@ class CompanyProfileController extends Controller
             'target_audience' => $data['target_audience'] ?? null,
         ]);
 
+        foreach (['nib', 'npwp'] as $identityField) {
+            if (array_key_exists($identityField, $data) && filled($data[$identityField])) {
+                $profile->{$identityField} = $data[$identityField];
+            }
+        }
+
         if ($request->hasFile('logo')) {
             $directory = config('sponsormatch.company_logo.directory', 'company-logos');
             $oldPath = $profile->getRawOriginal('logo_path');
 
-            $profile->logo_path = $request->file('logo')->store($directory, 'public');
+            $path = $request->file('logo')->store($directory, 'public');
+
+            if ($path === false) {
+                return back()->withErrors(['logo' => 'Logo gagal disimpan. Silakan coba lagi.']);
+            }
+
+            $profile->logo_path = $path;
 
             if (filled($oldPath)) {
                 Storage::disk('public')->delete($oldPath);
@@ -185,6 +230,44 @@ class CompanyProfileController extends Controller
         }
 
         $profile->save();
+
+        // Sumber kanonik identity_numbers (opsi B) - sinkron saat field identitas ada.
+        DB::transaction(function () use ($user, $profile, $data): void {
+            $pairs = ['nib' => $profile->nib, 'npwp' => $profile->npwp];
+            if (array_key_exists('nik', $data) && filled($data['nik'])) {
+                $pairs['nik'] = $data['nik'];
+            }
+
+            foreach ($pairs as $type => $value) {
+                if (! filled($value)) {
+                    continue;
+                }
+                $hash = IdentityNumber::hashFor((string) $value);
+                $existsOnOtherNonBanned = IdentityNumber::query()
+                    ->where('type', $type)
+                    ->where('number_hash', $hash)
+                    ->where('user_id', '!=', $user->id)
+                    ->whereHas('user', fn ($q) => $q->where('account_status', '!=', AccountStatus::Banned->value))
+                    ->lockForUpdate()
+                    ->exists();
+                if ($existsOnOtherNonBanned) {
+                    throw ValidationException::withMessages([
+                        $type => 'Nomor identitas tidak dapat digunakan. Periksa kembali data yang dimasukkan.',
+                    ]);
+                }
+
+                $user->identityNumbers()->updateOrCreate(
+                    ['type' => $type],
+                    [
+                        'number_encrypted' => (string) $value,
+                        'number_hash' => $hash,
+                        'verified_at' => $user->verification_status === VerificationStatus::Verified
+                            ? ($user->identityNumbers()->where('type', $type)->value('verified_at') ?? now())
+                            : null,
+                    ]
+                );
+            }
+        });
 
         $profile->categories()->sync($data['categories'] ?? []);
 
@@ -194,5 +277,97 @@ class CompanyProfileController extends Controller
         ]);
 
         return to_route('profile.edit');
+    }
+
+    public function review(Request $request, int $company): RedirectResponse
+    {
+        $companyUser = User::query()->where('role', 'sponsor')->findOrFail($company);
+        $viewer = $request->user();
+        abort_unless($viewer !== null, 403);
+
+        $trackingId = $this->reviewableTrackingId($viewer, $companyUser);
+        if ($trackingId === null) {
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Ulasan hanya bisa diberikan setelah ada kolaborasi selesai dengan perusahaan ini.',
+            ]);
+
+            return back();
+        }
+
+        $validated = $request->validate([
+            'rating' => ['required', 'integer', 'min:1', 'max:5'],
+            'comment' => ['nullable', 'string', 'max:1000'],
+        ]);
+
+        DB::transaction(function () use ($trackingId, $viewer, $companyUser, $validated): void {
+            Review::create([
+                'idTracking' => $trackingId,
+                'from_user_id' => $viewer->id,
+                'to_user_id' => $companyUser->id,
+                'rating' => (int) $validated['rating'],
+                'comment' => filled($validated['comment'] ?? null) ? trim((string) $validated['comment']) : null,
+            ]);
+
+            $average = (float) Review::query()->where('to_user_id', $companyUser->id)->avg('rating');
+            User::query()->whereKey($companyUser->id)->update(['rating' => round($average, 1)]);
+        });
+
+        Inertia::flash('toast', ['type' => 'success', 'message' => 'Ulasan berhasil dikirim.']);
+
+        return back();
+    }
+
+    public function report(Request $request, int $company): RedirectResponse
+    {
+        $companyUser = User::query()->where('role', 'sponsor')->findOrFail($company);
+        $viewer = $request->user();
+        abort_unless($viewer !== null && (int) $viewer->id !== (int) $companyUser->id, 403);
+
+        $validated = $request->validate([
+            'reason' => ['required', 'string', 'max:100'],
+            'description' => ['nullable', 'string', 'max:2000'],
+        ]);
+
+        AccountReport::create([
+            'reporter_user_id' => $viewer->id,
+            'reported_user_id' => $companyUser->id,
+            'reason' => trim($validated['reason']),
+            'description' => filled($validated['description'] ?? null) ? trim((string) $validated['description']) : null,
+            'status' => 'pending',
+        ]);
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Laporan akun berhasil dikirim. Tim kami akan meninjaunya.',
+        ]);
+
+        return back();
+    }
+
+    private function reviewableTrackingId(?User $viewer, User $target): ?int
+    {
+        if ($viewer === null || (int) $viewer->id === (int) $target->id) {
+            return null;
+        }
+
+        $query = TrackingPipeline::query()->where('stage', 'done');
+
+        if ($viewer->isCompany() && $target->isEventOrganizer()) {
+            $query->where('company_user_id', $viewer->id)
+                ->whereHas('proposal', fn ($p) => $p->where('idUser', $target->id));
+        } elseif ($viewer->isEventOrganizer() && $target->isCompany()) {
+            $query->where('company_user_id', $target->id)
+                ->whereHas('proposal', fn ($p) => $p->where('idUser', $viewer->id));
+        } else {
+            return null;
+        }
+
+        $tracking = $query
+            ->whereDoesntHave('reviews', fn ($r) => $r->where('from_user_id', $viewer->id))
+            ->orderByDesc('updatedAt')
+            ->first();
+
+        return $tracking?->idTracking;
     }
 }

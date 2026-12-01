@@ -69,6 +69,12 @@ export default defineConfig({
         ignorePatterns: [
             '.github/**',
             'composer.json',
+            'docs/qa/access-matrix.json',
+            'docs/qa/access-matrix.md',
+            'docs/qa/extraction-gemini-variants.md',
+            'docs/qa/extraction-scenario-matrix.json',
+            'docs/qa/extraction-scenario-matrix.md',
+            'docs/qa/query-counts.md',
             'resources/js/components/ui/*',
             'resources/views/mail/*',
         ],

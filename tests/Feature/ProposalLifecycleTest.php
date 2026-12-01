@@ -391,6 +391,12 @@ class ProposalLifecycleTest extends TestCase
      */
     private function proposal(User $owner, array $attributes = []): Proposal
     {
+        $filePath = $attributes['file_path'] ?? 'proposals/demo.pdf';
+
+        if ($filePath !== '') {
+            Storage::disk('local')->put($filePath, '%PDF-1.4 test');
+        }
+
         return Proposal::create([
             'idUser' => $owner->id,
             'idKategori' => $this->kategori->idKategori,
@@ -402,7 +408,7 @@ class ProposalLifecycleTest extends TestCase
             'budgetMin' => 10000000,
             'budgetMax' => 50000000,
             'benefits' => 'Logo utama, booth',
-            'file_path' => '',
+            'file_path' => $filePath,
             'status' => 'published',
             // Event masih berjalan relatif terhadap "sekarang" supaya
             // pengiriman proposal ke sponsor baru tidak diblokir.

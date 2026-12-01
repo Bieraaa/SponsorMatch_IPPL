@@ -9,7 +9,6 @@ import {
     ChevronRight,
     CircleAlert,
     ClipboardList,
-    Crown,
     Eye,
     FileText,
     Handshake,
@@ -18,15 +17,13 @@ import {
     MessageCircle,
     Send,
     Sparkles,
-    Upload,
     CircleCheck,
     Wallet,
     Clock,
 } from '@lucide/vue';
-import { index as postsIndex } from '@/routes/posts';
+import UpgradeBanner from '@/components/layout/UpgradeBanner.vue';
 import { index as sponsorProposalsIndex } from '@/routes/sponsor/proposals';
 import { index as proposalsIndex } from '@/routes/proposals';
-import type { PostItem } from '@/types/post';
 
 /**
  * Blok A — Dashboard EO (Figma frame "Dashboard EO", export 19 Okt 2026).
@@ -36,20 +33,20 @@ import type { PostItem } from '@/types/post';
  * - Hero sapaan: gradient merah #B51A2B → #630E1E (kiri→kanan), radius 24,
  *   "Halo, {nama}" putih ~40px + subteks putih 85%.
  * - 4 kartu statistik putih (Proposal diterima/ditolak/terkirim/dibalas).
- * - "Rekomendasi Sponsor": 3 kartu putih — nama, badge "% Cocok"
+ * - "Rekomendasi Sponsor": 3 kartu putih — nama, badge tingkat kecocokan
  *   (hijau/amber/merah), Rentang Dukungan, Keterangan, tombol
  *   "Lihat Sekarang".
- * - Kolom kanan: "Aksi Cepat" (panel #EDEDED, 4 tombol putih 2x2),
- *   kartu gradient "Upgrade ke Premium" + tombol amber "Lihat Paket",
- *   "Postingan Terbaru" (4 kartu ringkas + 3 counter).
+ * - Banner "Upgrade ke Premium" (komponen bersama) di PALING BAWAH,
+ *   setelah rekomendasi, dengan CTA "Lihat Paket" rata kanan.
+ * - Konten utama memakai satu kolom penuh yang konsisten untuk EO dan
+ *   perusahaan (tidak ada panel samping).
  *
- * Statistik, rekomendasi, dan postingan terbaru berasal dari database.
- * Rekomendasi hanya memakai baris `matches` yang sudah tersimpan.
+ * Statistik dan rekomendasi berasal dari database. Rekomendasi hanya
+ * memakai baris `matches` yang sudah tersimpan.
  *
  * Dashboard Perusahaan memakai sidebar & topbar yang sama, tetapi konten
  * mengikuti frame Figma "Dashboard Perusahaan": latar putih, sapaan nama
- * badan usaha, 4 statistik, rekomendasi event, aksi cepat, premium, dan
- * postingan terbaru.
+ * badan usaha, 4 statistik, rekomendasi event, dan premium.
  */
 const page = usePage();
 const user = computed(() => page.props.auth.user);
@@ -84,6 +81,7 @@ type DashboardEoData = {
         company_name: string;
         logo_url: string | null;
         score: number;
+        level: string;
         reason: string | null;
         factors: string[];
         funding_min: number | null;
@@ -97,7 +95,6 @@ type DashboardEoData = {
         already_sent: boolean;
         href: string;
     }[];
-    latestPosts: PostItem[];
 };
 
 type DashboardCompanyData = {
@@ -136,7 +133,6 @@ type DashboardCompanyData = {
     has_campaigns: boolean;
     has_profile: boolean;
     optional_message: string;
-    latestPosts: PostItem[];
 };
 
 const props = defineProps<{
@@ -266,77 +262,12 @@ const fundingRange = (min: number | null, max: number | null): string => {
     return `${format(min)} – ${format(max)}`;
 };
 
-const matchTint = (match: number) =>
-    match >= 80
+const matchTint = (level: string) =>
+    level === 'Sangat cocok'
         ? 'bg-green-100 text-green-700'
-        : match >= 50
+        : level === 'Cocok'
           ? 'bg-amber-100 text-amber-700'
           : 'bg-red-100 text-sm-red';
-
-const quickActions = [
-    {
-        label: 'Buat Proposal',
-        icon: FileText,
-        href: `${proposalsIndex().url}?buat=1`,
-    },
-    {
-        label: 'Upload Proposal Event',
-        icon: Upload,
-        href: `${proposalsIndex().url}?buat=1`,
-    },
-    {
-        label: 'Buat Postingan',
-        icon: Megaphone,
-        href: `${postsIndex().url}?create=1`,
-    },
-    { label: 'Kelola Penawaran', icon: Send, href: '/offers' },
-];
-
-const latestPosts = computed<PostItem[]>(
-    () =>
-        props.dashboardEo?.latestPosts ??
-        props.companyDashboard?.latestPosts ??
-        [],
-);
-
-const postsHref = `${postsIndex().url}?scope=mine`;
-
-function relativeTime(value: string | null): string {
-    if (!value) {
-        return 'Baru saja';
-    }
-
-    const date = new Date(value);
-    const seconds = Math.floor((Date.now() - date.getTime()) / 1000);
-
-    if (seconds < 60) {
-        return 'Baru saja';
-    }
-
-    const minutes = Math.floor(seconds / 60);
-
-    if (minutes < 60) {
-        return `${minutes} menit lalu`;
-    }
-
-    const hours = Math.floor(minutes / 60);
-
-    if (hours < 24) {
-        return `${hours} jam lalu`;
-    }
-
-    const days = Math.floor(hours / 24);
-
-    if (days < 7) {
-        return `${days} hari lalu`;
-    }
-
-    return date.toLocaleDateString('id-ID', {
-        day: '2-digit',
-        month: 'short',
-        year: 'numeric',
-    });
-}
 
 /**
  * Statistik nyata dari `companyDashboard`. Campaign TIDAK wajib: angka 0
@@ -395,27 +326,6 @@ const dashboardRecommendations = computed(
     () => props.companyDashboard?.recommendations ?? [],
 );
 
-type CompanyQuickAction = {
-    label: string;
-    icon: Component;
-    href: string;
-};
-
-const companyQuickActions: CompanyQuickAction[] = [
-    { label: 'Kelola Campaign', icon: Megaphone, href: '/company/campaigns' },
-    {
-        label: 'Buat Campaign',
-        icon: Upload,
-        href: '/company/campaigns?create=1',
-    },
-    { label: 'Profil Perusahaan', icon: FileText, href: '/settings/profile' },
-    {
-        label: 'Proposal Masuk',
-        icon: Handshake,
-        href: sponsorProposalsIndex().url,
-    },
-];
-
 const matchBadgeTint = (match: number) =>
     match >= 80
         ? 'bg-[#46B450]'
@@ -432,13 +342,13 @@ const matchBadgeTint = (match: number) =>
         <!-- ===================== EO ===================== -->
         <div
             v-if="isEo"
-            class="mx-auto grid w-full max-w-[1180px] items-start gap-6 px-4 py-6 xl:grid-cols-[minmax(0,1fr)_294px] xl:px-0"
+            class="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 xl:px-10"
         >
             <!-- ---------- Kolom kiri ---------- -->
             <div class="min-w-0 space-y-6">
                 <!-- Hero sapaan (gradient merah, radius 24) -->
                 <div
-                    class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-sm-red to-[#630E1E] px-7 py-7 text-white shadow-sm sm:px-8"
+                    class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-sm-red to-[#630E1E] px-5 py-6 text-white shadow-sm sm:px-7 sm:py-7 lg:px-8"
                 >
                     <div
                         class="pointer-events-none absolute -top-20 -right-10 h-64 w-64 rounded-full bg-white/5"
@@ -449,7 +359,7 @@ const matchBadgeTint = (match: number) =>
                         aria-hidden="true"
                     />
                     <h1
-                        class="relative text-3xl leading-tight font-bold lg:text-4xl"
+                        class="relative text-2xl leading-tight font-bold sm:text-3xl lg:text-4xl"
                     >
                         Halo, {{ user?.name ?? 'Pengguna' }} 👋
                     </h1>
@@ -463,7 +373,9 @@ const matchBadgeTint = (match: number) =>
                 </div>
 
                 <!-- 4 statistik EO -->
-                <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <div
+                    class="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4"
+                >
                     <article
                         v-for="card in statCards"
                         :key="card.key"
@@ -733,9 +645,9 @@ const matchBadgeTint = (match: number) =>
 
                             <span
                                 class="mt-4 w-fit rounded-full px-3 py-1 text-xs font-semibold"
-                                :class="matchTint(sponsor.score)"
+                                :class="matchTint(sponsor.level)"
                             >
-                                {{ sponsor.score }}% Cocok
+                                {{ sponsor.level ?? 'Cukup' }}
                             </span>
 
                             <div class="mt-3 rounded-xl bg-gray-50 px-3 py-2">
@@ -800,170 +712,44 @@ const matchBadgeTint = (match: number) =>
                         </article>
                     </div>
                 </section>
-            </div>
 
-            <!-- ---------- Kolom kanan ---------- -->
-            <!-- ---------- QUICK ACTION EO ---------- -->
-            <div class="min-w-0 space-y-5">
-                <!-- Aksi Cepat (panel abu #EDEDED, 4 tombol putih 2x2) -->
-                <section
-                    class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <h3 class="text-base font-bold text-sm-navy">Aksi Cepat</h3>
-                    <div class="mt-3 grid grid-cols-2 gap-3">
-                        <Link
-                            v-for="action in quickActions"
-                            :key="action.label"
-                            :href="action.href"
-                            class="flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-2 py-3 text-center text-xs leading-tight font-medium text-sm-navy transition hover:-translate-y-0.5 hover:bg-white hover:shadow-md"
-                        >
-                            <component :is="action.icon" class="h-6 w-6" />
-                            {{ action.label }}
-                        </Link>
-                    </div>
-                </section>
-
-                <!-- Upgrade ke Premium (gradient merah vertikal + tombol amber) -->
-                <section
-                    class="rounded-2xl bg-gradient-to-br from-sm-red to-[#5D0F19] p-5 text-white shadow-sm"
-                >
-                    <div class="flex items-center gap-2">
-                        <Crown class="h-6 w-6 shrink-0 text-sm-amber" />
-                        <h3 class="text-lg font-bold">Upgrade ke Premium</h3>
-                    </div>
-                    <p class="mt-2 text-xs leading-relaxed text-white/85">
-                        Dapatkan lebih banyak fitur yang memudahkanmu dalam
-                        mengelola proposal.
-                    </p>
-                    <Link
-                        href="/billing"
-                        class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sm-amber py-2.5 text-xs font-semibold text-sm-navy transition-opacity hover:opacity-90"
-                    >
-                        Lihat Paket <ArrowRight class="h-3.5 w-3.5" />
-                    </Link>
-                </section>
-
-                <!-- Postingan Terbaru -->
-                <section
-                    class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <div class="flex items-start justify-between gap-3">
-                        <h3 class="text-base font-bold text-sm-navy">
-                            Postingan Terbaru
-                        </h3>
-                        <div class="flex shrink-0 items-center gap-2">
-                            <Link
-                                :href="`${postsIndex().url}?create=1`"
-                                class="rounded-lg bg-sm-red px-2.5 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-sm-red-dark"
-                            >
-                                Buat
-                            </Link>
-                            <Link
-                                :href="postsHref"
-                                class="text-right text-[10px] leading-tight font-medium text-sm-navy hover:underline"
-                            >
-                                Lihat<br />postingan
-                            </Link>
-                        </div>
-                    </div>
-
-                    <div
-                        v-if="latestPosts.length === 0"
-                        class="mt-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center"
-                    >
-                        <Megaphone class="mx-auto h-6 w-6 text-gray-400" />
-                        <p class="mt-2 text-xs font-semibold text-sm-navy">
-                            Belum ada postingan
-                        </p>
-                        <p
-                            class="mt-1 text-[10px] leading-relaxed text-sm-card/60"
-                        >
-                            Postingan kegiatan dan informasi organisasi yang
-                            kamu buat akan tampil di sini.
-                        </p>
-                        <Link
-                            :href="`${postsIndex().url}?create=1`"
-                            class="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-sm-red px-3 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-sm-red-dark"
-                        >
-                            <Megaphone class="h-3 w-3" />
-                            Buat Postingan
-                        </Link>
-                    </div>
-
-                    <ul v-else class="mt-2 divide-y divide-gray-100">
-                        <li v-for="post in latestPosts" :key="post.id">
-                            <Link
-                                :href="postsHref"
-                                class="flex gap-3 py-3 first:pt-2 last:pb-0"
-                            >
-                                <div
-                                    class="flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-md bg-gradient-to-br from-sm-card to-sm-navy"
-                                >
-                                    <img
-                                        v-if="post.image_url"
-                                        :src="post.image_url"
-                                        :alt="post.author_name"
-                                        class="h-full w-full object-cover"
-                                    />
-                                    <Megaphone
-                                        v-else
-                                        class="h-5 w-5 text-white/70"
-                                    />
-                                </div>
-                                <div class="min-w-0 flex-1">
-                                    <p
-                                        class="line-clamp-2 text-[11px] leading-snug font-semibold text-sm-navy"
-                                    >
-                                        {{
-                                            post.description ||
-                                            'Postingan gambar'
-                                        }}
-                                    </p>
-                                    <p class="mt-1 text-[10px] text-sm-card/50">
-                                        {{ post.author_role_label }} ·
-                                        {{ relativeTime(post.created_at) }}
-                                    </p>
-                                </div>
-                                <ArrowRight
-                                    class="mt-1 h-4 w-4 shrink-0 text-sm-card/50"
-                                />
-                            </Link>
-                        </li>
-                    </ul>
-                </section>
+                <!-- Banner premium: paling bawah, setelah rekomendasi -->
+                <UpgradeBanner class="mt-6" />
             </div>
         </div>
 
         <!-- ===================== PERUSAHAAN ===================== -->
         <div
             v-else
-            class="mx-auto grid w-full max-w-[1180px] items-start gap-6 px-4 py-6 xl:grid-cols-[minmax(0,1fr)_294px] xl:px-0"
+            class="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 xl:px-10"
         >
             <!-- ---------- Kolom kiri ---------- -->
             <div class="min-w-0 space-y-6">
                 <!-- Hero sapaan perusahaan -->
                 <div
-                    class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-sm-red to-[#630E1E] px-7 py-7 text-white shadow-sm sm:px-8"
+                    class="relative overflow-hidden rounded-2xl bg-gradient-to-r from-sm-red to-[#630E1E] px-5 py-6 text-white shadow-sm sm:px-7 sm:py-7 lg:px-8"
                 >
                     <div
                         class="pointer-events-none absolute -top-16 -right-10 h-48 w-48 rounded-full bg-white/5"
                         aria-hidden="true"
                     />
                     <h1
-                        class="relative text-3xl leading-tight font-bold lg:text-4xl"
+                        class="relative text-2xl leading-tight font-bold sm:text-3xl lg:text-4xl"
                     >
                         Selamat datang, {{ companyName }}
                         <span class="ml-1 inline-block">👋</span>
                     </h1>
                     <p class="relative mt-3 max-w-md text-sm text-white/90">
                         Temukan event yang sesuai dengan kebutuhan perusahaan
-                        anda. Dapatkan rekomendasi terbaik melalui AI, dan
+                        anda. Dapatkan rekomendasi terbaik melalui pencocokan
                         jelajahi campaign sponsor yang sedang berlangsung
                     </p>
                 </div>
 
                 <!-- 4 statistik perusahaan -->
-                <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
+                <div
+                    class="grid grid-cols-1 gap-4 min-[420px]:grid-cols-2 lg:grid-cols-4"
+                >
                     <component
                         :is="card.href ? Link : 'div'"
                         v-for="card in companyStats"
@@ -1058,7 +844,7 @@ const matchBadgeTint = (match: number) =>
                             class="mx-auto mt-1 max-w-md text-xs leading-relaxed text-sm-card/65"
                         >
                             Lengkapi profil perusahaan atau perbarui rekomendasi
-                            agar AI dapat mencocokkan proposal EO.
+                            agar sistem dapat mencocokkan proposal EO.
                         </p>
                         <Link
                             href="/company/recommendations"
@@ -1162,144 +948,9 @@ const matchBadgeTint = (match: number) =>
                         </article>
                     </div>
                 </section>
-            </div>
 
-            <!-- ---------- Kolom kanan ---------- -->
-            <div class="min-w-0 space-y-5">
-                <!-- Aksi Cepat -->
-                <section
-                    class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <h3 class="text-base font-bold text-sm-navy">Aksi Cepat</h3>
-                    <div class="mt-3 grid grid-cols-2 gap-3">
-                        <Link
-                            v-for="action in companyQuickActions"
-                            :key="action.label"
-                            :href="action.href"
-                            class="flex min-h-[84px] flex-col items-center justify-center gap-2 rounded-xl border border-gray-200 bg-gray-50 px-2 py-3 text-center text-xs leading-tight font-medium text-sm-navy transition hover:-translate-y-0.5 hover:bg-white hover:shadow-md"
-                        >
-                            <component
-                                :is="action.icon"
-                                class="h-6 w-6 text-sm-navy"
-                            />
-                            {{ action.label }}
-                        </Link>
-                    </div>
-                </section>
-
-                <!-- Upgrade ke Premium -->
-                <section
-                    class="rounded-2xl bg-gradient-to-br from-sm-red to-[#5D0F19] p-5 text-white shadow-sm"
-                >
-                    <div class="flex items-center gap-2">
-                        <Crown class="h-6 w-6 shrink-0 text-sm-amber" />
-                        <h3 class="text-lg font-bold">Upgrade ke Premium</h3>
-                    </div>
-                    <p class="mt-2 text-xs leading-relaxed text-white/85">
-                        Dapatkan lebih banyak fitur yang memudahkanmu dalam
-                        mengelola proposal.
-                    </p>
-                    <Link
-                        href="/billing"
-                        class="mt-4 inline-flex w-full items-center justify-center gap-2 rounded-lg bg-sm-amber py-2.5 text-xs font-semibold text-sm-navy transition-opacity hover:opacity-90"
-                    >
-                        Lihat Paket
-                        <ArrowRight class="h-3.5 w-3.5" />
-                    </Link>
-                </section>
-
-                <!-- Postingan Terbaru -->
-                <section
-                    class="rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <div class="flex items-start justify-between gap-3">
-                        <h3 class="text-base font-bold text-sm-navy">
-                            Postingan Terbaru
-                        </h3>
-                        <div class="flex shrink-0 items-center gap-2">
-                            <Link
-                                :href="`${postsIndex().url}?create=1`"
-                                class="rounded-lg bg-sm-red px-2.5 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-sm-red-dark"
-                            >
-                                Buat
-                            </Link>
-                            <Link
-                                :href="postsHref"
-                                class="text-right text-[10px] leading-tight font-medium text-sm-navy hover:underline"
-                            >
-                                Lihat<br />postingan
-                            </Link>
-                        </div>
-                    </div>
-
-                    <ul
-                        v-if="latestPosts.length"
-                        class="mt-2 divide-y divide-gray-100"
-                    >
-                        <li
-                            v-for="post in latestPosts"
-                            :key="post.id"
-                            class="py-3 first:pt-2 last:pb-0"
-                        >
-                            <Link :href="postsHref" class="flex gap-3">
-                                <div
-                                    class="flex h-[52px] w-[52px] shrink-0 items-center justify-center overflow-hidden rounded-md bg-gradient-to-br from-sm-card to-sm-navy"
-                                >
-                                    <img
-                                        v-if="post.image_url"
-                                        :src="post.image_url"
-                                        :alt="post.author_name"
-                                        class="h-full w-full object-cover"
-                                    />
-                                    <Megaphone
-                                        v-else
-                                        class="h-5 w-5 text-white/70"
-                                    />
-                                </div>
-                                <div class="min-w-0 flex-1">
-                                    <p
-                                        class="line-clamp-2 text-[11px] leading-snug font-semibold text-sm-navy"
-                                    >
-                                        {{
-                                            post.description ||
-                                            'Postingan gambar'
-                                        }}
-                                    </p>
-                                    <p class="mt-1 text-[10px] text-sm-card/50">
-                                        {{ post.author_role_label }} ·
-                                        {{ relativeTime(post.created_at) }}
-                                    </p>
-                                </div>
-                                <ArrowRight
-                                    class="mt-1 h-4 w-4 shrink-0 text-sm-card/50"
-                                />
-                            </Link>
-                        </li>
-                    </ul>
-
-                    <div
-                        v-else
-                        class="mt-3 rounded-lg border border-dashed border-gray-300 bg-gray-50 px-4 py-6 text-center"
-                    >
-                        <Megaphone class="mx-auto h-6 w-6 text-gray-400" />
-                        <p class="mt-2 text-xs font-semibold text-sm-navy">
-                            Belum ada postingan
-                        </p>
-                        <p
-                            class="mt-1 text-[10px] leading-relaxed text-sm-card/60"
-                        >
-                            Bagikan kegiatan atau informasi terbaru perusahaan
-                            agar terlihat oleh Event Organizer.
-                        </p>
-                        <Link
-                            :href="`${postsIndex().url}?create=1`"
-                            class="mt-3 inline-flex items-center gap-1.5 rounded-lg bg-sm-red px-3 py-1.5 text-[10px] font-semibold text-white transition-colors hover:bg-sm-red-dark"
-                        >
-                            <Megaphone class="h-3 w-3" />
-                            Buat Postingan
-                        </Link>
-                    </div>
-                </section>
+                <!-- Banner premium: paling bawah, setelah rekomendasi -->
+                <UpgradeBanner class="mt-6" />
             </div>
         </div>
     </div>

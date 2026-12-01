@@ -2,6 +2,7 @@
 
 namespace App\Http\Middleware;
 
+use App\Services\SubscriptionService;
 use Illuminate\Http\Request;
 use Inertia\Middleware;
 
@@ -42,6 +43,10 @@ class HandleInertiaRequests extends Middleware
         // supaya serialisasi User lain tidak ikut memuat relasi profil.
         $user?->append('company_name');
 
+        $isPremium = $user !== null
+            ? app(SubscriptionService::class)->isPremium($user)
+            : false;
+
         return [
             ...parent::share($request),
             'name' => config('app.name'),
@@ -50,6 +55,12 @@ class HandleInertiaRequests extends Middleware
                 'unreadNotificationsCount' => $user
                     ? $user->unreadNotifications()->count()
                     : 0,
+            ],
+            // Label paket mengikuti sumber kebenaran di SubscriptionService,
+            // bukan kolom status_subscription yang bisa tertinggal.
+            'plan' => [
+                'is_premium' => $isPremium,
+                'label' => $isPremium ? 'Premium' : 'Reguler',
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

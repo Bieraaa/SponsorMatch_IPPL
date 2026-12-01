@@ -56,12 +56,13 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Google Gemini — analisis kecocokan sponsor (AI Matching)
+    | Google Gemini — ekstraksi teks dokumen (opsional, dengan persetujuan)
     |--------------------------------------------------------------------------
     |
     | API key dibuat di Google AI Studio. Model default `gemini-3.8-flash`
     | dipilih agar biaya rendah dan respons cepat; bisa diganti lewat .env
-    | tanpa mengubah kode.
+    | tanpa mengubah kode. Gemini TIDAK dipakai untuk skor rekomendasi;
+    | rekomendasi memakai aturan deterministik di config/recommendation.php.
     |
     | `verify_ssl` dapat dimatikan SEMENTARA di lingkungan lokal yang
     | sertifikat CA-nya bermasalah. Jangan dimatikan di produksi.

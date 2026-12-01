@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * Model untuk tabel `otp_codes`.
@@ -27,8 +28,8 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $purpose
  * @property string $code_hash
  * @property int $attemp
- * @property \Illuminate\Support\Carbon $expiredAt
- * @property \Illuminate\Support\Carbon $createdAt
+ * @property Carbon $expiredAt
+ * @property Carbon $createdAt
  * @property-read User $user
  */
 #[Fillable(['idUser', 'purpose', 'code_hash', 'attemp', 'expiredAt'])]

@@ -2,13 +2,16 @@
 
 namespace App\Models;
 
+use App\Enums\AccountStatus;
 use App\Enums\UserRole;
+use App\Enums\VerificationStatus;
 use App\Notifications\ResetPasswordNotification;
 use App\Notifications\VerifyEmailNotification;
 use Database\Factories\UserFactory;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Attributes\Hidden;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
 use Illuminate\Database\Eloquent\Relations\HasMany;
@@ -26,7 +29,19 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
 /**
  * Akun pengguna — SATU-SATUNYA tabel user aplikasi (`users`).
  */
-#[Fillable(['name', 'email', 'role', 'password', 'nomor_telepon', 'jabatan', 'avatar'])]
+/*
+ * `role`, `verification_status`, dan `account_status` SENGAJA tidak masuk
+ * fillable. Ketiganya hanya boleh diubah lewat jalur eksplisit:
+ *   - role bisnis     : registrasi tervalidasi / seeder
+ *   - status akun     : AccountStatusService
+ *   - status verifikasi: alur pengajuan & keputusan admin
+ *
+ * `status_subscription` juga TIDAK fillable. Itu hanya kolom turunan yang
+ * disinkronkan oleh SubscriptionService berdasarkan tabel `subscriptions`.
+ *
+ * Ini mencegah eskalasi hak akses lewat mass assignment.
+ */
+#[Fillable(['name', 'email', 'password', 'nomor_telepon', 'jabatan', 'avatar'])]
 #[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
@@ -56,11 +71,23 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
             'password' => 'hashed',
             'two_factor_confirmed_at' => 'datetime',
             'role' => UserRole::class,
+            'verification_status' => VerificationStatus::class,
+            'account_status' => AccountStatus::class,
             'rating' => 'decimal:1',
             'isActive' => 'boolean',
             'last_login_at' => 'datetime',
             'anonymized_at' => 'datetime',
+            'ai_extraction_consent_at' => 'datetime',
         ];
+    }
+
+    /**
+     * Apakah pengguna pernah menyetujui pengiriman dokumen ke Gemini.
+     * Persetujuan tetap diminta per aksi di UI; kolom ini hanya jejak audit.
+     */
+    public function hasAiExtractionConsent(): bool
+    {
+        return $this->ai_extraction_consent_at !== null;
     }
 
     /**
@@ -134,13 +161,34 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
-     * Postingan yang dibuat akun ini.
+     * Riwayat langganan Premium (tabel baru `subscriptions`, bukan
+     * `subscription` legacy).
      *
-     * @return HasMany<Post, $this>
+     * @return HasMany<Subscription, $this>
      */
-    public function posts(): HasMany
+    public function subscriptions(): HasMany
     {
-        return $this->hasMany(Post::class, 'idUser', 'id');
+        return $this->hasMany(Subscription::class, 'user_id', 'id')->orderByDesc('id');
+    }
+
+    /**
+     * Tagihan langganan (tabel baru `payments`, bukan `transaksi` legacy).
+     *
+     * @return HasMany<Payment, $this>
+     */
+    public function payments(): HasMany
+    {
+        return $this->hasMany(Payment::class, 'user_id', 'id')->orderByDesc('id');
+    }
+
+    /**
+     * Ledger token fitur Gratis.
+     *
+     * @return HasMany<UsageToken, $this>
+     */
+    public function usageTokens(): HasMany
+    {
+        return $this->hasMany(UsageToken::class, 'user_id', 'id');
     }
 
     /**
@@ -212,6 +260,123 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function isCompany(): bool
     {
         return $this->role === UserRole::Perusahaan;
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === UserRole::Admin;
+    }
+
+    public function isVerifiedAccount(): bool
+    {
+        return $this->verification_status === VerificationStatus::Verified;
+    }
+
+    public function hasActiveAccount(): bool
+    {
+        return $this->account_status === AccountStatus::Active;
+    }
+
+    public function isSuspended(): bool
+    {
+        return $this->account_status === AccountStatus::Suspended;
+    }
+
+    public function isBanned(): bool
+    {
+        return $this->account_status === AccountStatus::Banned;
+    }
+
+    /**
+     * Akun boleh memakai fitur utama (dashboard, proposal, dsb.) hanya bila
+     * identitasnya terverifikasi DAN akunnya aktif. Admin selalu dikecualikan
+     * dari fitur milik EO/Perusahaan.
+     */
+    public function canUseMainFeatures(): bool
+    {
+        return ! $this->isAdmin()
+            && $this->hasActiveAccount()
+            && $this->isVerifiedAccount();
+    }
+
+    /**
+     * Akun boleh muncul di pencarian, rekomendasi, dan profil publik.
+     */
+    public function isVisibleAccount(): bool
+    {
+        return in_array($this->role, [UserRole::EventOrganizer, UserRole::Perusahaan], true)
+            && $this->isVerifiedAccount()
+            && $this->hasActiveAccount()
+            && (bool) $this->isActive;
+    }
+
+    /**
+     * Pemilik akun dan admin tetap boleh membuka profil non-visible
+     * (mis. untuk meninjau status), tetapi pengguna lain tidak.
+     */
+    public function canBeViewedBy(?User $viewer): bool
+    {
+        if ($this->isVisibleAccount()) {
+            return true;
+        }
+
+        if ($viewer === null) {
+            return false;
+        }
+
+        return (int) $viewer->id === (int) $this->id || $viewer->isAdmin();
+    }
+
+    /**
+     * Hanya akun terverifikasi + aktif + berperan publik yang terlihat.
+     *
+     * @param  Builder<User>  $query
+     * @return Builder<User>
+     */
+    public function scopeVisible(Builder $query): Builder
+    {
+        return $query
+            ->whereIn('role', [UserRole::EventOrganizer->value, UserRole::Perusahaan->value])
+            ->where('verification_status', VerificationStatus::Verified->value)
+            ->where('account_status', AccountStatus::Active->value)
+            ->where('isActive', true);
+    }
+
+    /**
+     * @return HasMany<AccountSanction, $this>
+     */
+    public function accountSanctions(): HasMany
+    {
+        return $this->hasMany(AccountSanction::class, 'user_id', 'id')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<VerificationHistory, $this>
+     */
+    public function verificationHistories(): HasMany
+    {
+        return $this->hasMany(VerificationHistory::class, 'user_id', 'id')->orderByDesc('id');
+    }
+
+    /**
+     * @return HasMany<IdentityNumber, $this>
+     */
+    public function identityNumbers(): HasMany
+    {
+        return $this->hasMany(IdentityNumber::class, 'user_id', 'id');
+    }
+
+    /**
+     * @return HasMany<VerificationSubmission, $this>
+     */
+    public function verificationSubmissions(): HasMany
+    {
+        return $this->hasMany(VerificationSubmission::class, 'user_id', 'id')->orderByDesc('id');
+    }
+
+    public function latestVerificationSubmission(): ?VerificationSubmission
+    {
+        return $this->verificationSubmissions()->with('documents')->first();
     }
 
     /**

@@ -30,9 +30,7 @@ use Illuminate\Auth\Events\Registered;
  */
 class SendOtpOnRegistration
 {
-    public function __construct(protected OtpService $otp)
-    {
-    }
+    public function __construct(protected OtpService $otp) {}
 
     public function handle(Registered $event): void
     {

@@ -2,13 +2,13 @@
 
 namespace Tests\Feature\Auth;
 
-use App\Models\CompanyProfile;
-use App\Models\EoProfile;
 use App\Models\User;
 use App\Support\GoogleRegistration;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
 use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\GoogleProvider;
 use Laravel\Socialite\Two\User as SocialiteUser;
 use Mockery;
 use Tests\TestCase;
@@ -56,7 +56,7 @@ class GoogleAuthTest extends TestCase
 
     public function test_redirect_route_sends_user_to_google(): void
     {
-        $provider = Mockery::mock(\Laravel\Socialite\Two\GoogleProvider::class);
+        $provider = Mockery::mock(GoogleProvider::class);
         $provider->shouldReceive('scopes')->andReturnSelf();
         $provider->shouldReceive('redirect')->andReturn(redirect('https://accounts.google.com/o/oauth2/v2/auth?client_id=x'));
 
@@ -109,7 +109,7 @@ class GoogleAuthTest extends TestCase
 
         $this->assertNotNull($fresh->email_verified_at);
         $this->assertFalse(
-            \Illuminate\Support\Facades\Hash::check('password-penyerang-123', $fresh->password),
+            Hash::check('password-penyerang-123', $fresh->password),
         );
     }
 
@@ -128,19 +128,18 @@ class GoogleAuthTest extends TestCase
         $this->assertSame('Nama Manual User', $user->fresh()->name);
     }
 
-    public function test_inactive_user_cannot_login_through_google(): void
+    public function test_suspended_user_can_login_through_google_to_status_page(): void
     {
-        User::factory()->create([
+        User::factory()->suspended()->create([
             'email' => 'nonaktif@sponsormatch.test',
-            'isActive' => false,
         ]);
 
         $this->fakeGoogleUser('nonaktif@sponsormatch.test');
 
         $this->get(route('auth.google.callback'))
-            ->assertRedirect(route('login'));
+            ->assertRedirect(route('account.status'));
 
-        $this->assertFalse(Auth::check());
+        $this->assertTrue(Auth::check());
     }
 
     // ------------------------------------------------------------------

@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * Hasil matching AI untuk satu proposal dan satu perusahaan (tabel `matches`).
@@ -26,6 +27,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string $source
  * @property string $direction
  * @property string|null $input_hash
+ * @property Carbon|null $recomputed_at
+ * @property array<int, array<string, mixed>>|null $event_scores
+ * @property string|null $partial_sponsorship
+ * @property string|null $slot_label
  */
 #[Fillable([
     'idProposal',
@@ -37,6 +42,10 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
     'source',
     'direction',
     'input_hash',
+    'recomputed_at',
+    'event_scores',
+    'partial_sponsorship',
+    'slot_label',
     'generateAt',
     'notifiedAt',
 ])]
@@ -63,8 +72,44 @@ class SponsorMatch extends Model
             'score' => 'integer',
             'company_user_id' => 'integer',
             'factors' => 'array',
+            'recomputed_at' => 'datetime',
+            'event_scores' => 'array',
             'generateAt' => 'datetime',
             'notifiedAt' => 'datetime',
+        ];
+    }
+
+    /**
+     * Baris dari sebelum Tahap 4 memakai skor/alasan lama. UI harus
+     * menyembunyikan penjelasannya sampai baris dihitung ulang.
+     */
+    public function isLegacy(): bool
+    {
+        return $this->recomputed_at === null;
+    }
+
+    /**
+     * Data penjelasan yang aman untuk baris lama: alasan/skor per rangkaian
+     * dari Gemini TIDAK dikirim ke UI sampai baris dihitung ulang.
+     *
+     * @return array<string, mixed>
+     */
+    public function maskedExplanation(): array
+    {
+        return [
+            'reason' => null,
+            'factors' => [],
+            'data_less' => [],
+            'explanation' => [
+                'pros' => [],
+                'cons' => [],
+                'data_less' => [],
+                'events' => [],
+                'partial' => null,
+            ],
+            'event_scores' => [],
+            'partial_sponsorship' => null,
+            'legacy_explanation' => true,
         ];
     }
 

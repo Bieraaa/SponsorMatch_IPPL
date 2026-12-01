@@ -2,8 +2,17 @@ export type User = {
     id: number;
     name: string;
     email: string;
-    /** Peran akun: 'eo' (Event Organizer) atau 'sponsor' (Perusahaan). */
-    role?: 'eo' | 'sponsor';
+    /** Peran akun: 'eo', 'sponsor', atau 'admin' (internal). */
+    role?: 'eo' | 'sponsor' | 'admin';
+    /** Status verifikasi identitas akun. */
+    verification_status?:
+        | 'unsubmitted'
+        | 'pending'
+        | 'revision'
+        | 'verified'
+        | 'rejected';
+    /** Status akun efektif. */
+    account_status?: 'active' | 'suspended' | 'banned';
     /** URL publik foto profil (hasil accessor User::avatar di backend). */
     avatar?: string | null;
     /** Nomor telepon internasional, boleh kosong. */

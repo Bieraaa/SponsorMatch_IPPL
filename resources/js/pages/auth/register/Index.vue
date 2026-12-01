@@ -38,9 +38,9 @@ const roles = [
         href: '/register/eo',
         title: 'Event Organizer',
         subtitle: 'Untuk Komunitas & Penyelenggara Event',
-        desc: 'Temukan dan kelola sponsor yang tepat untuk acara anda dengan bantuan AI. Dapatkan rekomendasi yang sesuai dengan kebutuhan acara anda.',
+        desc: 'Temukan dan kelola sponsor yang tepat untuk acara anda dengan rekomendasi yang transparan. Dapatkan pencocokan yang sesuai dengan kebutuhan acara anda.',
         features: [
-            'Unggah proposal dan ekstraksi dengan AI',
+            'Unggah proposal PDF (ekstraksi opsional)',
             'Dapatkan rekomendasi yang sesuai',
             'Kelola dan tracking proposal',
             'Akses laporan dan statistik event',

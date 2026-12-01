@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * Riwayat follow-up yang dikirim Event Organizer ke sponsor
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  *
  * @property int $idFollowUpLogs
  * @property int $idTracking
- * @property \Illuminate\Support\Carbon $sentAt
+ * @property Carbon $sentAt
  */
 #[Fillable(['idTracking'])]
 class FollowUpLog extends Model

@@ -17,9 +17,9 @@ use Throwable;
  * Berisi seluruh aturan keamanan OTP:
  *  - Generate kode acak yang unpredictable (CSPRNG `random_int`)
  *  - Menyimpan kode dalam bentuk HASH, bukan teks polos
- *  - Masa berlaku 60 detik (sesuai desain halaman OTP)
+ *  - Masa berlaku 300 detik (5 menit, sama dengan TTL_SECONDS)
  *  - Maksimal 5 percobaan tebak, lalu kode dihapus
- *  - Cooldown 60 detik sebelum user boleh minta kode baru
+ *  - Cooldown 60 detik sebelum user boleh minta kode baru (bukan masa berlaku)
  *
  * Kenapa hash dan bukan simpan polos?
  * Kalau tabel `otp_codes` bocor (misal dump SQL atau SQL injection),
@@ -96,7 +96,7 @@ class OtpService
      *
      * @param  string  $purpose  PURPOSE_REGISTER atau PURPOSE_LOGIN
      *
-     * @throws RuntimeException  kalau masa cooldown belum habis
+     * @throws RuntimeException kalau masa cooldown belum habis
      */
     public function issue(User $user, string $purpose = self::PURPOSE_REGISTER, bool $force = false): OtpCode
     {
@@ -132,7 +132,7 @@ class OtpService
      * menguji halaman OTP tanpa harus menyiapkan SMTP. Perintah ini hanya
      * berjalan di terminal — tidak ada HTTP route yang memanggilnya.
      *
-     * @return array{0: OtpCode, 1: string}  [baris OTP, kode polos]
+     * @return array{0: OtpCode, 1: string} [baris OTP, kode polos]
      */
     public function issueForConsole(User $user, string $purpose = self::PURPOSE_REGISTER): array
     {
@@ -142,9 +142,9 @@ class OtpService
     /**
      * Inti pembuatan kode: hapus kode lama, simpan kode baru (ter-hash).
      *
-     * @return array{0: OtpCode, 1: string}  [baris OTP, kode polos]
+     * @return array{0: OtpCode, 1: string} [baris OTP, kode polos]
      *
-     * @throws RuntimeException  kalau masa cooldown belum habis
+     * @throws RuntimeException kalau masa cooldown belum habis
      */
     protected function create(User $user, string $purpose, bool $force): array
     {

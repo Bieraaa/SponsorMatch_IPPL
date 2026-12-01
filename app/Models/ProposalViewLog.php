@@ -5,6 +5,7 @@ namespace App\Models;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
 
 /**
  * Log sponsor yang membuka proposal (tabel `proposalviewlogs`).
@@ -12,7 +13,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property int $idProposLogs
  * @property int $idProposal
  * @property int $idViewer
- * @property \Illuminate\Support\Carbon $viewedAt
+ * @property Carbon $viewedAt
  */
 #[Fillable(['idProposal', 'idViewer'])]
 class ProposalViewLog extends Model

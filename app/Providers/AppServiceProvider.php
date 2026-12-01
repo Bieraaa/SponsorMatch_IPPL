@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Listeners\RecordFailedLogin;
 use App\Listeners\RecordSuccessfulLogin;
 use App\Listeners\SendOtpOnRegistration;
+use App\Services\SubscriptionService;
 use Carbon\CarbonImmutable;
 use Illuminate\Auth\Events\Failed;
 use Illuminate\Auth\Events\Login;
@@ -22,7 +23,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        // SATU instance per request: cache status Premium/kuota dipakai ulang
+        // oleh middleware Inertia, controller, dan service tanpa query ganda.
+        $this->app->singleton(SubscriptionService::class);
     }
 
     /**

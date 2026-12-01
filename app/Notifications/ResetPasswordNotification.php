@@ -30,9 +30,7 @@ class ResetPasswordNotification extends Notification
     /**
      * Token reset password dari tabel `password_reset_tokens`.
      */
-    public function __construct(public string $token)
-    {
-    }
+    public function __construct(public string $token) {}
 
     /**
      * Channels notifikasi.

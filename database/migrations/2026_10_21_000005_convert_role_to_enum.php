@@ -32,7 +32,7 @@ return new class extends Migration
 
         // Amankan: kalau ada nilai aneh (mis. 'sponsor '), samakan dulu.
         DB::statement("UPDATE `users` SET `role` = 'eo' WHERE `role` NOT IN ('eo', 'sponsor')");
-        DB::statement("UPDATE `users` SET `role` = TRIM(`role`)");
+        DB::statement('UPDATE `users` SET `role` = TRIM(`role`)');
 
         DB::statement(
             "ALTER TABLE `users` MODIFY `role` ENUM('eo', 'sponsor') NOT NULL DEFAULT 'eo'"

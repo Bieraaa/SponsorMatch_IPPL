@@ -35,9 +35,7 @@ class OtpController extends Controller
         OtpService::PURPOSE_LOGIN,
     ];
 
-    public function __construct(protected OtpService $otp)
-    {
-    }
+    public function __construct(protected OtpService $otp) {}
 
     /**
      * Tampilkan halaman OTP.

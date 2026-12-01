@@ -1,0 +1,85 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Support\Carbon;
+
+/**
+ * Tagihan/pembayaran langganan (tabel `payments`).
+ *
+ * Tabel ini baru dan TIDAK sama dengan tabel legacy `transaksi` (Midtrans).
+ * Dipakai untuk invoice Xendit sandbox: `external_id` adalah kunci idempotensi
+ * lokal, `xendit_invoice_id`/`invoice_url` hasil dari Xendit.
+ *
+ * @property int $id
+ * @property int $user_id
+ * @property int|null $subscription_id
+ * @property string|null $external_id
+ * @property string|null $xendit_invoice_id
+ * @property string $plan_key
+ * @property string $role
+ * @property int $amount
+ * @property string $currency
+ * @property string $status
+ * @property string|null $payment_method
+ * @property string|null $payment_channel
+ * @property string|null $checkout_url
+ * @property string|null $invoice_url
+ * @property Carbon|null $expires_at
+ * @property Carbon|null $paid_at
+ * @property array<string, mixed>|null $payload
+ */
+#[Fillable([
+    'user_id',
+    'subscription_id',
+    'external_id',
+    'xendit_invoice_id',
+    'plan_key',
+    'role',
+    'amount',
+    'currency',
+    'status',
+    'payment_method',
+    'payment_channel',
+    'checkout_url',
+    'invoice_url',
+    'expires_at',
+    'paid_at',
+    'payload',
+])]
+class Payment extends Model
+{
+    protected $table = 'payments';
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'amount' => 'integer',
+            'expires_at' => 'datetime',
+            'paid_at' => 'datetime',
+            'payload' => 'array',
+        ];
+    }
+
+    /**
+     * @return BelongsTo<User, $this>
+     */
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'user_id', 'id')->withTrashed();
+    }
+
+    /**
+     * @return BelongsTo<Subscription, $this>
+     */
+    public function subscription(): BelongsTo
+    {
+        return $this->belongsTo(Subscription::class, 'subscription_id', 'id');
+    }
+}

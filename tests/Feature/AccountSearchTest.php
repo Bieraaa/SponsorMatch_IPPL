@@ -103,7 +103,7 @@ class AccountSearchTest extends TestCase
     public function test_search_excludes_inactive_accounts(): void
     {
         $actor = User::factory()->create();
-        $inactive = User::factory()->company()->create(['isActive' => false]);
+        $inactive = User::factory()->company()->suspended()->create();
 
         CompanyProfile::create([
             'idUser' => $inactive->id,

@@ -20,7 +20,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
  * @property string|null $eo_field
  * @property string|null $eo_email
  */
-#[Fillable(['idUser', 'eo_name', 'eo_field', 'eo_email'])]
+#[Fillable(['idUser', 'eo_name', 'eo_field', 'eo_email', 'eo_type', 'business_form', 'is_authorized_representative'])]
 class EoProfile extends Model
 {
     protected $table = 'eo_profiles';
@@ -31,6 +31,16 @@ class EoProfile extends Model
      * Tabel ERD tidak memakai kolom created_at/updated_at bawaan Laravel.
      */
     public $timestamps = false;
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'is_authorized_representative' => 'boolean',
+        ];
+    }
 
     /**
      * @return BelongsTo<User, $this>

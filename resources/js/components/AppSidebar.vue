@@ -8,7 +8,6 @@ import {
     History,
     LayoutGrid,
     Megaphone,
-    Newspaper,
     Settings,
     Sparkles,
 } from '@lucide/vue';
@@ -25,7 +24,6 @@ import { dashboard } from '@/routes';
 import { index as campaignsIndex } from '@/routes/company/campaigns';
 import { index as companyRecommendationsIndex } from '@/routes/company/recommendations';
 import { index as offersIndex } from '@/routes/offers';
-import { index as postsIndex } from '@/routes/posts';
 import { index as proposalsIndex } from '@/routes/proposals';
 import { index as recommendationsIndex } from '@/routes/recommendations';
 import { index as sponsorProposalsIndex } from '@/routes/sponsor/proposals';
@@ -86,7 +84,6 @@ const mainNavItems = computed<NavItem[]>(() => {
             },
             proposalNavItem.value,
             { title: 'Penawaran', href: offersIndex(), icon: Handshake },
-            { title: 'Postingan', href: postsIndex(), icon: Newspaper },
             {
                 title: 'Riwayat Kolaborasi',
                 href: '/collaborations',
@@ -105,7 +102,6 @@ const mainNavItems = computed<NavItem[]>(() => {
         },
         proposalNavItem.value,
         { title: 'Penawaran', href: offersIndex(), icon: Handshake },
-        { title: 'Postingan', href: postsIndex(), icon: Megaphone },
         { title: 'Riwayat Kolaborasi', href: '/collaborations', icon: History },
         { title: 'Langganan', href: '/billing', icon: CreditCard },
     ];

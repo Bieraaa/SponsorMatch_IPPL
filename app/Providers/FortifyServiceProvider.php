@@ -4,15 +4,18 @@ namespace App\Providers;
 
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
+use App\Models\User;
 use App\Support\GoogleRegistration;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 use Inertia\Inertia;
+use Laravel\Fortify\Contracts\LoginResponse;
+use Laravel\Fortify\Contracts\RegisterResponse;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
 
@@ -29,8 +32,16 @@ class FortifyServiceProvider extends ServiceProvider
         // mengarah ke URL lain. Kita selalu mau arahkan user ke halaman
         // OTP untuk verifikasi email, jadi kita ganti.
         $this->app->singleton(
-            \Laravel\Fortify\Contracts\RegisterResponse::class,
+            RegisterResponse::class,
             \App\Http\Responses\RegisterResponse::class,
+        );
+
+        // Tujuan setelah login ditentukan oleh status akun: admin → dashboard
+        // admin, suspended/banned → halaman status, belum verifikasi →
+        // halaman verifikasi.
+        $this->app->singleton(
+            LoginResponse::class,
+            \App\Http\Responses\LoginResponse::class,
         );
     }
 
@@ -57,20 +68,22 @@ class FortifyServiceProvider extends ServiceProvider
     /**
      * Autentikasi kustom (Blok A — keamanan).
      *
-     * Menggantikan pencarian kredensial bawaan supaya akun yang
-     * dinonaktifkan (`isActive = false`) TIDAK bisa login. Pencocokan
-     * password tetap memakai Hash::check (aman, constant-time).
+     * Pencocokan password memakai Hash::check (aman, constant-time).
      *
-     * Mengembalikan null bila kredensial tidak cocok atau akun nonaktif —
-     * Fortify akan menampilkan pesan error umum untuk keduanya, sehingga
-     * status akun tidak bocor ke penyerang.
+     * Suspended/banned SENGAJA tetap boleh login: mereka diarahkan ke
+     * halaman status agar bisa membaca alasan sanksi dan menghubungi admin.
+     * Pembatasan akses dilakukan middleware, bukan di sini.
+     *
+     * Mengembalikan null hanya bila kredensial tidak cocok — Fortify akan
+     * menampilkan pesan error umum, sehingga status akun tidak bocor ke
+     * penyerang.
      */
-    private function authenticateUser(Request $request): ?\App\Models\User
+    private function authenticateUser(Request $request): ?User
     {
         $email = (string) $request->input(Fortify::username());
         $password = (string) $request->input('password');
 
-        $user = \App\Models\User::where('email', $email)->first();
+        $user = User::where('email', $email)->first();
 
         // Hash::check SELALU dijalankan, walau emailnya tidak ada (dicek
         // terhadap hash palsu), supaya waktu responsnya sama dan penyerang
@@ -81,10 +94,6 @@ class FortifyServiceProvider extends ServiceProvider
         $passwordMatches = Hash::check($password, $user?->password ?? $dummyHash);
 
         if ($user === null || ! $passwordMatches) {
-            return null;
-        }
-
-        if (! $user->isActive) {
             return null;
         }
 

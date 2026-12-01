@@ -3,8 +3,13 @@
 namespace App\Http\Controllers;
 
 use App\Models\Offer;
+use App\Models\Proposal;
+use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Services\FeatureGate;
+use App\Services\OfferEventService;
+use App\Services\SubscriptionService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -36,6 +41,12 @@ class OfferController extends Controller
     /** Jenis dukungan yang sama dengan form penawaran sponsor. */
     private const SUPPORT_TYPES = ['Dana', 'Produk', 'Dana & produk', 'Jasa'];
 
+    public function __construct(
+        private readonly SubscriptionService $subscriptions,
+        private readonly FeatureGate $gate,
+        private readonly OfferEventService $offerEvents,
+    ) {}
+
     public function index(Request $request): Response
     {
         $user = $this->participant($request);
@@ -45,6 +56,8 @@ class OfferController extends Controller
             ->with([
                 'tracking.proposal.kategori',
                 'tracking.proposal.user',
+                'tracking.proposal.events',
+                'events',
                 'tracking.company.companyProfile',
                 'tracking.campaign',
                 'fromUser.companyProfile',
@@ -69,6 +82,7 @@ class OfferController extends Controller
             ],
             'supportTypes' => self::SUPPORT_TYPES,
             'role' => $user->isCompany() ? 'company' : 'eo',
+            'usage' => $this->subscriptions->usage($user, 'offer_send'),
         ]);
     }
 
@@ -81,6 +95,7 @@ class OfferController extends Controller
 
         abort_if($tracking === null, 404);
         abort_if($tracking->proposal === null, 404);
+        $proposal = $tracking->proposal;
 
         $this->authorizeParticipant($tracking, $user);
 
@@ -118,12 +133,18 @@ class OfferController extends Controller
             'amount' => ['nullable', 'required_if:action,counter', 'integer', 'min:1'],
             'message' => ['nullable', 'string', 'max:1000'],
             'benefits' => ['nullable', 'string', 'max:1000'],
+            ...$this->offerEvents->rules($proposal),
         ]);
+
+        // EO hanya boleh counter bila Premium. Accept/reject tetap gratis.
+        if ($validated['action'] === 'counter' && $user->isEventOrganizer()) {
+            $this->gate->ensurePremium($user, 'offer_counter');
+        }
 
         return match ($validated['action']) {
             'accept' => $this->accept($offer, $tracking),
             'reject' => $this->reject($offer, $tracking, $validated),
-            'counter' => $this->counter($offer, $tracking, $user, $validated),
+            'counter' => $this->counter($offer, $tracking, $proposal, $user, $validated),
         };
     }
 
@@ -139,6 +160,25 @@ class OfferController extends Controller
                 ->where('idOffer', '!=', $offer->idOffer)
                 ->whereIn('status', ['pending', 'counter'])
                 ->update(['status' => 'rejected', 'rejectReason' => 'Negosiasi ditutup karena ada penawaran lain yang disetujui.']);
+
+            // Data kesepakatan harus menyimpan target rangkaian yang disetujui,
+            // baik konfirmasinya baru dibuat maupun sudah ada sebelumnya.
+            $confirmation = $tracking->supportConfirmation()->first();
+
+            if ($confirmation === null) {
+                $supportType = $this->dealSupportType($offer->support_type);
+                $confirmation = SupportConfirmation::create([
+                    'idTracking' => $tracking->idTracking,
+                    'support_type' => $supportType,
+                    'amount' => $offer->amount,
+                    'item_name' => in_array($supportType, ['Barang', 'Produk'], true) ? $offer->benefits : null,
+                    'service_form' => $supportType === 'Jasa' ? $offer->benefits : null,
+                    'notes' => $offer->description,
+                    'confirmed_by' => $tracking->company_user_id,
+                ]);
+            }
+
+            $this->offerEvents->recordDeal($confirmation, $offer);
         });
 
         return $this->success('Penawaran disetujui. Proposal ini sekarang berstatus deal.');
@@ -175,13 +215,19 @@ class OfferController extends Controller
     /**
      * @param  array<string, mixed>  $validated
      */
-    private function counter(Offer $offer, TrackingPipeline $tracking, User $user, array $validated): RedirectResponse
+    private function counter(Offer $offer, TrackingPipeline $tracking, Proposal $proposal, User $user, array $validated): RedirectResponse
     {
-        DB::transaction(function () use ($offer, $tracking, $user, $validated): void {
-            Offer::create([
+        DB::transaction(function () use ($offer, $tracking, $proposal, $user, $validated): void {
+            $lockedUser = User::query()
+                ->whereKey($user->id)
+                ->lockForUpdate()
+                ->firstOrFail();
+
+            $counter = Offer::create([
                 'idTracking' => $tracking->idTracking,
-                'from_user_id' => $user->id,
+                'from_user_id' => $lockedUser->id,
                 'parent_offer_id' => $offer->idOffer,
+                'origin' => 'counter_offer',
                 'support_type' => $validated['support_type'],
                 'amount' => (int) $validated['amount'],
                 'description' => filled($validated['message'] ?? null)
@@ -192,6 +238,24 @@ class OfferController extends Controller
                     : null,
                 'status' => 'pending',
             ]);
+
+            // Tanpa `event_ids`, counter mewarisi target induk. Bila field
+            // dikirim (termasuk array kosong), target diganti/ dikosongkan.
+            if (array_key_exists('event_ids', $validated)) {
+                $this->offerEvents->sync(
+                    $proposal,
+                    $counter,
+                    $this->offerEvents->normalize($validated['event_ids']),
+                );
+            } else {
+                $this->offerEvents->inherit($proposal, $offer, $counter);
+            }
+
+            // Counter adalah baris penawaran baru. Perusahaan Gratis memakai
+            // token D5; EO Premium tidak memakai token.
+            if ($lockedUser->isCompany()) {
+                $this->gate->consume($lockedUser, 'offer_send', 'offer', $counter->idOffer);
+            }
 
             // Penawaran lama ditandai sebagai counter agar rantai negosiasi
             // tetap terlihat di riwayat.
@@ -245,6 +309,9 @@ class OfferController extends Controller
             'description' => $offer->description,
             'benefits' => $offer->benefits,
             'reject_reason' => $offer->rejectReason,
+            'event_ids' => $this->offerEvents->idsFor($offer),
+            'events' => $this->offerEvents->targets($offer),
+            'available_events' => $this->offerEvents->options($proposal),
             'created_at' => $offer->createdAt?->toIso8601String(),
             'proposal' => [
                 'id' => (int) $proposal->idProposal,
@@ -313,6 +380,15 @@ class OfferController extends Controller
             'rejected' => 'Ditolak',
             'counter' => 'Penawaran balik',
             default => $status,
+        };
+    }
+
+    private function dealSupportType(?string $supportType): string
+    {
+        return match ($supportType) {
+            'Barang', 'Produk' => 'Barang',
+            'Jasa' => 'Jasa',
+            default => 'Dana',
         };
     }
 
