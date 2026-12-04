@@ -36,7 +36,8 @@ class SearchController extends Controller
             // Hanya akun terverifikasi + aktif + berperan publik.
             ->visible()
             ->with(['companyProfile.categories', 'eoProfile'])
-            ->withCount('reviewsReceived');
+            ->withCount('reviewsReceived')
+            ->withAvg('reviewsReceived as reviews_avg_rating', 'rating');
 
         if ($q !== '') {
             $this->applySearch($query, $q);
@@ -49,7 +50,8 @@ class SearchController extends Controller
         }
 
         $results = $query
-            ->orderByDesc('rating')
+            // Ulasan nyata diutamakan; nilai `users.rating` hanya cadangan.
+            ->orderByRaw('COALESCE(reviews_avg_rating, rating) DESC')
             ->orderBy('name')
             ->limit($limit)
             ->get()
@@ -109,6 +111,13 @@ class SearchController extends Controller
             ? ($company?->industry ?: 'Perusahaan sponsor')
             : ($eo?->eo_field ?: 'Event Organizer');
 
+        $reviewCount = (int) ($user->reviews_received_count ?? 0);
+        $reviewAverage = $user->reviews_avg_rating !== null
+            ? round((float) $user->reviews_avg_rating, 1)
+            : null;
+        $rating = $reviewAverage
+            ?? ($user->rating !== null ? round((float) $user->rating, 1) : 0.0);
+
         return [
             'id' => (int) $user->id,
             'name' => $displayName,
@@ -119,8 +128,8 @@ class SearchController extends Controller
             'subtitle' => $subtitle,
             'industry' => $company?->industry,
             'location' => $company?->target_audience,
-            'rating' => $user->rating !== null ? round((float) $user->rating, 1) : 0.0,
-            'review_count' => (int) ($user->reviews_received_count ?? 0),
+            'rating' => $rating,
+            'review_count' => $reviewCount,
             'avatar_url' => $user->avatar,
             'logo_url' => $company?->logoUrl(),
             'is_self' => (int) $request->user()?->id === (int) $user->id,

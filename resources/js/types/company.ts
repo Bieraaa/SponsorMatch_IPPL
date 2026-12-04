@@ -25,6 +25,7 @@ export type CompanyDetail = {
     categories: CompanyCategory[];
     rating: number;
     review_count: number;
+    rating_breakdown?: Record<number, number>;
     contact_email: string | null;
     contact_phone: string | null;
     email: string | null;

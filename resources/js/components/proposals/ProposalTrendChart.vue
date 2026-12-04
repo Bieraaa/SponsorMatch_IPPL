@@ -220,13 +220,13 @@ function onLeave(): void {
                     class="h-9 w-full max-w-xs rounded-lg border border-gray-200 bg-white px-2.5 text-[12px] text-sm-navy focus:border-sm-navy focus:outline-none"
                     @change="onProposalChange"
                 >
-                    <option value="">Semua proposal (agregat)</option>
+                    <option value="">Semua proposal</option>
                     <option
                         v-for="option in chartProposals"
                         :key="option.id"
                         :value="option.id"
                     >
-                        #{{ option.id }} · {{ option.title }}
+                        {{ option.title }}
                         {{ option.ended ? '(selesai)' : '' }}
                     </option>
                 </select>

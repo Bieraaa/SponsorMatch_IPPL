@@ -53,7 +53,7 @@ function followUp(item: FollowUpItem): void {
         return;
     }
 
-    // Tombol "Tindak Lanjut" mencatat follow-up baru ke follow_up_logs.
+    // Tombol "Follow Up Proposal" mencatat follow-up baru ke follow_up_logs.
     router.post(tindakLanjut(item.id), {}, { preserveScroll: true });
 }
 </script>
@@ -63,10 +63,10 @@ function followUp(item: FollowUpItem): void {
         <header class="flex items-start justify-between gap-3">
             <div>
                 <h2 class="text-[15px] font-semibold text-sm-navy">
-                    Perlu Tindak Lanjut
+                    Perlu Follow Up Proposal
                 </h2>
                 <p class="mt-0.5 text-xs text-gray-500">
-                    {{ total }} proposal membutuhkan tindakan
+                    {{ total }} proposal menunggu follow up proposal
                 </p>
             </div>
         </header>
@@ -84,7 +84,7 @@ function followUp(item: FollowUpItem): void {
                 Semua proposal tertangani
             </p>
             <p class="mt-1 text-xs text-gray-500">
-                Tidak ada proposal yang perlu tindak lanjut saat ini.
+                Tidak ada proposal yang perlu follow up proposal saat ini.
             </p>
         </div>
 
@@ -116,7 +116,7 @@ function followUp(item: FollowUpItem): void {
                         class="mt-2 flex items-center gap-1 text-xs font-medium text-blue-600 transition-colors hover:text-blue-700"
                         @click="followUp(item)"
                     >
-                        Tindak Lanjut
+                        Follow Up Proposal
                         <ChevronRight class="size-3.5" />
                     </button>
                 </div>

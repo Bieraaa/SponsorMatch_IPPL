@@ -10,6 +10,7 @@ import {
     Megaphone,
     Settings,
     Sparkles,
+    Star,
 } from '@lucide/vue';
 import { computed } from 'vue';
 import NavMain from '@/components/NavMain.vue';
@@ -89,6 +90,7 @@ const mainNavItems = computed<NavItem[]>(() => {
                 href: '/collaborations',
                 icon: History,
             },
+            { title: 'Ulasan', href: '/reviews', icon: Star },
             { title: 'Langganan', href: '/billing', icon: CreditCard },
         ];
     }
@@ -103,6 +105,7 @@ const mainNavItems = computed<NavItem[]>(() => {
         proposalNavItem.value,
         { title: 'Penawaran', href: offersIndex(), icon: Handshake },
         { title: 'Riwayat Kolaborasi', href: '/collaborations', icon: History },
+        { title: 'Ulasan', href: '/reviews', icon: Star },
         { title: 'Langganan', href: '/billing', icon: CreditCard },
     ];
 });

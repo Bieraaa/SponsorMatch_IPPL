@@ -193,8 +193,8 @@ function changeChartProposal(proposalId: number | null): void {
                     <p
                         class="mt-2 max-w-2xl text-sm leading-relaxed text-sm-card/70"
                     >
-                        Kelola, pantau, dan tindak lanjuti pengajuan sponsorship
-                        event kamu.
+                        Kelola, pantau, dan lakukan follow up proposal
+                        sponsorship event kamu.
                     </p>
                 </div>
             </header>

@@ -37,7 +37,7 @@ class PdfExtractionService
 
     /** Field yang diperbolehkan masuk prompt (contact sengaja dihapus). */
     private const PROPOSAL_KEYS = [
-        'title', 'category', 'description', 'purpose', 'target_audience',
+        'title', 'theme', 'category', 'description', 'purpose', 'target_audience',
         'participant_estimate', 'location', 'start_date', 'end_date',
         'budget_min', 'budget_max', 'need_type', 'sponsorship_packages', 'benefits',
         'events',
@@ -46,6 +46,7 @@ class PdfExtractionService
     /** Nama field kanonik → kunci form yang dipakai UI. */
     private const PROPOSAL_RESULT_MAP = [
         'title' => 'title',
+        'theme' => 'tema',
         'category' => 'kategoriName',
         'description' => 'desctiption',
         'purpose' => 'purpose',
@@ -221,6 +222,7 @@ class PdfExtractionService
         }
 
         $prepared = $this->prepareForSending($text, $scanned, $pages);
+        $facts = $this->documentFacts($text);
         $ai = $this->extractWithAi($absolutePath, $prepared['text'], 'proposal', $user, $consent, $scanned, $scannedConsent);
         $this->aiErrorCode = $ai === null ? $this->gemini->lastError() : null;
 
@@ -229,6 +231,12 @@ class PdfExtractionService
             $fields = $this->proposalFields($validation['values']);
 
             if ($fields !== []) {
+                [$fields, $validation] = $this->applyProposalFacts($fields, $validation, $facts);
+
+                if ($this->regexExtractor->eventsNeedReview($text)) {
+                    $validation['status']['events'] = ExtractionField::STATUS_AMBIGUOUS;
+                }
+
                 return $this->buildResult(
                     'proposal',
                     $fields,
@@ -246,16 +254,19 @@ class PdfExtractionService
         $fields = $this->regexExtractor->extract($absolutePath)['fields'];
         $status = [];
 
-        // Baris RAB yang ragu tidak dijadikan event dan menandai field agar
-        // pengguna melihat usulan ini sebelum menyimpannya.
+        $validation = ['values' => $fields, 'status' => $status, 'unmapped' => []];
+        [$fields, $validation] = $this->applyProposalFacts($fields, $validation, $facts);
+
+        // Baris RAB yang ragu tetap ditandai agar pengguna memeriksa
+        // rangkaian sebelum menyimpan, meskipun sebagian event terbaca.
         if ($this->regexExtractor->eventsNeedReview($text)) {
-            $status['events'] = ExtractionField::STATUS_AMBIGUOUS;
+            $validation['status']['events'] = ExtractionField::STATUS_AMBIGUOUS;
         }
 
         return $this->buildResult(
             'proposal',
             $fields,
-            ['values' => $fields, 'status' => $status, 'unmapped' => []],
+            $validation,
             $text,
             $pages,
             'regex',
@@ -981,12 +992,13 @@ class PdfExtractionService
                         'properties' => [
                             'title' => ['type' => 'STRING'],
                             'type' => ['type' => 'STRING', 'nullable' => true],
+                            'description' => ['type' => 'STRING', 'nullable' => true],
+                            'target' => ['type' => 'STRING', 'nullable' => true],
                             'starts_at' => ['type' => 'STRING', 'nullable' => true],
                             'ends_at' => ['type' => 'STRING', 'nullable' => true],
                             'location' => ['type' => 'STRING', 'nullable' => true],
                             'expected_participants' => ['type' => 'INTEGER', 'nullable' => true],
                             'budget_needed' => ['type' => 'INTEGER', 'nullable' => true],
-                            'sponsor_benefits' => ['type' => 'STRING', 'nullable' => true],
                         ],
                         'required' => ['title'],
                     ],
@@ -1188,7 +1200,7 @@ class PdfExtractionService
                 'sort_order' => $index,
             ];
 
-            foreach (['type', 'location', 'sponsor_benefits'] as $stringKey) {
+            foreach (['type', 'description', 'target', 'location'] as $stringKey) {
                 $value = $this->stringValue($event[$stringKey] ?? null, $stringKey === 'location' ? 150 : 500);
 
                 if ($value !== null) {
@@ -1266,6 +1278,7 @@ class PdfExtractionService
         $schema = <<<'JSON'
 {
   "title": "nama event/proposal atau null",
+  "theme": "tema/usungan acara atau null",
   "category": "nama kategori event atau null",
   "description": "deskripsi event atau null",
   "purpose": "tujuan penyelenggaraan event atau null",
@@ -1279,7 +1292,7 @@ class PdfExtractionService
   "need_type": "Dana | Produk | Dana & produk | Jasa | null",
   "sponsorship_packages": "paket sponsorship atau null",
   "benefits": "benefit untuk sponsor atau null",
-  "events": [{"title": "nama rangkaian", "type": "opening|kompetisi|seminar/talkshow|pameran/bazar|hiburan|workshop|penutupan|lainnya", "starts_at": "YYYY-MM-DD", "ends_at": "YYYY-MM-DD", "location": "lokasi", "expected_participants": 0, "budget_needed": 0, "sponsor_benefits": "benefit"}]
+  "events": [{"title": "nama rangkaian", "type": "opening|kompetisi|seminar/talkshow|pameran/bazar|hiburan|workshop|penutupan|lainnya", "description": "deskripsi singkat rangkaian", "target": "target audiens rangkaian", "starts_at": "YYYY-MM-DD", "ends_at": "YYYY-MM-DD", "location": "lokasi", "expected_participants": 0, "budget_needed": 0}]
 }
 JSON;
 
@@ -1297,9 +1310,16 @@ ATURAN WAJIB:
 - Hanya isi field yang benar-benar tertulis di dokumen.
 - Jika informasi tidak ada, gunakan null. Jangan menebak.
 - Tanggal harus format YYYY-MM-DD. Jika hanya tahun/bulan tanpa hari, gunakan null.
-- Angka anggaran berupa bilangan bulat rupiah tanpa titik/koma.
+- `start_date` dan `end_date` adalah tanggal acara paling awal dan paling akhir
+  pada timeline/rangkaian, bukan tanggal acara tertentu di tengah.
+- Angka anggaran berupa bilangan bulat rupiah tanpa titik/koma. Bila ada total
+  RAB, pakai total itu untuk `budget_min` dan `budget_max`. Bila tidak ada,
+  pakai nilai paket sponsorship terendah/tertinggi.
+- `benefits` diambil dari daftar benefit/hak sponsor, bukan dari benefit
+  per rangkaian.
 - Isi `events` HANYA bila dokumen memuat rangkaian acara. Tiap event
   memakai field yang benar-benar tertulis; jangan mengisi yang tidak ada.
+  Jangan menyalin benefit sponsor ke field event.
 - Jangan menambahkan field lain di luar skema. Jangan sertakan kontak.
 
 FORMAT BALASAN (JSON saja):
@@ -1369,6 +1389,7 @@ PROMPT;
         $fields = [];
 
         $this->putString($fields, 'title', $data['title'] ?? null, 255);
+        $this->putString($fields, 'tema', $data['theme'] ?? null, 255);
         $this->putString($fields, 'location', $data['location'] ?? null, 255);
 
         $category = $this->matchKategori($this->stringValue($data['category'] ?? null, 150));
@@ -1437,6 +1458,107 @@ PROMPT;
     }
 
     /**
+     * Fakta deterministik dari teks dokumen.
+     *
+     * @return array<string, mixed>
+     */
+    private function documentFacts(string $text): array
+    {
+        if (trim($text) === '') {
+            return [];
+        }
+
+        return (new ProposalDocumentFacts($this->regexExtractor))->fromText($text);
+    }
+
+    /**
+     * Koreksi hasil AI dengan fakta yang bisa dibuktikan dari dokumen.
+     *
+     * Nilai AI tidak dihapus hanya karena berbeda; field hanya ditimpa bila
+     * parser lokal menemukan nilai yang jelas di dokumen. Kategori adalah
+     * pengecualian: bila rangkaian acara terbaca tetapi tidak ada kategori
+     * dominan, kategori AI dikosongkan supaya pengguna memilih sendiri.
+     *
+     * @param  array<string, mixed>  $fields
+     * @param  array{values: array<string, mixed>, status: array<string, string>, unmapped: array<int, string>}  $validation
+     * @param  array<string, mixed>  $facts
+     * @return array{0: array<string, mixed>, 1: array{values: array<string, mixed>, status: array<string, string>, unmapped: array<int, string>}}
+     */
+    private function applyProposalFacts(array $fields, array $validation, array $facts): array
+    {
+        if ($facts === []) {
+            return [$fields, $validation];
+        }
+
+        $factFields = $this->proposalFields($facts);
+        $map = [
+            'title' => 'title',
+            'tema' => 'theme',
+            'desctiption' => 'description',
+            'target_audience' => 'target_audience',
+            'needType' => 'need_type',
+            'benefits' => 'benefits',
+            'budgetMin' => 'budget_min',
+            'budgetMax' => 'budget_max',
+            'start_date' => 'start_date',
+            'end_date' => 'end_date',
+            'events' => 'events',
+        ];
+
+        // Bila Gemini sudah menandai rangkaiannya ambiguous, pertahankan
+        // daftar itu agar baris yang sudah benar tidak hilang; status ambiguous
+        // tetap memberi tahu pengguna untuk memeriksanya.
+        $preserveAiEvents = ($validation['status']['events'] ?? null) === ExtractionField::STATUS_AMBIGUOUS
+            && isset($fields['events'])
+            && is_array($fields['events'])
+            && $fields['events'] !== [];
+
+        $periodFromTimeline = (bool) ($facts['period_from_timeline'] ?? false);
+
+        foreach ($map as $formKey => $canonical) {
+            if (! array_key_exists($formKey, $factFields)) {
+                continue;
+            }
+
+            if ($formKey === 'events' && $preserveAiEvents) {
+                continue;
+            }
+
+            if (in_array($canonical, ['start_date', 'end_date'], true)
+                && ! $periodFromTimeline
+                && array_key_exists($formKey, $fields)
+                && ($validation['status'][$canonical] ?? null) === ExtractionField::STATUS_AMBIGUOUS) {
+                continue;
+            }
+
+            $fields[$formKey] = $factFields[$formKey];
+            $validation['status'][$canonical] = ExtractionField::STATUS_FOUND;
+        }
+
+        $factsHaveEvents = ($facts['events'] ?? []) !== [];
+
+        if (array_key_exists('idKategori', $factFields)) {
+            $fields['idKategori'] = $factFields['idKategori'];
+            $fields['kategoriName'] = $factFields['kategoriName'];
+            $validation['status']['category'] = ExtractionField::STATUS_FOUND;
+        } elseif ($factsHaveEvents) {
+            unset($fields['idKategori'], $fields['kategoriName'], $validation['values']['category']);
+            $validation['status']['category'] = ExtractionField::STATUS_AMBIGUOUS;
+        }
+
+        if (isset($fields['events']) && is_array($fields['events'])) {
+            foreach ($fields['events'] as &$event) {
+                if (is_array($event)) {
+                    unset($event['sponsor_benefits']);
+                }
+            }
+            unset($event);
+        }
+
+        return [$fields, $validation];
+    }
+
+    /**
      * Usulan rangkaian acara dari Gemini → bentuk yang dipakai form proposal.
      *
      * @return array<int, array<string, mixed>>
@@ -1466,7 +1588,7 @@ PROMPT;
 
             $row = ['title' => $title, 'sort_order' => $index];
 
-            foreach (['type', 'location', 'sponsor_benefits'] as $key) {
+            foreach (['type', 'description', 'target', 'location'] as $key) {
                 $value = $this->stringValue(
                     $event[$key] ?? null,
                     $key === 'location' ? 150 : 500,
@@ -2157,6 +2279,7 @@ PROMPT;
     {
         $labels = [
             'title' => 'Judul',
+            'tema' => 'Tema',
             'idKategori' => 'Kategori',
             'kategoriName' => 'Kategori',
             'location' => 'Lokasi',

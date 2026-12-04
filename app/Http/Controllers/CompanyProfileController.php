@@ -61,23 +61,23 @@ class CompanyProfileController extends Controller
             ->values();
 
         /*
-         * Rating perusahaan: pakai `users.rating` bila sudah diisi. Bila
-         * masih kosong, hitung rata-rata ulasan yang diterima agar profil
-         * baru tetap punya nilai yang masuk akal.
+         * Rating perusahaan selalu mengikuti ulasan yang benar-benar
+         * diterima. `users.rating` hanya cadangan untuk akun lama yang
+         * belum memiliki baris ulasan.
          */
         $reviewsQuery = Review::query()
             ->where('to_user_id', $companyUser->id)
-            ->with(['fromUser', 'tracking.proposal']);
-        $reviewCount = (clone $reviewsQuery)->count();
-        $reviewAverage = (float) ((clone $reviewsQuery)->avg('rating') ?? 0);
+            ->with(['fromUser.companyProfile', 'fromUser.eoProfile', 'tracking.proposal']);
 
-        $rating = $companyUser->rating !== null
-            ? (float) $companyUser->rating
-            : ($reviewCount > 0 ? round($reviewAverage, 1) : 0.0);
+        $summary = $companyUser->reviewSummary();
+        $reviewCount = $summary['count'];
+
+        $rating = $summary['average']
+            ?? ($companyUser->rating !== null ? (float) $companyUser->rating : 0.0);
 
         $reviews = $reviewsQuery
             ->orderByDesc('createdAt')
-            ->limit(10)
+            ->orderByDesc('idRiviews')
             ->get()
             ->map(function (Review $review): array {
                 $reviewer = $review->fromUser;
@@ -133,6 +133,7 @@ class CompanyProfileController extends Controller
                     : [],
                 'rating' => $rating,
                 'review_count' => $reviewCount,
+                'rating_breakdown' => $summary['breakdown'],
                 'contact_email' => $companyUser->email,
                 'contact_phone' => $companyUser->nomor_telepon,
                 'email' => $companyUser->email,
@@ -308,9 +309,6 @@ class CompanyProfileController extends Controller
                 'rating' => (int) $validated['rating'],
                 'comment' => filled($validated['comment'] ?? null) ? trim((string) $validated['comment']) : null,
             ]);
-
-            $average = (float) Review::query()->where('to_user_id', $companyUser->id)->avg('rating');
-            User::query()->whereKey($companyUser->id)->update(['rating' => round($average, 1)]);
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Ulasan berhasil dikirim.']);

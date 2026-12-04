@@ -55,6 +55,46 @@ class Review extends Model
     }
 
     /**
+     * Jaga `users.rating` tetap sama dengan rata-rata ulasan yang tersimpan.
+     *
+     * Rating pada tabel user adalah nilai cache yang dipakai pencarian dan
+     * pengurutan. Tanpa sinkronisasi ini, ulasan baru bisa tampil di profil
+     * sementara angka rating di header masih memakai nilai lama.
+     */
+    protected static function booted(): void
+    {
+        static::saved(function (Review $review): void {
+            static::syncRatingForUsers([(int) $review->to_user_id]);
+        });
+
+        static::deleted(function (Review $review): void {
+            static::syncRatingForUsers([(int) $review->to_user_id]);
+        });
+    }
+
+    /**
+     * Hitung ulang rating untuk satu atau beberapa akun.
+     *
+     * @param  array<int, int>  $userIds
+     */
+    public static function syncRatingForUsers(array $userIds): void
+    {
+        foreach (array_unique(array_filter($userIds)) as $userId) {
+            $average = static::query()
+                ->where('to_user_id', $userId)
+                ->avg('rating');
+
+            User::query()
+                ->whereKey($userId)
+                ->update([
+                    'rating' => $average === null
+                        ? null
+                        : round((float) $average, 1),
+                ]);
+        }
+    }
+
+    /**
      * @return BelongsTo<TrackingPipeline, $this>
      */
     public function tracking(): BelongsTo
@@ -79,6 +119,6 @@ class Review extends Model
      */
     public function toUser(): BelongsTo
     {
-        return $this->belongsTo(User::class, 'to_user_id', 'id');
+        return $this->belongsTo(User::class, 'to_user_id', 'id')->withTrashed();
     }
 }

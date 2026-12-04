@@ -16,6 +16,7 @@ use App\Http\Controllers\OfferController;
 use App\Http\Controllers\OtpController;
 use App\Http\Controllers\ProposalController;
 use App\Http\Controllers\ProposalEventController;
+use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SponsorRecommendationController;
 use App\Http\Controllers\VerificationController;
@@ -230,6 +231,8 @@ Route::middleware([
     */
     Route::get('collaborations', [CollaborationController::class, 'index'])
         ->name('collaborations.index');
+    Route::get('reviews', [ReviewController::class, 'index'])
+        ->name('reviews.index');
     Route::post('collaborations/{tracking}/report', [CollaborationController::class, 'report'])
         ->name('collaborations.report');
     Route::get('collaborations/{tracking}/report-file', [CollaborationController::class, 'downloadReport'])

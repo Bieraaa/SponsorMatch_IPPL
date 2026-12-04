@@ -64,7 +64,7 @@ function go(page: number): void {
 <template>
     <nav
         class="mt-6 flex flex-col items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-3 shadow-sm sm:flex-row"
-        aria-label="Navigasi halaman rekomendasi"
+        aria-label="Navigasi halaman"
     >
         <p class="text-xs text-sm-card/70">
             <template v-if="total > 0">

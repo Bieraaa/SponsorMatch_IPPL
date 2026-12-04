@@ -17,7 +17,7 @@ return [
 
     // Versi prompt/skema yang dipakai. Dicatat di log dan hasil ekstraksi
     // supaya perubahan kualitas bisa ditelusuri tanpa mengubah dokumen.
-    'prompt_version' => (string) env('AI_EXTRACTION_PROMPT_VERSION', '1.0'),
+    'prompt_version' => (string) env('AI_EXTRACTION_PROMPT_VERSION', '2.0'),
 
     /*
      | PDF hasil pindai TIDAK dikirim ke layanan eksternal secara default.

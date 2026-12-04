@@ -140,11 +140,17 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         );
     }
 
+    /**
+     * @return HasOne<EoProfile, $this>
+     */
     public function eoProfile(): HasOne
     {
         return $this->hasOne(EoProfile::class, 'idUser', 'id');
     }
 
+    /**
+     * @return HasOne<CompanyProfile, $this>
+     */
     public function companyProfile(): HasOne
     {
         return $this->hasOne(CompanyProfile::class, 'idUser', 'id');
@@ -209,6 +215,46 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     public function reviewsWritten(): HasMany
     {
         return $this->hasMany(Review::class, 'from_user_id', 'id');
+    }
+
+    /**
+     * Ringkasan rating yang benar-benar berasal dari ulasan diterima.
+     *
+     * `users.rating` adalah nilai cache untuk pengurutan/pencarian. Saat
+     * ulasan sudah ada, rata-rata dari tabel `riviews` selalu diutamakan
+     * agar angka pada profil tidak menyimpang dari bintang yang tampil.
+     *
+     * @return array{count: int, average: float|null, breakdown: array<int, int>}
+     */
+    public function reviewSummary(): array
+    {
+        $query = $this->reviewsReceived();
+        $count = (clone $query)->count();
+
+        $breakdown = [5 => 0, 4 => 0, 3 => 0, 2 => 0, 1 => 0];
+
+        if ($count > 0) {
+            $rows = (clone $query)
+                ->selectRaw('rating, COUNT(*) as total')
+                ->groupBy('rating')
+                ->pluck('total', 'rating');
+
+            foreach ($rows as $rating => $total) {
+                $star = (int) $rating;
+
+                if (array_key_exists($star, $breakdown)) {
+                    $breakdown[$star] = (int) $total;
+                }
+            }
+        }
+
+        return [
+            'count' => $count,
+            'average' => $count > 0
+                ? round((float) ((clone $query)->avg('rating') ?? 0), 1)
+                : null,
+            'breakdown' => $breakdown,
+        ];
     }
 
     /**

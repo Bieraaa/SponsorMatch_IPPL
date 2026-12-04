@@ -21,6 +21,7 @@ use Illuminate\Support\Carbon;
  * @property string $title
  * @property string|null $type
  * @property string|null $description
+ * @property string|null $target
  * @property Carbon|null $starts_at
  * @property Carbon|null $ends_at
  * @property int|null $expected_participants
@@ -32,6 +33,7 @@ use Illuminate\Support\Carbon;
     'title',
     'type',
     'description',
+    'target',
     'starts_at',
     'ends_at',
     'location',

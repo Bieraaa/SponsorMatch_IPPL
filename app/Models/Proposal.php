@@ -29,6 +29,7 @@ use Illuminate\Support\Carbon;
  * @property int $idUser
  * @property int $idKategori
  * @property string $title
+ * @property string|null $tema
  * @property string $desctiption
  * @property string $target_audience
  * @property string $location
@@ -47,6 +48,7 @@ use Illuminate\Support\Carbon;
     'idUser',
     'idKategori',
     'title',
+    'tema',
     'desctiption',
     'target_audience',
     'location',

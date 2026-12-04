@@ -6,6 +6,7 @@ use App\Enums\ProposalStatus;
 use App\Models\Campaign;
 use App\Models\Kategori;
 use App\Models\Proposal;
+use App\Models\Review;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\FeatureGate;
@@ -601,6 +602,7 @@ class ProposalController extends Controller
 
         $rules = [
             'title' => ['required', 'string', 'max:255'],
+            'tema' => ['nullable', 'string', 'max:255'],
             'idKategori' => ['required', 'integer', 'exists:kategori,idKategori'],
             'location' => ['required', 'string', 'max:255'],
             'needType' => ['required', 'string', 'max:255'],
@@ -677,6 +679,7 @@ class ProposalController extends Controller
                     'idUser' => $lockedUser->id,
                     'idKategori' => $validated['idKategori'],
                     'title' => $validated['title'],
+                    'tema' => $validated['tema'] ?? null,
                     'desctiption' => $validated['desctiption'],
                     'target_audience' => $validated['target_audience'],
                     'location' => $validated['location'],
@@ -767,6 +770,8 @@ class ProposalController extends Controller
         }
 
         DB::transaction(function () use ($proposal): void {
+            $reviewedUserIds = [];
+
             foreach ($proposal->trackings as $tracking) {
                 $support = $tracking->supportConfirmation;
 
@@ -784,6 +789,11 @@ class ProposalController extends Controller
 
                 // FK trackingpipeline -> proposal adalah RESTRICT di skema ERD,
                 // jadi tracking yang belum di-acc harus dibersihkan dulu.
+                $reviewedUserIds = array_merge(
+                    $reviewedUserIds,
+                    $tracking->reviews()->pluck('to_user_id')->all(),
+                );
+
                 $tracking->followUps()->delete();
                 $tracking->offers()->delete();
                 $tracking->reviews()->delete();
@@ -792,6 +802,10 @@ class ProposalController extends Controller
                 $tracking->supportConfirmation()?->delete();
                 $tracking->delete();
             }
+
+            // Ulasan yang ikut terhapus tidak memicu event model karena
+            // dihapus lewat query builder; rating penerima dihitung ulang.
+            Review::syncRatingForUsers($reviewedUserIds);
 
             $proposal->viewLogs()->delete();
 

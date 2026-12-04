@@ -13,6 +13,7 @@ import { computed, onBeforeUnmount, ref } from 'vue';
 import CompanyProfileForm from '@/components/company/CompanyProfileForm.vue';
 import DeleteUser from '@/components/DeleteUser.vue';
 import InputError from '@/components/InputError.vue';
+import RatingBreakdown from '@/components/RatingBreakdown.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -62,6 +63,7 @@ type RatingSummary = {
     rating: number | null;
     average: number | null;
     reviewCount: number;
+    breakdown: Record<number, number>;
 };
 
 const props = withDefaults(
@@ -71,6 +73,7 @@ const props = withDefaults(
         profilePhoto?: ProfilePhotoConfig;
         ratingSummary?: RatingSummary;
         reviews?: ProfileReview[];
+        publicProfileUrl?: string | null;
         activeCollaborationCount?: number;
         /** Profil perusahaan (hanya untuk akun sponsor). */
         companyProfile?: CompanyProfileFormData | null;
@@ -105,8 +108,10 @@ const props = withDefaults(
             rating: null,
             average: null,
             reviewCount: 0,
+            breakdown: { 5: 0, 4: 0, 3: 0, 2: 0, 1: 0 },
         }),
         reviews: () => [],
+        publicProfileUrl: null,
         activeCollaborationCount: 0,
     },
 );
@@ -744,6 +749,13 @@ const inputClass =
                         <p class="mt-1 text-sm text-sm-card/70">
                             Penilaian dari mitra kerja sama tentang akun kamu.
                         </p>
+                        <Link
+                            v-if="publicProfileUrl"
+                            :href="publicProfileUrl"
+                            class="mt-2 inline-flex text-xs font-semibold text-sm-red underline underline-offset-4 hover:text-sm-red-dark"
+                        >
+                            Lihat profil publik
+                        </Link>
                     </div>
 
                     <div
@@ -784,6 +796,19 @@ const inputClass =
                             </p>
                         </div>
                     </div>
+                </div>
+
+                <div
+                    v-if="ratingSummary.reviewCount > 0"
+                    class="border-b border-gray-100 px-6 py-4 sm:px-8"
+                >
+                    <p class="mb-2 text-[11px] font-medium text-sm-card/60">
+                        Sebaran rating
+                    </p>
+                    <RatingBreakdown
+                        :breakdown="ratingSummary.breakdown"
+                        :total="ratingSummary.reviewCount"
+                    />
                 </div>
 
                 <div v-if="reviews.length > 0" class="divide-y divide-gray-100">

@@ -1065,6 +1065,131 @@ class PdfExtractionTest extends TestCase
         return rtrim(mb_substr($prompt, $position + mb_strlen($marker)));
     }
 
+    public function test_dies_natalis_facts_override_wrong_ai_values(): void
+    {
+        $this->gemini->response = [
+            'title' => 'Proposal Salah',
+            'theme' => 'Tema Salah',
+            'category' => 'Teknologi',
+            'start_date' => '2024-11-02',
+            'end_date' => '2024-11-02',
+            'budget_min' => 3000,
+            'budget_max' => 450000,
+            'benefits' => 'Benefit salah',
+            'events' => [
+                ['title' => 'Acara Salah', 'sponsor_benefits' => 'Benefit event'],
+            ],
+        ];
+
+        $response = $this->actingAs(User::factory()->create())->post(
+            route('proposals.ekstrak'),
+            [
+                'file' => $this->fixtureProposalPdf('dies_natalis_anonim'),
+                'ai_extraction_consent' => '1',
+            ],
+            ['Accept' => 'application/json'],
+        )->assertOk()
+            ->assertJsonPath('source', 'gemini')
+            ->assertJsonPath('fields.title', 'Proposal Sponsorship Dies Natalis ke 64 ITS')
+            ->assertJsonPath('fields.tema', 'Sinergi Meraih Prestasi')
+            ->assertJsonPath('fields.start_date', '2024-09-10')
+            ->assertJsonPath('fields.end_date', '2024-11-30')
+            ->assertJsonPath('fields.budgetMin', 3_850_000_000)
+            ->assertJsonPath('fields.budgetMax', 3_850_000_000)
+            ->assertJsonPath('fields.events.0.title', 'Grand Opening')
+            ->assertJsonPath('fields.events.0.target', 'seluruh dosen, tenaga kependidikan, dan mahasiswa sekitar 3000 orang')
+            ->assertJsonPath('fields.events.0.location', 'Stadion ITS')
+            ->assertJsonPath('fields.events.0.budget_needed', 450_000_000)
+            ->assertJsonPath('fields.events.1.title', 'ITS Sport Competition')
+            ->assertJsonPath('fields.events.8.title', 'ITS Music Concert');
+
+        $this->assertCount(9, $response->json('fields.events'));
+        $this->assertStringContainsString('Media Streaming', (string) $response->json('fields.benefits'));
+        $this->assertStringContainsString('Videotron', (string) $response->json('fields.benefits'));
+        $this->assertStringContainsString('Acara Grand Opening', (string) $response->json('fields.events.0.description'));
+        $this->assertNull($response->json('fields.idKategori'));
+
+        foreach ((array) $response->json('fields.events') as $event) {
+            $this->assertArrayNotHasKey('sponsor_benefits', $event);
+        }
+    }
+
+    public function test_infinite_facts_use_rab_total_and_event_targets(): void
+    {
+        $this->gemini->response = [
+            'title' => 'Proposal Salah',
+            'theme' => 'Tema Salah',
+            'start_date' => '2026-01-01',
+            'end_date' => '2026-01-02',
+            'budget_min' => 500_000,
+            'budget_max' => 20_000_000,
+            'benefits' => 'Benefit salah',
+            'events' => [
+                ['title' => 'Acara Salah', 'sponsor_benefits' => 'Benefit event'],
+            ],
+        ];
+
+        $response = $this->actingAs(User::factory()->create())->post(
+            route('proposals.ekstrak'),
+            [
+                'file' => $this->fixtureProposalPdf('infinite_anonim'),
+                'ai_extraction_consent' => '1',
+            ],
+            ['Accept' => 'application/json'],
+        )->assertOk()
+            ->assertJsonPath('source', 'gemini')
+            ->assertJsonPath('fields.title', 'Proposal Sponsorship INFINITE Vol. 5')
+            ->assertJsonPath('fields.tema', 'The Round Table of Innovation: Uniting Minds, Forging the Future')
+            ->assertJsonPath('fields.start_date', '2026-04-04')
+            ->assertJsonPath('fields.end_date', '2026-10-03')
+            ->assertJsonPath('fields.budgetMin', 151_397_000)
+            ->assertJsonPath('fields.budgetMax', 151_397_000)
+            ->assertJsonPath('fields.events.0.title', 'Opening Ceremony')
+            ->assertJsonPath('fields.events.4.title', 'INFINITE DevFest')
+            ->assertJsonPath('fields.events.4.budget_needed', 40_563_000)
+            ->assertJsonPath('fields.events.6.title', 'INFINITE Talkshow and Closing Ceremony');
+
+        $this->assertCount(7, $response->json('fields.events'));
+        $this->assertStringContainsString('Logo pada materi promosi', (string) $response->json('fields.benefits'));
+        $this->assertStringContainsString('praktisi teknologi', (string) $response->json('fields.events.4.target'));
+        $this->assertStringContainsString('pengembangan perangkat lunak', (string) $response->json('fields.events.4.description'));
+
+        foreach ((array) $response->json('fields.events') as $event) {
+            $this->assertArrayNotHasKey('sponsor_benefits', $event);
+        }
+    }
+
+    public function test_local_parser_uses_document_facts_without_gemini(): void
+    {
+        config(['services.gemini.key' => null]);
+        $this->gemini->available = false;
+
+        $this->actingAs(User::factory()->create())->post(
+            route('proposals.ekstrak'),
+            [
+                'file' => $this->fixtureProposalPdf('dies_natalis_anonim'),
+                'ai_extraction_consent' => '1',
+            ],
+            ['Accept' => 'application/json'],
+        )->assertOk()
+            ->assertJsonPath('source', 'regex')
+            ->assertJsonPath('fields.title', 'Proposal Sponsorship Dies Natalis ke 64 ITS')
+            ->assertJsonPath('fields.tema', 'Sinergi Meraih Prestasi')
+            ->assertJsonPath('fields.start_date', '2024-09-10')
+            ->assertJsonPath('fields.end_date', '2024-11-30')
+            ->assertJsonPath('fields.budgetMin', 3_850_000_000)
+            ->assertJsonPath('fields.budgetMax', 3_850_000_000)
+            ->assertJsonPath('fields.events.0.title', 'Grand Opening')
+            ->assertJsonPath('fields.events.8.title', 'ITS Music Concert');
+    }
+
+    private function fixtureProposalPdf(string $name): UploadedFile
+    {
+        $contents = file_get_contents(base_path('tests/Fixtures/proposals/'.$name.'.txt'));
+
+        return FakePdf::withLines($name.'.pdf', explode("\n", (string) $contents));
+    }
+
     private function proposalText(): string
     {
         return 'Tech Summit 2026 Teknologi Konferensi teknologi tahunan. '

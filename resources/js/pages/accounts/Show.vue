@@ -12,6 +12,7 @@ import {
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
+import RatingBreakdown from '@/components/RatingBreakdown.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { getInitials } from '@/composables/useInitials';
 
@@ -27,6 +28,7 @@ type Account = {
     avatar_url: string | null;
     rating: number;
     review_count: number;
+    rating_breakdown: Record<number, number>;
     joined_at: string | null;
     is_self: boolean;
     can_review: boolean;
@@ -273,6 +275,19 @@ function formatDate(value: string | null): string {
                     <span class="text-xs text-sm-card/60"
                         >{{ account.review_count }} ulasan diterima</span
                     >
+                </div>
+
+                <div
+                    v-if="account.review_count > 0"
+                    class="border-b border-gray-100 px-6 py-4"
+                >
+                    <p class="mb-2 text-[11px] font-medium text-sm-card/60">
+                        Sebaran rating
+                    </p>
+                    <RatingBreakdown
+                        :breakdown="account.rating_breakdown"
+                        :total="account.review_count"
+                    />
                 </div>
 
                 <div

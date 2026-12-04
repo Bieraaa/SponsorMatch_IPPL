@@ -162,7 +162,7 @@ class CollaborationController extends Controller
 
         $validated = $request->validate([
             'description' => ['required', 'string', 'max:5000'],
-            'goal_achieved' => ['required', 'boolean'],
+            'goal_achieved' => ['sometimes', 'boolean'],
             'report_file' => ['required', 'file', 'mimes:pdf', 'max:'.$maxKb],
         ], [
             'report_file.required' => 'Laporan pertanggungjawaban harus diunggah dalam bentuk PDF.',
@@ -190,7 +190,9 @@ class CollaborationController extends Controller
                     ['idTracking' => $item->idTracking],
                     [
                         'decription' => trim($validated['description']),
-                        'goal_achieved' => (bool) $validated['goal_achieved'],
+                        'goal_achieved' => array_key_exists('goal_achieved', $validated)
+                            ? (bool) $validated['goal_achieved']
+                            : null,
                         'file_path' => $storedPath,
                         'file_name' => $originalName,
                     ],
@@ -300,14 +302,6 @@ class CollaborationController extends Controller
                     ? trim((string) $validated['comment'])
                     : null,
             ]);
-
-            $average = (float) Review::query()
-                ->where('to_user_id', $toUserId)
-                ->avg('rating');
-
-            User::query()
-                ->whereKey($toUserId)
-                ->update(['rating' => round($average, 1)]);
         });
 
         Inertia::flash('toast', [

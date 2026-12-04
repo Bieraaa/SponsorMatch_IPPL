@@ -162,11 +162,72 @@ class PdfProposalExtractor
             $fields['events'] = $events;
         }
 
+        // Fakta deterministik mengoreksi tebakan regex lama, terutama judul,
+        // tema, rentang tanggal, total RAB, benefit, dan rangkaian acara.
+        $fields = $this->applyDocumentFacts(
+            $fields,
+            (new ProposalDocumentFacts($this))->fromText($text),
+        );
+
         return [
             'fields' => $fields,
             'filled' => $this->labelsFor(array_keys($fields)),
             'textLength' => mb_strlen($text),
         ];
+    }
+
+    /**
+     * Timpa field tertentu dengan fakta dokumen yang sudah terverifikasi.
+     *
+     * @param  array<string, mixed>  $fields
+     * @param  array<string, mixed>  $facts
+     * @return array<string, mixed>
+     */
+    private function applyDocumentFacts(array $fields, array $facts): array
+    {
+        $map = [
+            'title' => 'title',
+            'theme' => 'tema',
+            'description' => 'desctiption',
+            'target_audience' => 'target_audience',
+            'need_type' => 'needType',
+            'benefits' => 'benefits',
+            'budget_min' => 'budgetMin',
+            'budget_max' => 'budgetMax',
+            'start_date' => 'start_date',
+            'end_date' => 'end_date',
+            'events' => 'events',
+        ];
+
+        foreach ($map as $factKey => $formKey) {
+            if (array_key_exists($factKey, $facts)) {
+                $fields[$formKey] = $facts[$factKey];
+            }
+        }
+
+        if (isset($facts['category'])) {
+            $kategori = $this->matchKategori($facts['category']);
+
+            if ($kategori !== null) {
+                $fields['idKategori'] = $kategori->idKategori;
+                $fields['kategoriName'] = $kategori->name;
+            }
+        } elseif (($facts['events'] ?? []) !== []) {
+            // Rangkaian terbaca tetapi tidak ada kategori dominan: jangan
+            // paksa kategori lama yang mungkin hanya dari satu kata.
+            unset($fields['idKategori'], $fields['kategoriName']);
+        }
+
+        if (isset($fields['events']) && is_array($fields['events'])) {
+            foreach ($fields['events'] as &$event) {
+                if (is_array($event)) {
+                    unset($event['sponsor_benefits']);
+                }
+            }
+            unset($event);
+        }
+
+        return $fields;
     }
 
     /**
@@ -960,6 +1021,7 @@ class PdfProposalExtractor
     {
         $labels = [
             'title' => 'Judul',
+            'tema' => 'Tema',
             'idKategori' => 'Kategori',
             'location' => 'Lokasi',
             'needType' => 'Jenis kebutuhan',

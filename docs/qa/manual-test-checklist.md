@@ -108,7 +108,7 @@ Untuk setiap kondisi di bawah, buka URL secara langsung (tempel di address bar),
 - [ ] Capai batas 10 ekstraksi dalam satu jam → `RATE_LIMIT_USER` dengan HTTP 429; setelah kuota harian habis → `RATE_LIMIT_GLOBAL`. Jalur PDF pindai memakai kuota sama bila saklar diaktifkan.
 - [ ] Masukkan email/telepon/NIK/NPWP palsu di dokumen → tidak muncul di prompt (bila Anda mengawasi permintaan), tidak muncul di `fields`, kutipan panel, atau daftar "Tidak dipetakan"; yang tampil adalah `[DIHAPUS]`. Redaksi ini hanya berbasis pola untuk empat jenis itu: **nama narahubung/kontak dan alamat tidak dihapus**, dan tidak ada jaminan semua format terdeteksi — anonimkan dokumen sendiri sebelum unggah. Hal ini berlaku pada jalur teks; pada jalur pindai aktif, redaksi byte belum diterapkan.
 - [ ] Periksa log aplikasi setelah ekstraksi → hanya metadata (`source`, `status`, `ai_error`, `prompt_version`, jumlah field, durasi, bagian dibaca/dilewati) tanpa isi dokumen, data pribadi, atau kunci API.
-- [ ] `prompt_version` di hasil/log sesuai `AI_EXTRACTION_PROMPT_VERSION` (default `1.0`).
+- [ ] `prompt_version` di hasil/log sesuai `AI_EXTRACTION_PROMPT_VERSION` (default `2.0`).
 
 ### Kegagalan Gemini dan injeksi
 

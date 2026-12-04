@@ -18,6 +18,7 @@ import CampaignEmptyState from '@/components/company/CampaignEmptyState.vue';
 import CompanyProfileHeader from '@/components/company/CompanyProfileHeader.vue';
 import CompanyProfileTabs from '@/components/company/CompanyProfileTabs.vue';
 import InputError from '@/components/InputError.vue';
+import RatingBreakdown from '@/components/RatingBreakdown.vue';
 import SendProposalModal from '@/components/recommendations/SendProposalModal.vue';
 import { getInitials } from '@/composables/useInitials';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -51,6 +52,7 @@ type CompanyDetailWithActions = CompanyDetail & {
     can_review?: boolean;
     review_tracking_id?: number | null;
     can_report?: boolean;
+    rating_breakdown?: Record<number, number>;
 };
 
 const props = defineProps<{
@@ -358,6 +360,21 @@ function openSendModal(): void {
                             <span class="text-xs text-sm-card/60"
                                 >{{ company.review_count }} ulasan</span
                             >
+                        </div>
+
+                        <div
+                            v-if="company.review_count > 0"
+                            class="mt-4 rounded-xl border border-gray-100 bg-gray-50/60 p-3"
+                        >
+                            <p
+                                class="mb-2 text-[11px] font-medium text-sm-card/60"
+                            >
+                                Sebaran rating
+                            </p>
+                            <RatingBreakdown
+                                :breakdown="company.rating_breakdown ?? {}"
+                                :total="company.review_count"
+                            />
                         </div>
 
                         <div

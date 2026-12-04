@@ -35,22 +35,21 @@ class ProfileController extends Controller
         $reviews = $user->reviewsReceived()
             ->with([
                 'fromUser.companyProfile',
+                'fromUser.eoProfile',
                 'tracking.proposal',
             ])
             ->orderByDesc('createdAt')
             ->orderByDesc('idRiviews')
             ->get();
 
-        $reviewCount = $reviews->count();
-        $averageRating = $reviewCount > 0
-            ? round((float) $reviews->avg('rating'), 1)
-            : null;
+        $summary = $user->reviewSummary();
+        $reviewCount = $summary['count'];
+        $averageRating = $summary['average'];
 
-        // Rating tersimpan di `users.rating` adalah nilai utama. Kalau belum
-        // pernah diisi, tampilkan rata-rata dari ulasan yang benar-benar ada.
-        $rating = $user->rating !== null
-            ? round((float) $user->rating, 1)
-            : $averageRating;
+        // `users.rating` hanya cadangan untuk akun lama yang belum punya
+        // baris ulasan; angka dari ulasan selalu diutamakan.
+        $rating = $averageRating
+            ?? ($user->rating !== null ? round((float) $user->rating, 1) : null);
 
         $reviewItems = $reviews->map(function (Review $review): array {
             $reviewer = $review->fromUser;
@@ -131,8 +130,12 @@ class ProfileController extends Controller
                 'rating' => $rating,
                 'average' => $averageRating,
                 'reviewCount' => $reviewCount,
+                'breakdown' => $summary['breakdown'],
             ],
             'reviews' => $reviewItems,
+            'publicProfileUrl' => $user->isCompany()
+                ? route('companies.show', $user->id)
+                : route('accounts.show', $user->id),
             'activeCollaborationCount' => $user->activeCollaborationCount(),
         ]);
     }

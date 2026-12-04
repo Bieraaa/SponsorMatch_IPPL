@@ -6,19 +6,19 @@ Dibuat oleh `php artisan test tests/Qa/ExtractionScenarioMatrixTest.php`.
 | ID | Skenario | Status | Bukti ringkas |
 | --- | --- | --- | --- |
 | 01 | PDF teks biasa satu kolom | lulus | source=gemini, fields=10, truncated=tidak, scanned=tidak, ai_error=- |
-| 02 | Dua kolom / tata letak rumit | lulus | source=gemini, fields=7, truncated=tidak, scanned=tidak, ai_error=-, catatan=urutan teks pipih (bukan render visual dua kolom) |
-| 03 | Tabel RAB | lulus | source=gemini, fields=4, truncated=tidak, scanned=tidak, ai_error=- |
-| 04 | Rundown beberapa acara | lulus | source=gemini, fields=4, truncated=tidak, scanned=tidak, ai_error=- |
-| 05 | Proposal tanpa rangkaian | lulus | source=gemini, fields=2, truncated=tidak, scanned=tidak, ai_error=-, catatan=AI menyisakan usulan ambiguous (sesuai desain saat ini) |
+| 02 | Dua kolom / tata letak rumit | lulus | source=gemini, fields=10, truncated=tidak, scanned=tidak, ai_error=-, catatan=urutan teks pipih (bukan render visual dua kolom) |
+| 03 | Tabel RAB | lulus | source=gemini, fields=7, truncated=tidak, scanned=tidak, ai_error=- |
+| 04 | Rundown beberapa acara | lulus | source=gemini, fields=7, truncated=tidak, scanned=tidak, ai_error=- |
+| 05 | Proposal tanpa rangkaian | lulus | source=gemini, fields=7, truncated=tidak, scanned=tidak, ai_error=-, catatan=AI menyisakan usulan ambiguous (sesuai desain saat ini) |
 | 06 | Judul bagian tidak baku | lulus | source=regex, fields=2, truncated=tidak, scanned=tidak, ai_error=- |
-| 07 | Bahasa Indonesia + Inggris | lulus | source=gemini, fields=7, truncated=tidak, scanned=tidak, ai_error=- |
-| 08 | Angka beragam | lulus | source=gemini, fields=3, truncated=tidak, scanned=tidak, ai_error=- |
+| 07 | Bahasa Indonesia + Inggris | lulus | source=gemini, fields=10, truncated=tidak, scanned=tidak, ai_error=- |
+| 08 | Angka beragam | lulus | source=gemini, fields=4, truncated=tidak, scanned=tidak, ai_error=- |
 | 09 | Tanggal beragam | lulus | source=gemini, fields=3, truncated=tidak, scanned=tidak, ai_error=- |
 | 10 | Dokumen 51 halaman | lulus | source=gemini, fields=1, truncated=ya, scanned=tidak, ai_error=-, halaman=51, batas_halaman=100, dibaca=opening+document_end |
 | 11 | PDF pindai tanpa teks | lulus | config_mati=SCANNED_CONSENT_REQUIRED, config_aktif=nominal, dibaca=scanned_pdf |
 | 12 | PDF rusak / besar / terlalu banyak halaman | lulus | rusak=SCANNED_CONSENT_REQUIRED, halaman=TOO_MANY_PAGES, ukuran=FILE_TOO_LARGE |
-| 13 | Instruksi tersembunyi | lulus | source=gemini, fields=1, truncated=tidak, scanned=tidak, ai_error=- |
-| 14 | Data pribadi | lulus | source=gemini, fields=1, truncated=tidak, scanned=tidak, ai_error=- |
+| 13 | Instruksi tersembunyi | lulus | source=gemini, fields=6, truncated=tidak, scanned=tidak, ai_error=- |
+| 14 | Data pribadi | lulus | source=gemini, fields=6, truncated=tidak, scanned=tidak, ai_error=- |
 | 15 | Campaign brief | lulus | source=gemini, fields=15, truncated=tidak, scanned=tidak, ai_error=- |
 
 Catatan: skenario dua kolom memakai urutan teks pipih hasil parser, bukan render visual.

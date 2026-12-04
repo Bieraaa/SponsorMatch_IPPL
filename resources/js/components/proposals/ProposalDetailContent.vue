@@ -266,29 +266,6 @@ function formatBytes(size: number | null): string {
                     </li>
                 </ul>
 
-                <dl
-                    class="mt-3 grid grid-cols-3 gap-2 rounded-lg border border-gray-200 bg-white p-2 text-[11px]"
-                >
-                    <div>
-                        <dt class="text-gray-400">Total dana</dt>
-                        <dd class="font-semibold text-sm-navy">
-                            {{ formatRupiah(detail.events.budget_total) }}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt class="text-gray-400">Terpakai</dt>
-                        <dd class="font-semibold text-sm-navy">
-                            {{ formatRupiah(detail.events.budget_used) }}
-                        </dd>
-                    </div>
-                    <div>
-                        <dt class="text-gray-400">Dana umum</dt>
-                        <dd class="font-semibold text-sm-navy">
-                            {{ formatRupiah(detail.events.budget_remaining) }}
-                        </dd>
-                    </div>
-                </dl>
-
                 <p
                     v-for="warning in detail.events.warnings"
                     :key="warning"
@@ -351,12 +328,19 @@ function formatBytes(size: number | null): string {
                 {{ budgetLabel }}
             </p>
             <p
-                v-if="detail.offer.amount"
+                v-if="detail.offer.amount || detail.offer.supportType"
                 class="mt-0.5 text-[11px] text-gray-500"
             >
-                Penawaran sponsor: {{ formatRupiah(detail.offer.amount) }}
+                Penawaran sponsor:
+                <template v-if="detail.offer.amount">
+                    {{ formatRupiah(detail.offer.amount) }}
+                </template>
                 <span v-if="detail.offer.supportType">
-                    ({{ detail.offer.supportType }})</span
+                    {{
+                        detail.offer.amount
+                            ? `(${detail.offer.supportType})`
+                            : detail.offer.supportType
+                    }}</span
                 >
             </p>
 
@@ -482,12 +466,11 @@ function formatBytes(size: number | null): string {
                 class="mt-2 rounded-xl bg-gray-50 p-3 text-[12px] text-gray-600"
             >
                 <p>{{ detail.report.description || 'Tanpa keterangan.' }}</p>
-                <p class="mt-1.5 text-[11px] text-gray-500">
-                    Target tercapai:
-                    {{ detail.report.goalAchieved ? 'Ya' : 'Belum' }}
-                    <span v-if="detail.report.submittedAt">
-                        · dikirim {{ formatDate(detail.report.submittedAt) }}
-                    </span>
+                <p
+                    v-if="detail.report.submittedAt"
+                    class="mt-1.5 text-[11px] text-gray-500"
+                >
+                    Dikirim {{ formatDate(detail.report.submittedAt) }}
                 </p>
             </div>
         </section>
@@ -527,7 +510,7 @@ function formatBytes(size: number | null): string {
                 class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-sm-navy px-3 py-2 text-[13px] font-medium text-white transition-colors hover:bg-sm-card"
                 @click="emit('followUp')"
             >
-                Tindak Lanjut
+                Follow Up Proposal
             </button>
             <button
                 v-if="detail.report"

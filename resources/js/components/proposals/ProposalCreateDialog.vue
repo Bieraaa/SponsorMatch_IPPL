@@ -108,6 +108,7 @@ type EventDraft = {
 
 type ProposalForm = {
     title: string;
+    tema: string;
     idKategori: string;
     needType: string;
     budgetMin: string;
@@ -184,6 +185,7 @@ const needTypes = ['Dana', 'Produk', 'Dana & produk', 'Jasa'];
 function emptyForm(): ProposalForm {
     return {
         title: '',
+        tema: '',
         idKategori: '',
         needType: 'Dana',
         budgetMin: '',
@@ -202,6 +204,99 @@ const form = reactive<ProposalForm>(emptyForm());
 
 /** Reset form setiap dialog dibuka kembali. */
 const formKey = ref(0);
+
+const DRAFT_KEY = 'sponsormatch:proposal-create-draft:v1';
+const draftSavedAt = ref<string | null>(null);
+let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+function hasMeaningfulDraft(value: ProposalForm): boolean {
+    return (
+        value.title.trim() !== '' ||
+        value.tema.trim() !== '' ||
+        value.location.trim() !== '' ||
+        value.desctiption.trim() !== '' ||
+        value.target_audience.trim() !== '' ||
+        value.benefits.trim() !== '' ||
+        value.budgetMin.trim() !== '' ||
+        value.budgetMax.trim() !== '' ||
+        value.start_date !== '' ||
+        value.end_date !== '' ||
+        value.events.some((event) =>
+            Object.values(event).some((item) => String(item).trim() !== ''),
+        )
+    );
+}
+
+function saveDraft(): void {
+    if (!hasMeaningfulDraft(form)) {
+        localStorage.removeItem(DRAFT_KEY);
+        draftSavedAt.value = null;
+        return;
+    }
+
+    const payload = {
+        savedAt: new Date().toISOString(),
+        form: JSON.parse(JSON.stringify(form)) as ProposalForm,
+    };
+    localStorage.setItem(DRAFT_KEY, JSON.stringify(payload));
+    draftSavedAt.value = payload.savedAt;
+}
+
+function scheduleSaveDraft(): void {
+    if (draftSaveTimer) {
+        clearTimeout(draftSaveTimer);
+    }
+    draftSaveTimer = setTimeout(saveDraft, 400);
+}
+
+function loadDraft(): ProposalForm | null {
+    try {
+        const raw = localStorage.getItem(DRAFT_KEY);
+        if (!raw) {
+            return null;
+        }
+        const parsed = JSON.parse(raw) as {
+            savedAt?: string;
+            form?: Partial<ProposalForm>;
+        };
+        if (!parsed.form || typeof parsed.form !== 'object') {
+            return null;
+        }
+
+        const base = emptyForm();
+        const merged: ProposalForm = {
+            ...base,
+            ...parsed.form,
+            events: Array.isArray(parsed.form.events)
+                ? parsed.form.events
+                      .filter((item) => item && typeof item === 'object')
+                      .slice(0, MAX_EVENTS)
+                      .map((item) => ({
+                          ...emptyEvent(),
+                          ...(item as Partial<EventDraft>),
+                      }))
+                : [],
+        };
+
+        if (!hasMeaningfulDraft(merged)) {
+            return null;
+        }
+
+        draftSavedAt.value = parsed.savedAt ?? null;
+        return merged;
+    } catch {
+        return null;
+    }
+}
+
+function clearDraft(): void {
+    if (draftSaveTimer) {
+        clearTimeout(draftSaveTimer);
+        draftSaveTimer = null;
+    }
+    localStorage.removeItem(DRAFT_KEY);
+    draftSavedAt.value = null;
+}
 
 /** Berkas yang sedang dipilih (untuk menampilkan nama + ukuran). */
 const selectedFile = ref<{ name: string; size: number } | null>(null);
@@ -236,10 +331,12 @@ watch(
     () => props.open,
     (isOpen) => {
         if (!isOpen) {
+            scheduleSaveDraft();
             return;
         }
 
-        Object.assign(form, emptyForm());
+        const draft = loadDraft();
+        Object.assign(form, draft ?? emptyForm());
         selectedFile.value = null;
         fileError.value = null;
         extractError.value = null;
@@ -257,6 +354,16 @@ watch(
         scannedPdfConsent.value = false;
         formKey.value++;
     },
+);
+
+watch(
+    form,
+    () => {
+        if (props.open) {
+            scheduleSaveDraft();
+        }
+    },
+    { deep: true },
 );
 
 function onFileChange(event: Event): void {
@@ -328,10 +435,6 @@ const eventBudgetUsed = computed(() =>
 );
 
 const eventBudgetTotal = computed(() => Number(form.budgetMax || 0));
-
-const eventBudgetRemaining = computed(() =>
-    Math.max(0, eventBudgetTotal.value - eventBudgetUsed.value),
-);
 
 /** Peringatan saja — nilai tidak dikoreksi otomatis. */
 const eventBudgetWarning = computed<string | null>(() => {
@@ -410,6 +513,10 @@ function xsrfToken(): string {
 function applyExtracted(fields: ExtractResponse['fields']): void {
     if (typeof fields.title === 'string') {
         form.title = fields.title;
+    }
+
+    if (typeof fields.tema === 'string') {
+        form.tema = fields.tema;
     }
 
     if (fields.idKategori !== null && fields.idKategori !== undefined) {
@@ -587,7 +694,7 @@ async function extractFromPdf(): Promise<void> {
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
         <DialogContent
-            class="max-h-[90vh] overflow-y-auto bg-white text-sm-navy sm:max-w-2xl"
+            class="max-h-[90vh] overflow-y-auto bg-white p-5 text-sm-navy sm:max-w-xl"
         >
             <DialogHeader>
                 <DialogTitle class="text-base font-semibold text-sm-navy"
@@ -605,7 +712,12 @@ async function extractFromPdf(): Promise<void> {
                 v-slot="{ errors, processing }"
                 class="space-y-4"
                 :options="{ preserveScroll: true }"
-                @success="emit('update:open', false)"
+                @success="
+                    () => {
+                        clearDraft();
+                        emit('update:open', false);
+                    }
+                "
             >
                 <div
                     v-if="Object.keys(errors).length > 0"
@@ -835,6 +947,24 @@ async function extractFromPdf(): Promise<void> {
                             placeholder="Sponsorship Festival Musik 2026"
                         />
                         <InputError :message="errors.title" class="mt-1" />
+                    </div>
+
+                    <div class="sm:col-span-2">
+                        <label
+                            for="tema"
+                            class="mb-1 block text-xs font-medium text-gray-600"
+                        >
+                            Tema proposal
+                        </label>
+                        <input
+                            id="tema"
+                            v-model="form.tema"
+                            name="tema"
+                            type="text"
+                            :class="inputClass"
+                            placeholder="Sinergi Meraih Prestasi"
+                        />
+                        <InputError :message="errors.tema" class="mt-1" />
                     </div>
 
                     <div>
@@ -1110,9 +1240,9 @@ async function extractFromPdf(): Promise<void> {
                                 class="mt-1 text-[11px] leading-relaxed text-gray-500"
                             >
                                 Bila proposal berisi beberapa acara, pecah di
-                                sini. Total dana rangkaian tidak boleh melebihi
-                                total dana proposal; selisihnya menjadi dana
-                                umum. Tidak ada token tambahan untuk rangkaian.
+                                sini. Alokasi dana rangkaian tidak boleh
+                                melebihi anggaran proposal. Tidak ada token
+                                tambahan untuk rangkaian.
                             </p>
                         </div>
                         <button
@@ -1343,23 +1473,8 @@ async function extractFromPdf(): Promise<void> {
                                     ></textarea>
                                 </div>
 
-                                <div class="sm:col-span-2">
-                                    <label
-                                        :for="`event-${index}-benefits`"
-                                        class="mb-0.5 block text-[11px] font-medium text-gray-600"
-                                    >
-                                        Benefit untuk sponsor rangkaian ini
-                                    </label>
-                                    <textarea
-                                        :id="`event-${index}-benefits`"
-                                        v-model="item.sponsor_benefits"
-                                        :name="`events[${index}][sponsor_benefits]`"
-                                        rows="2"
-                                        maxlength="500"
-                                        :class="textareaClass"
-                                        placeholder="Logo di panggung acara ini, booth, dll."
-                                    ></textarea>
-                                </div>
+                                <!-- Benefit sponsor per rangkaian sengaja disembunyikan
+                                     agar form lebih ringkas (permintaan produk). -->
                             </div>
                         </div>
                     </div>
@@ -1371,33 +1486,6 @@ async function extractFromPdf(): Promise<void> {
                         Belum ada rangkaian. Proposal tanpa rangkaian
                         diperlakukan sebagai satu acara tunggal.
                     </p>
-
-                    <div
-                        class="mt-3 grid gap-2 border-t border-gray-200 pt-3 text-[11px] sm:grid-cols-3"
-                    >
-                        <div>
-                            <p class="text-gray-400">Total dana proposal</p>
-                            <p class="font-semibold text-sm-navy">
-                                {{ formatRupiah(form.budgetMax) || '-' }}
-                            </p>
-                        </div>
-                        <div>
-                            <p class="text-gray-400">
-                                Terpakai untuk rangkaian
-                            </p>
-                            <p class="font-semibold text-sm-navy">
-                                {{ formatRupiah(String(eventBudgetUsed)) }}
-                            </p>
-                        </div>
-                        <div>
-                            <p class="text-gray-400">
-                                Dana umum (belum dialokasikan)
-                            </p>
-                            <p class="font-semibold text-sm-navy">
-                                {{ formatRupiah(String(eventBudgetRemaining)) }}
-                            </p>
-                        </div>
-                    </div>
 
                     <p
                         v-if="eventBudgetWarning"

@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
+import PageHeader from '@/components/layout/PageHeader.vue';
+import PageShell from '@/components/layout/PageShell.vue';
 
 type Doc = {
     id: number;
@@ -108,28 +110,24 @@ function submitReview(decision: string) {
 
 <template>
     <Head :title="`Verifikasi #${props.submission.id}`" />
-    <div class="min-h-svh bg-[#F7F8FA] p-6">
-        <div class="mx-auto max-w-5xl space-y-4">
-            <div class="flex items-center justify-between">
-                <div>
-                    <h1 class="text-2xl font-semibold text-sm-navy">
-                        Detail Verifikasi #{{ props.submission.id }}
-                    </h1>
-                    <p class="text-sm text-sm-card/70">
-                        {{ props.submission.user.name }} ·
-                        {{ props.submission.user.email }} ·
-                        {{ props.submission.user.role_label }}
-                    </p>
-                </div>
-                <Link
-                    href="/admin/verifications"
-                    class="text-sm font-semibold text-sm-red underline"
-                    >Kembali</Link
-                >
-            </div>
+    <PageShell>
+        <div class="space-y-4">
+            <PageHeader
+                :title="`Detail Verifikasi #${props.submission.id}`"
+                :description="`${props.submission.user.name} · ${props.submission.user.email} · ${props.submission.user.role_label}`"
+            >
+                <template #actions>
+                    <Link
+                        href="/admin/verifications"
+                        class="inline-flex h-10 items-center justify-center rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                    >
+                        Kembali
+                    </Link>
+                </template>
+            </PageHeader>
 
             <div
-                class="rounded-2xl border border-sm-navy/10 bg-white p-5 shadow-sm"
+                class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
             >
                 <div class="grid gap-3 text-sm sm:grid-cols-2">
                     <div>
@@ -174,7 +172,7 @@ function submitReview(decision: string) {
             </div>
 
             <div
-                class="rounded-2xl border border-sm-navy/10 bg-white p-5 shadow-sm"
+                class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
             >
                 <h2 class="font-semibold text-sm-navy">Nomor Identitas</h2>
                 <div class="mt-3 space-y-2">
@@ -221,14 +219,14 @@ function submitReview(decision: string) {
             </div>
 
             <div
-                class="rounded-2xl border border-sm-navy/10 bg-white p-5 shadow-sm"
+                class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
             >
                 <h2 class="font-semibold text-sm-navy">Dokumen</h2>
                 <div class="mt-3 space-y-3">
                     <div
                         v-for="doc in props.submission.documents"
                         :key="doc.id"
-                        class="rounded-lg border border-sm-navy/10 p-3 text-sm"
+                        class="rounded-lg border border-gray-200 p-3 text-sm"
                     >
                         <div
                             class="flex flex-wrap items-center justify-between gap-2"
@@ -258,7 +256,7 @@ function submitReview(decision: string) {
                             >
                             <select
                                 v-model="docStatuses[String(doc.id)]"
-                                class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                                class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
                             >
                                 <option value="pending">pending</option>
                                 <option value="approved">approved</option>
@@ -277,7 +275,7 @@ function submitReview(decision: string) {
             </div>
 
             <div
-                class="rounded-2xl border border-sm-navy/10 bg-white p-5 shadow-sm"
+                class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
             >
                 <h2 class="font-semibold text-sm-navy">Aksi Admin</h2>
                 <label class="mt-3 block text-sm text-sm-card/70"
@@ -286,12 +284,12 @@ function submitReview(decision: string) {
                 <textarea
                     v-model="form.note"
                     rows="3"
-                    class="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
+                    class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
                 ></textarea>
                 <div class="mt-4 flex flex-wrap gap-2">
                     <button
                         type="button"
-                        class="rounded-lg bg-emerald-600 px-4 py-2 text-sm font-semibold text-white"
+                        class="h-10 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white"
                         :disabled="form.processing"
                         @click="submitReview('approve')"
                     >
@@ -299,7 +297,7 @@ function submitReview(decision: string) {
                     </button>
                     <button
                         type="button"
-                        class="rounded-lg bg-amber-500 px-4 py-2 text-sm font-semibold text-white"
+                        class="h-10 rounded-lg bg-amber-500 px-4 text-xs font-semibold text-white"
                         :disabled="form.processing"
                         @click="submitReview('revision')"
                     >
@@ -307,7 +305,7 @@ function submitReview(decision: string) {
                     </button>
                     <button
                         type="button"
-                        class="rounded-lg bg-red-600 px-4 py-2 text-sm font-semibold text-white"
+                        class="h-10 rounded-lg bg-red-600 px-4 text-xs font-semibold text-white"
                         :disabled="form.processing"
                         @click="submitReview('reject')"
                     >
@@ -315,7 +313,7 @@ function submitReview(decision: string) {
                     </button>
                     <button
                         type="button"
-                        class="rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white"
+                        class="h-10 rounded-lg bg-slate-700 px-4 text-xs font-semibold text-white"
                         :disabled="form.processing"
                         @click="submitReview('reopen')"
                     >
@@ -323,7 +321,7 @@ function submitReview(decision: string) {
                     </button>
                     <button
                         type="button"
-                        class="rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white"
+                        class="h-10 rounded-lg bg-blue-600 px-4 text-xs font-semibold text-white"
                         :disabled="form.processing"
                         @click="submitReview('request_reverify')"
                     >
@@ -336,7 +334,7 @@ function submitReview(decision: string) {
             </div>
 
             <div
-                class="rounded-2xl border border-sm-navy/10 bg-white p-5 shadow-sm"
+                class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
             >
                 <h2 class="font-semibold text-sm-navy">Riwayat Keputusan</h2>
                 <div class="mt-3 space-y-2">
@@ -365,5 +363,5 @@ function submitReview(decision: string) {
                 </div>
             </div>
         </div>
-    </div>
+    </PageShell>
 </template>

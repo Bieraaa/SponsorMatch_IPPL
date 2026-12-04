@@ -116,7 +116,7 @@ function refreshRecommendations(): void {
     <Head title="Rekomendasi Event" />
 
     <div class="min-h-full bg-[#F7F8FA] pb-10">
-        <div class="mx-auto w-full max-w-[1440px] px-4 py-6 sm:px-6 xl:px-10">
+        <div class="mx-auto w-full max-w-[1180px] px-4 py-6 xl:px-0">
             <div class="min-w-0">
                 <div ref="listTop" class="scroll-mt-24">
                     <div

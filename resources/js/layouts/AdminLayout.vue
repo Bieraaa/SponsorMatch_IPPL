@@ -1,6 +1,9 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
 import { LayoutDashboard, LogOut, ShieldCheck } from '@lucide/vue';
+import { useCurrentUrl } from '@/composables/useCurrentUrl';
+
+const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
 
 function logout(): void {
     router.post('/logout');
@@ -9,47 +12,66 @@ function logout(): void {
 
 <template>
     <div class="min-h-svh bg-[#F7F8FA]">
-        <header class="border-b border-sm-navy/10 bg-sm-navy text-white">
+        <header class="sticky top-0 z-30 border-b border-gray-200 bg-white">
             <div
-                class="mx-auto flex h-16 w-full max-w-6xl items-center justify-between px-4"
+                class="mx-auto flex h-16 w-full max-w-[1180px] items-center justify-between gap-3 px-4 xl:px-0"
             >
                 <Link
                     href="/admin/dashboard"
-                    class="flex items-center gap-2 font-semibold"
+                    class="flex min-w-0 items-center gap-2"
                 >
-                    <ShieldCheck
-                        class="size-5 text-sm-red"
-                        aria-hidden="true"
+                    <img
+                        src="/assets/logo_sponsormatch_sidebar.png"
+                        alt="SponsorMatch"
+                        width="216"
+                        height="37"
+                        class="h-auto w-[150px] sm:w-[180px]"
                     />
-                    SponsorMatch
                     <span
-                        class="rounded-full bg-white/10 px-2 py-0.5 text-[10px] tracking-wide uppercase"
+                        class="hidden rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-sm-red uppercase sm:inline"
                     >
                         Admin
                     </span>
                 </Link>
 
-                <div class="flex items-center gap-3 text-sm">
+                <nav class="flex shrink-0 items-center gap-1 text-sm">
                     <Link
                         href="/admin/dashboard"
-                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 hover:bg-white/10"
+                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium transition-colors"
+                        :class="
+                            isCurrentUrl('/admin/dashboard')
+                                ? 'bg-sm-navy text-white'
+                                : 'text-sm-navy hover:bg-gray-100'
+                        "
                     >
                         <LayoutDashboard class="size-4" aria-hidden="true" />
-                        Dashboard
+                        <span class="hidden sm:inline">Dashboard</span>
+                    </Link>
+                    <Link
+                        href="/admin/verifications"
+                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium transition-colors"
+                        :class="
+                            isCurrentOrParentUrl('/admin/verifications')
+                                ? 'bg-sm-navy text-white'
+                                : 'text-sm-navy hover:bg-gray-100'
+                        "
+                    >
+                        <ShieldCheck class="size-4" aria-hidden="true" />
+                        <span class="hidden sm:inline">Verifikasi</span>
                     </Link>
                     <button
                         type="button"
-                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 hover:bg-white/10"
+                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-sm-navy transition-colors hover:bg-gray-100"
                         @click="logout"
                     >
                         <LogOut class="size-4" aria-hidden="true" />
-                        Keluar
+                        <span class="hidden sm:inline">Keluar</span>
                     </button>
-                </div>
+                </nav>
             </div>
         </header>
 
-        <main class="mx-auto w-full max-w-6xl px-4 py-8">
+        <main>
             <slot />
         </main>
     </div>

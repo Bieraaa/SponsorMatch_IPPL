@@ -146,8 +146,9 @@ class ExtractionScenarioMatrixTest extends TestCase
                 'nama' => 'nilai tidak ada di sumber',
                 'response' => ['title' => 'Judul Rekaan'],
                 'check' => fn (array $result): array => $this->check(
-                    ($result['field_results']['title']['status'] ?? null) === 'ambiguous',
-                    'Nilai tanpa dasar harus ditandai kurang yakin, bukan diterima sebagai pasti.',
+                    ($result['fields']['title'] ?? null) === 'Judul Sah'
+                    && ($result['field_results']['title']['status'] ?? null) === 'found',
+                    'Nilai tanpa dasar harus diganti dengan judul yang terbukti ada di dokumen.',
                 ),
             ],
             [

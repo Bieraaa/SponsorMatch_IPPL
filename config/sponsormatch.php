@@ -75,6 +75,29 @@ return [
         'max_description_chars' => 500,
 
         /*
+         * Kata kunci untuk menyimpulkan kategori dari seluruh rangkaian acara,
+         * bukan dari satu kata yang kebetulan muncul di teks (mis. "teknologi"
+         * pada pengantar). Skor dihitung per events; hasil seri dibiarkan kosong
+         * supaya pengguna memilih sendiri.
+         */
+        'category_keywords' => [
+            'Musik & Konser' => ['musik', 'music', 'konser', 'concert', 'lagu'],
+            'Teknologi' => ['teknologi', 'technology', 'hackathon', 'devfest', 'inovasi', 'innovation', 'expo', 'teknnovex'],
+            'Olahraga' => ['olahraga', 'sport', 'walk', 'run', 'futsal', 'badminton', 'volleyball', 'basketball', 'tennis'],
+            'Pendidikan' => ['pendidikan', 'education', 'seminar', 'talkshow', 'workshop', 'award', 'penghargaan'],
+            'Seni & Budaya' => ['seni', 'budaya', 'culture', 'wayang', 'kulit', 'pagelaran', 'prosesi'],
+            'Kesehatan' => ['sehat', 'health', 'donor darah', 'medical', 'kesehatan'],
+        ],
+
+        /*
+         * Nama lengkap institusi → singkatan yang lazim dipakai di cover.
+         * Dipakai HANYA bila singkatan itu memang muncul di dokumen.
+         */
+        'title_acronyms' => [
+            'Institut Teknologi Sepuluh Nopember' => 'ITS',
+        ],
+
+        /*
          | Judul bagian yang dikenali sebagai rangkaian acara. Harus berdiri
          | sendiri pada satu baris, diikuti baris-baris kegiatan.
          */

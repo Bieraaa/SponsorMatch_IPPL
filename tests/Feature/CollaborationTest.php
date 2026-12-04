@@ -119,6 +119,28 @@ class CollaborationTest extends TestCase
         $this->assertSame('done', $tracking->fresh()->stage);
     }
 
+    public function test_eo_can_submit_an_event_report_without_goal_status(): void
+    {
+        Storage::fake('local');
+
+        $eo = User::factory()->create();
+        $company = $this->company();
+        $tracking = $this->tracking($this->proposal($eo), $company, 'deal');
+
+        $this->actingAs($eo)
+            ->post(route('collaborations.report', $tracking), [
+                'description' => 'Event berjalan lancar dengan 500 peserta.',
+                'report_file' => UploadedFile::fake()->create('laporan.pdf', 200, 'application/pdf'),
+            ])
+            ->assertRedirect();
+
+        $report = EventReport::query()->where('idTracking', $tracking->idTracking)->first();
+
+        $this->assertNotNull($report);
+        $this->assertNull($report->goal_achieved);
+        $this->assertSame('done', $tracking->fresh()->stage);
+    }
+
     public function test_only_the_eo_owner_can_submit_a_report(): void
     {
         Storage::fake('local');

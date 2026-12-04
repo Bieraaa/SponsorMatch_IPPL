@@ -15,7 +15,6 @@ import {
     Send,
     Star,
     Users,
-    Wallet,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
@@ -117,7 +116,6 @@ const feedbackProcessing = ref<Record<number, boolean>>({});
 
 const reportForm = useForm({
     description: '',
-    goal_achieved: true as boolean,
     report_file: null as File | null,
 });
 
@@ -179,14 +177,6 @@ const statCards = computed(() => [
         circle: 'bg-purple-500',
         hint: isCompany.value ? 'Event Organizer' : 'Perusahaan sponsor',
     },
-    {
-        key: 'value',
-        label: 'Nilai kerja sama',
-        value: props.stats.total_value_label,
-        icon: Wallet,
-        circle: 'bg-sm-red',
-        hint: 'Total penawaran yang disetujui',
-    },
 ]);
 
 const stageTone: Record<string, string> = {
@@ -208,7 +198,6 @@ function openReport(group: CollaborationGroup): void {
     activeGroup.value = group;
     reportForm.reset();
     reportForm.clearErrors();
-    reportForm.goal_achieved = true;
     reportOpen.value = true;
 }
 
@@ -478,20 +467,6 @@ function submitFeedback(item: CollaborationItem): void {
                         >
                             <BadgeCheck class="h-4 w-4" /> Laporan
                             pertanggungjawaban event
-                            <span
-                                class="rounded-full px-2 py-0.5 text-[10px]"
-                                :class="
-                                    group.report.goal_achieved
-                                        ? 'bg-emerald-100 text-emerald-700'
-                                        : 'bg-amber-100 text-amber-700'
-                                "
-                            >
-                                {{
-                                    group.report.goal_achieved
-                                        ? 'Target tercapai'
-                                        : 'Target belum tercapai'
-                                }}
-                            </span>
                         </p>
                         <p class="text-[10px] text-emerald-700/70">
                             {{ formatDate(group.report.submitted_at) }}
@@ -732,26 +707,6 @@ function submitFeedback(item: CollaborationItem): void {
                             class="mt-1"
                         />
                     </div>
-                    <label
-                        class="flex cursor-pointer items-start gap-3 rounded-xl border border-gray-200 bg-gray-50 px-3 py-3"
-                    >
-                        <input
-                            v-model="reportForm.goal_achieved"
-                            type="checkbox"
-                            class="mt-0.5 h-4 w-4 rounded border-gray-300 text-sm-red focus:ring-sm-red"
-                        />
-                        <span>
-                            <span
-                                class="block text-xs font-semibold text-sm-navy"
-                                >Target sponsorship tercapai</span
-                            >
-                            <span
-                                class="mt-0.5 block text-[11px] text-sm-card/65"
-                                >Centang bila target audiens, benefit, dan
-                                deliverables sudah terpenuhi.</span
-                            >
-                        </span>
-                    </label>
                     <DialogFooter class="gap-2">
                         <button
                             type="button"

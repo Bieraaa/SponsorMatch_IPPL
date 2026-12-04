@@ -39,27 +39,29 @@ class AccountController extends Controller
 
         $reviewsQuery = Review::query()
             ->where('to_user_id', $user->id)
-            ->with(['fromUser', 'tracking.proposal']);
+            ->with(['fromUser.companyProfile', 'fromUser.eoProfile', 'tracking.proposal']);
 
-        $reviewCount = (clone $reviewsQuery)->count();
-        $average = (float) ((clone $reviewsQuery)->avg('rating') ?? 0);
-        $rating = $user->rating !== null
-            ? round((float) $user->rating, 1)
-            : ($reviewCount > 0 ? round($average, 1) : 0.0);
+        $summary = $user->reviewSummary();
+        $reviewCount = $summary['count'];
+        $rating = $summary['average']
+            ?? ($user->rating !== null ? round((float) $user->rating, 1) : 0.0);
 
         $reviews = $reviewsQuery
             ->orderByDesc('createdAt')
-            ->limit(10)
+            ->orderByDesc('idRiviews')
             ->get()
             ->map(function (Review $review): array {
                 $reviewer = $review->fromUser;
+                $reviewerProfile = $reviewer?->companyProfile;
 
                 return [
                     'id' => (int) $review->idRiviews,
                     'rating' => (int) $review->rating,
                     'comment' => $review->comment,
                     'created_at' => $review->createdAt?->toIso8601String(),
-                    'reviewer_name' => $reviewer?->name ?? 'Akun tidak tersedia',
+                    'reviewer_name' => $reviewer?->isCompany()
+                        ? ($reviewerProfile?->companyName ?: $reviewer->name)
+                        : ($reviewer?->eoProfile?->eo_name ?: $reviewer?->name ?? 'Akun tidak tersedia'),
                     'reviewer_avatar' => $reviewer?->avatar,
                     'reviewer_role' => $reviewer?->isCompany()
                         ? 'Perusahaan'
@@ -88,6 +90,7 @@ class AccountController extends Controller
                 'avatar_url' => $user->avatar,
                 'rating' => $rating,
                 'review_count' => $reviewCount,
+                'rating_breakdown' => $summary['breakdown'],
                 'joined_at' => $user->created_at?->toIso8601String(),
                 'is_self' => (int) $viewer?->id === (int) $user->id,
                 'can_review' => $reviewTrackingId !== null,
@@ -126,9 +129,6 @@ class AccountController extends Controller
                 'rating' => (int) $validated['rating'],
                 'comment' => filled($validated['comment'] ?? null) ? trim((string) $validated['comment']) : null,
             ]);
-
-            $average = (float) Review::query()->where('to_user_id', $user->id)->avg('rating');
-            User::query()->whereKey($user->id)->update(['rating' => round($average, 1)]);
         });
 
         Inertia::flash('toast', ['type' => 'success', 'message' => 'Ulasan berhasil dikirim.']);
