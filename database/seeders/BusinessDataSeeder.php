@@ -151,13 +151,13 @@ class BusinessDataSeeder extends Seeder
         $trackings = [
             ['idProposal' => 1, 'company_user_id' => 4, 'idCampaign' => 1, 'stage' => 'negotiating', 'initiatedBy' => 'Event_Organizer'],
             ['idProposal' => 2, 'company_user_id' => 5, 'idCampaign' => 2, 'stage' => 'viewed', 'initiatedBy' => 'Perusahaan'],
-            ['idProposal' => 3, 'company_user_id' => 6, 'idCampaign' => 3, 'stage' => 'deal', 'initiatedBy' => 'Event_Organizer'],
+            ['idProposal' => 3, 'company_user_id' => 6, 'idCampaign' => 3, 'stage' => 'done', 'initiatedBy' => 'Event_Organizer'],
             ['idProposal' => 1, 'company_user_id' => 5, 'idCampaign' => null, 'stage' => 'sent', 'initiatedBy' => 'Event_Organizer'],
         ];
 
         foreach ($trackings as $t) {
             DB::table('trackingpipeline')->insert($t + [
-                'agreementPath' => $t['stage'] === 'deal' ? 'agreements/deal-'.$t['idProposal'].'.pdf' : null,
+                'agreementPath' => in_array($t['stage'], ['deal', 'done'], true) ? 'agreements/deal-'.$t['idProposal'].'.pdf' : null,
                 'createdAt' => now(), 'updatedAt' => now(),
             ]);
         }

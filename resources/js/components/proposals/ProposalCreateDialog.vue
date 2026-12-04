@@ -6,13 +6,21 @@ import {
     CalendarDays,
     CircleAlert,
     FileUp,
+    History,
     ListChecks,
     LoaderCircle,
     Plus,
     ScanText,
     Trash2,
 } from '@lucide/vue';
-import { computed, reactive, ref, watch } from 'vue';
+import {
+    computed,
+    onBeforeUnmount,
+    onMounted,
+    reactive,
+    ref,
+    watch,
+} from 'vue';
 import ProposalController from '@/actions/App/Http/Controllers/ProposalController';
 import ExtractionReviewPanel from '@/components/ExtractionReviewPanel.vue';
 import InputError from '@/components/InputError.vue';
@@ -103,7 +111,6 @@ type EventDraft = {
     location: string;
     expected_participants: string;
     budget_needed: string;
-    sponsor_benefits: string;
 };
 
 type ProposalForm = {
@@ -144,7 +151,6 @@ function emptyEvent(): EventDraft {
         location: '',
         expected_participants: '',
         budget_needed: '',
-        sponsor_benefits: '',
     };
 }
 
@@ -207,7 +213,28 @@ const formKey = ref(0);
 
 const DRAFT_KEY = 'sponsormatch:proposal-create-draft:v1';
 const draftSavedAt = ref<string | null>(null);
+const draftRestored = ref(false);
 let draftSaveTimer: ReturnType<typeof setTimeout> | null = null;
+
+const draftSavedAtLabel = computed<string | null>(() => {
+    if (!draftSavedAt.value) {
+        return null;
+    }
+
+    const date = new Date(draftSavedAt.value);
+
+    if (Number.isNaN(date.getTime())) {
+        return null;
+    }
+
+    return date.toLocaleString('id-ID', {
+        day: '2-digit',
+        month: 'short',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+    });
+});
 
 function hasMeaningfulDraft(value: ProposalForm): boolean {
     return (
@@ -296,7 +323,52 @@ function clearDraft(): void {
     }
     localStorage.removeItem(DRAFT_KEY);
     draftSavedAt.value = null;
+    draftRestored.value = false;
 }
+
+/** Buang draft lama dan mulai form kosong tanpa menutup dialog. */
+function discardDraft(): void {
+    clearDraft();
+    Object.assign(form, emptyForm());
+    selectedFile.value = null;
+    fileError.value = null;
+    extractError.value = null;
+    extractErrorCode.value = null;
+    extractReadSections.value = [];
+    extractSkippedSections.value = [];
+    scannedUploadAllowed.value = false;
+    extractedLabels.value = [];
+    extractedByAi.value = false;
+    extractedResults.value = {};
+    extractedWarnings.value = [];
+    extractedUnmapped.value = [];
+    extractedScanned.value = false;
+    aiExtractionConsent.value = false;
+    scannedPdfConsent.value = false;
+    formKey.value++;
+}
+
+/** Simpan segera, misalnya saat halaman ditutup/ditinggalkan. */
+function saveDraftNow(): void {
+    if (draftSaveTimer) {
+        clearTimeout(draftSaveTimer);
+        draftSaveTimer = null;
+    }
+    saveDraft();
+}
+
+onMounted(() => {
+    if (typeof window !== 'undefined') {
+        window.addEventListener('beforeunload', saveDraftNow);
+    }
+});
+
+onBeforeUnmount(() => {
+    if (typeof window !== 'undefined') {
+        window.removeEventListener('beforeunload', saveDraftNow);
+    }
+    saveDraftNow();
+});
 
 /** Berkas yang sedang dipilih (untuk menampilkan nama + ukuran). */
 const selectedFile = ref<{ name: string; size: number } | null>(null);
@@ -335,8 +407,10 @@ watch(
             return;
         }
 
+        draftSavedAt.value = null;
         const draft = loadDraft();
         Object.assign(form, draft ?? emptyForm());
+        draftRestored.value = draft !== null;
         selectedFile.value = null;
         fileError.value = null;
         extractError.value = null;
@@ -587,7 +661,6 @@ function applyExtracted(fields: ExtractResponse['fields']): void {
                     '',
                 ),
                 budget_needed: text('budget_needed').replace(/\D/g, ''),
-                sponsor_benefits: text('sponsor_benefits').slice(0, 500),
             };
         });
     }
@@ -706,6 +779,30 @@ async function extractFromPdf(): Promise<void> {
                 </DialogDescription>
             </DialogHeader>
 
+            <div
+                v-if="draftRestored"
+                class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
+            >
+                <span class="flex items-center gap-1.5">
+                    <History class="size-3.5 shrink-0" />
+                    <span>
+                        Isian sebelumnya dipulihkan<template
+                            v-if="draftSavedAtLabel"
+                        >
+                            · terakhir disimpan
+                            {{ draftSavedAtLabel }}</template
+                        >.
+                    </span>
+                </span>
+                <button
+                    type="button"
+                    class="rounded-lg border border-amber-300 bg-white px-2 py-1 text-[11px] font-semibold text-amber-800 transition-colors hover:bg-amber-100"
+                    @click="discardDraft"
+                >
+                    Mulai baru
+                </button>
+            </div>
+
             <Form
                 :key="formKey"
                 v-bind="ProposalController.store.form()"
@@ -714,6 +811,7 @@ async function extractFromPdf(): Promise<void> {
                 :options="{ preserveScroll: true }"
                 @success="
                     () => {
+                        Object.assign(form, emptyForm());
                         clearDraft();
                         emit('update:open', false);
                     }

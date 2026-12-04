@@ -617,6 +617,10 @@ class CrossOwnerAccessTest extends TestCase
 
     public function test_other_user_cannot_see_foreign_payment_in_billing_index(): void
     {
+        // Inertia SSR memanggil HTTP client lokal saat render; fake membuat
+        // permintaan internal itu tidak dianggap stray, sementara request
+        // eksternal tetap dicegah.
+        Http::fake();
         Http::preventStrayRequests();
 
         $owner = User::factory()->create();

@@ -1114,6 +1114,44 @@ class PdfExtractionTest extends TestCase
         }
     }
 
+    public function test_ai_events_are_reordered_by_document_appearance(): void
+    {
+        $this->gemini->response = [
+            'title' => 'Festival Urut',
+            'events' => [
+                [
+                    'title' => 'Penutupan',
+                    'description' => 'Keterangan yang tidak ada di dokumen.',
+                ],
+                [
+                    'title' => 'Pembukaan',
+                    'description' => 'Keterangan lain yang tidak ada di dokumen.',
+                ],
+            ],
+        ];
+
+        $response = $this->actingAs(User::factory()->create())->post(
+            route('proposals.ekstrak'),
+            [
+                'file' => FakePdf::withLines('urut.pdf', [
+                    'Judul: Festival Urut',
+                    'Rangkaian Acara',
+                    'Pembukaan',
+                    'Acara pembukaan berlangsung meriah.',
+                    'Penutupan',
+                    'Acara penutupan menutup festival.',
+                ]),
+                'ai_extraction_consent' => '1',
+            ],
+            ['Accept' => 'application/json'],
+        )->assertOk()
+            ->assertJsonPath('source', 'gemini')
+            ->assertJsonPath('fields.events.0.title', 'Pembukaan')
+            ->assertJsonPath('fields.events.1.title', 'Penutupan');
+
+        $this->assertCount(2, $response->json('fields.events'));
+    }
+
     public function test_infinite_facts_use_rab_total_and_event_targets(): void
     {
         $this->gemini->response = [

@@ -1239,7 +1239,90 @@ class PdfExtractionService
             $events[] = $row;
         }
 
+        $events = $this->sortEventsBySource($events, $sourceText);
+
         return [array_slice($events, 0, 20), $grounded];
+    }
+
+    /**
+     * Urutkan rangkaian menurut kemunculan judulnya di teks dokumen.
+     *
+     * Gemini kadang mengembalikan rangkaian tidak sesuai urutan baca.
+     * Acuan yang dipakai adalah kemunculan pertama judul di dokumen;
+     * event yang judulnya tidak ditemukan tetap di urutan semula di
+     * bagian akhir.
+     *
+     * @param  array<int, array<string, mixed>>  $events
+     * @return array<int, array<string, mixed>>
+     */
+    private function sortEventsBySource(array $events, string $source): array
+    {
+        if (count($events) < 2 || trim($source) === '') {
+            return $events;
+        }
+
+        $haystack = Str::lower(Str::ascii($source));
+        $positioned = [];
+
+        foreach ($events as $index => $event) {
+            $title = is_array($event)
+                ? $this->stringValue($event['title'] ?? null, 120)
+                : null;
+            $position = null;
+
+            if ($title !== null) {
+                $needle = Str::lower(Str::ascii($title));
+                $found = mb_strpos($haystack, $needle);
+
+                if ($found === false) {
+                    // Judul mungkin dipotong/dirapikan AI. Pakai kata
+                    // pertama yang cukup panjang sebagai cadangan.
+                    foreach (preg_split('/\s+/u', $needle) ?: [] as $word) {
+                        if (mb_strlen($word) < 4) {
+                            continue;
+                        }
+
+                        $found = mb_strpos($haystack, $word);
+
+                        if ($found !== false) {
+                            break;
+                        }
+                    }
+                }
+
+                if ($found !== false) {
+                    $position = $found;
+                }
+            }
+
+            $positioned[] = [
+                'index' => $index,
+                'position' => $position,
+                'event' => $event,
+            ];
+        }
+
+        usort($positioned, static function (array $a, array $b): int {
+            $left = $a['position'] ?? PHP_INT_MAX;
+            $right = $b['position'] ?? PHP_INT_MAX;
+
+            return $left === $right
+                ? $a['index'] <=> $b['index']
+                : $left <=> $right;
+        });
+
+        $sorted = [];
+
+        foreach ($positioned as $order => $item) {
+            if (! is_array($item['event'])) {
+                continue;
+            }
+
+            $item['event']['sort_order'] = $order;
+            $sorted[] = $item['event'];
+        }
+
+        return $sorted;
     }
 
     private function valueInSource(string $value, string $source): bool
