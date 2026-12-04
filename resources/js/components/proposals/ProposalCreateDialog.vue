@@ -767,9 +767,9 @@ async function extractFromPdf(): Promise<void> {
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
         <DialogContent
-            class="max-h-[90vh] overflow-y-auto bg-white p-5 text-sm-navy sm:max-w-xl"
+            class="max-h-[90vh] grid-cols-1 overflow-y-auto bg-white p-5 text-sm-navy sm:max-w-xl"
         >
-            <DialogHeader>
+            <DialogHeader class="min-w-0">
                 <DialogTitle class="text-base font-semibold text-sm-navy"
                     >Tambah Proposal</DialogTitle
                 >
@@ -781,7 +781,7 @@ async function extractFromPdf(): Promise<void> {
 
             <div
                 v-if="draftRestored"
-                class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
+                class="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
             >
                 <span class="flex items-center gap-1.5">
                     <History class="size-3.5 shrink-0" />
@@ -807,7 +807,7 @@ async function extractFromPdf(): Promise<void> {
                 :key="formKey"
                 v-bind="ProposalController.store.form()"
                 v-slot="{ errors, processing }"
-                class="space-y-4"
+                class="min-w-0 space-y-4"
                 :options="{ preserveScroll: true }"
                 @success="
                     () => {
