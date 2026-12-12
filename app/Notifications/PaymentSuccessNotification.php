@@ -9,7 +9,7 @@ use Illuminate\Notifications\Notification;
 /**
  * Notifikasi in-app setelah pembayaran berhasil dan Premium aktif.
  *
- * Sengaja TIDAK memuat nominal, invoice id, kunci, atau token Xendit.
+ * Sengaja TIDAK memuat nominal, order id, kunci, atau token gateway.
  */
 class PaymentSuccessNotification extends Notification
 {

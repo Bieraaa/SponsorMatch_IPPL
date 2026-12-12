@@ -27,6 +27,7 @@ import PageShell from '@/components/layout/PageShell.vue';
 import UpgradeBanner from '@/components/layout/UpgradeBanner.vue';
 import { index as sponsorProposalsIndex } from '@/routes/sponsor/proposals';
 import { index as proposalsIndex } from '@/routes/proposals';
+import { edit as profileEdit } from '@/routes/profile';
 
 /**
  * Dashboard EO & perusahaan.
@@ -120,6 +121,7 @@ type DashboardCompanyData = {
     };
     has_campaigns: boolean;
     has_profile: boolean;
+    can_use_features: boolean;
     optional_message: string;
 };
 
@@ -671,10 +673,18 @@ const matchBadgeTint = (match: number) =>
                     {{ props.companyDashboard.optional_message }}
                 </p>
                 <Link
+                    v-if="props.companyDashboard?.can_use_features"
                     href="/company/campaigns?create=1"
                     class="inline-flex shrink-0 items-center justify-center rounded-lg bg-sm-red px-3 py-2 text-[11px] font-semibold text-white transition-colors hover:bg-sm-red-dark"
                 >
                     Buat Campaign
+                </Link>
+                <Link
+                    v-else
+                    :href="profileEdit()"
+                    class="inline-flex shrink-0 items-center justify-center rounded-lg bg-amber-600 px-3 py-2 text-[11px] font-semibold text-white transition-colors hover:bg-amber-700"
+                >
+                    Lengkapi Verifikasi
                 </Link>
             </div>
 

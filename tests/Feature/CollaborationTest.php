@@ -331,6 +331,11 @@ class CollaborationTest extends TestCase
 
     public function test_billing_page_is_a_static_preview_without_transactions(): void
     {
+        // Isolasi dari .env lokal: test ini menguji kondisi belum dikonfigurasi.
+        config()->set('subscription.midtrans.mode', 'sandbox');
+        config()->set('subscription.midtrans.server_key', null);
+        config()->set('subscription.midtrans.signature_secret_key', null);
+
         $user = User::factory()->create(['status_subscription' => 'Reguler']);
 
         $this->actingAs($user)
@@ -344,7 +349,7 @@ class CollaborationTest extends TestCase
                 ->where('invoices', [])
                 ->has('plans', 2)
                 ->where('plans.1.key', 'premium')
-                ->where('plans.1.price', 49000)
+                ->where('plans.1.price', 99000)
                 ->where('plans.1.duration_days', 30)
             );
     }

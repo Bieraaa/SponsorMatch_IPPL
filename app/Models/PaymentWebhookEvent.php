@@ -9,7 +9,7 @@ use Illuminate\Support\Carbon;
 /**
  * Jejak callback/webhook gateway pembayaran (tabel `payment_webhook_events`).
  *
- * Dipakai untuk memastikan callback Xendit yang berulang tidak diproses dua
+ * Dipakai untuk memastikan callback gateway yang berulang tidak diproses dua
  * kali. Kunci unik `(provider, event_id)` berisi external_id + status + sumber.
  *
  * @property int $id

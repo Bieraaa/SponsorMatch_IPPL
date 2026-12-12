@@ -2,8 +2,8 @@
 
 namespace App\Services;
 
-use App\Exceptions\XenditConfigurationException;
-use App\Exceptions\XenditRequestException;
+use App\Exceptions\MidtransConfigurationException;
+use App\Exceptions\MidtransRequestException;
 use App\Models\Payment;
 use App\Models\PaymentWebhookEvent;
 use App\Models\Subscription;
@@ -11,17 +11,17 @@ use App\Models\User;
 use App\Notifications\PaymentProblemNotification;
 use App\Notifications\PaymentSuccessNotification;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
 /**
- * Pembuatan invoice dan aktivasi langganan Xendit (sandbox).
+ * Pembuatan transaksi dan aktivasi langganan Midtrans (sandbox).
  *
  * Dua aturan utama:
- *  1. Status pembayaran HANYA MAJU. PAID/SETTLED final; EXPIRED setelah
- *     PAID diabaikan. Pengecualian eksplisit: pembayaran yang sempat
- *     expired/failed lokal tetap diaktifkan bila Xendit menyatakan paid
- *     dan nominal cocok.
+ *  1. Status pembayaran HANYA MAJU. PAID final; EXPIRED/FAILED setelah PAID
+ *     diabaikan. Pengecualian eksplisit: pembayaran yang sempat expired lokal
+ *     tetap diaktifkan bila Status API menyatakan sukses dan nominal cocok.
  *  2. Aktivasi terjadi dalam SATU transaksi dengan `lockForUpdate()` pada
  *     baris payment. `subscriptions.payment_id` UNIQUE menjamin satu
  *     pembayaran = satu langganan juga di level database.
@@ -33,19 +33,19 @@ use Illuminate\Validation\ValidationException;
 class PaymentService
 {
     public function __construct(
-        private readonly XenditClient $xendit,
+        private readonly MidtransClient $midtrans,
         private readonly SubscriptionService $subscriptions,
     ) {}
 
     /**
-     * Buat (atau pakai ulang) invoice pending untuk paket milik user.
+     * Buat (atau pakai ulang) transaksi pending untuk paket milik user.
      *
-     * @throws XenditConfigurationException|ValidationException
+     * @throws MidtransConfigurationException|ValidationException
      */
     public function createPayment(User $user, ?string $requestedPlan = null): Payment
     {
-        // Penjaga yang SAMA dengan halaman Billing, gagal tertutup (D12).
-        $this->xendit->assertConfigured();
+        // Penjaga yang SAMA dengan halaman Billing, gagal tertutup.
+        $this->midtrans->assertConfigured();
 
         $role = $this->subscriptions->roleKey($user);
         $planKey = (string) config("subscription.plans.{$role}.key");
@@ -64,13 +64,15 @@ class PaymentService
         }
 
         $amount = (int) config("subscription.plans.{$role}.price");
-        $durationHours = max(1, (int) config('subscription.invoice.expires_hours', 24));
+        $expiryHours = max(1, (int) config('subscription.midtrans.expiry_hours', 24));
 
-        // Pakai ulang invoice pending yang belum kedaluwarsa (idempoten UI).
+        // Pakai ulang transaksi pending Midtrans yang belum kedaluwarsa.
         $reusable = Payment::query()
             ->where('user_id', $user->id)
             ->where('plan_key', $planKey)
+            ->where('provider', 'midtrans')
             ->where('status', 'pending')
+            ->whereNotNull('invoice_url')
             ->where(function ($query): void {
                 $query->whereNull('expires_at')->orWhere('expires_at', '>', now());
             })
@@ -83,30 +85,43 @@ class PaymentService
 
         $payment = Payment::create([
             'user_id' => $user->id,
-            'external_id' => 'SM-'.(string) Str::uuid(),
+            'provider' => 'midtrans',
             'plan_key' => $planKey,
             'role' => $role,
             'amount' => $amount,
             'currency' => 'IDR',
             'status' => 'pending',
-            'expires_at' => now()->addHours($durationHours),
+            'expires_at' => now()->addHours($expiryHours),
         ]);
 
+        // order_id membutuhkan id pembayaran: SM-{payment_id}-{acak}.
+        $orderId = $this->orderId($payment);
+        $payment->update(['external_id' => $orderId]);
+
         try {
-            $invoice = $this->xendit->createInvoice([
-                'external_id' => $payment->external_id,
-                'amount' => $amount,
-                'currency' => 'IDR',
-                'description' => 'Langganan Premium SponsorMatch ('.(string) config("subscription.plans.{$role}.name").')',
-                'payer_email' => $user->email,
-                'invoice_duration' => $durationHours * 3600,
-                'success_redirect_url' => route('billing.payment.callback'),
-                'failure_redirect_url' => route('billing.payment.callback'),
+            $transaction = $this->midtrans->createTransaction([
+                'transaction_details' => [
+                    'order_id' => $orderId,
+                    'gross_amount' => $amount,
+                ],
+                'item_details' => [[
+                    'id' => $planKey,
+                    'price' => $amount,
+                    'quantity' => 1,
+                    'name' => Str::limit((string) config("subscription.plans.{$role}.name"), 50, ''),
+                ]],
+                'expiry' => [
+                    'unit' => 'hours',
+                    'duration' => $expiryHours,
+                ],
+                'callbacks' => [
+                    'finish' => route('billing.payment.callback'),
+                ],
             ]);
-        } catch (XenditRequestException $exception) {
+        } catch (MidtransRequestException $exception) {
             $payment->update([
                 'status' => 'failed',
-                'payload' => ['error' => 'invoice_creation_failed', 'message' => $exception->getMessage()],
+                'payload' => ['error' => 'transaction_creation_failed', 'message' => $exception->getMessage()],
             ]);
 
             throw ValidationException::withMessages([
@@ -114,12 +129,23 @@ class PaymentService
             ]);
         }
 
-        $invoiceUrl = is_string($invoice['invoice_url'] ?? null) ? $invoice['invoice_url'] : null;
+        $redirectUrl = is_string($transaction['redirect_url'] ?? null) ? $transaction['redirect_url'] : null;
+
+        if ($redirectUrl === null) {
+            $payment->update([
+                'status' => 'failed',
+                'payload' => ['error' => 'redirect_url_missing'],
+            ]);
+
+            throw ValidationException::withMessages([
+                'billing' => 'Transaksi berhasil dibuat tetapi tautan pembayaran tidak tersedia.',
+            ]);
+        }
 
         $payment->update([
-            'xendit_invoice_id' => is_string($invoice['id'] ?? null) ? $invoice['id'] : null,
-            'invoice_url' => $invoiceUrl,
-            'checkout_url' => $invoiceUrl,
+            'snap_token' => is_string($transaction['token'] ?? null) ? $transaction['token'] : null,
+            'invoice_url' => $redirectUrl,
+            'checkout_url' => $redirectUrl,
         ]);
 
         return $payment;
@@ -131,38 +157,57 @@ class PaymentService
      */
     public function checkStatus(User $user, Payment $payment): Payment
     {
-        abort_unless($payment->user_id === $user->id, 403, 'Pembayaran ini bukan milik kamu.');
+        abort_unless((int) $payment->user_id === (int) $user->id, 403, 'Pembayaran ini bukan milik kamu.');
 
-        $this->xendit->assertConfigured();
+        abort_unless(
+            $payment->provider === 'midtrans',
+            422,
+            'Pengecekan status otomatis hanya tersedia untuk pembayaran Midtrans.',
+        );
 
-        abort_unless(filled($payment->xendit_invoice_id), 422, 'Invoice tidak ditemukan.');
+        abort_unless(filled($payment->external_id), 422, 'Order Midtrans tidak ditemukan.');
 
-        $invoice = $this->xendit->getInvoice((string) $payment->xendit_invoice_id);
+        $this->midtrans->assertConfigured();
 
-        $status = strtoupper((string) ($invoice['status'] ?? ''));
-        $amount = isset($invoice['paid_amount']) ? (int) $invoice['paid_amount'] : null;
-        $currency = strtoupper((string) ($invoice['currency'] ?? 'IDR'));
-
-        $this->applyStatus($payment, $status, $amount, $currency, $invoice, 'manual_check');
+        $status = $this->midtrans->getStatus((string) $payment->external_id);
+        $this->applyStatus($payment, $this->normalizeGatewayPayload($status), 'manual_check', $status);
 
         return $payment->fresh() ?? $payment;
     }
 
     /**
-     * Dipanggil webhook setelah token terverifikasi.
+     * Dipanggil webhook setelah signature terverifikasi.
      *
      * @param  array<string, mixed>  $payload
      */
-    public function handleWebhook(string $externalId, string $status, ?int $amount, string $currency, array $payload): ?Payment
+    public function handleNotification(array $payload): ?Payment
     {
-        $payment = Payment::query()->where('external_id', $externalId)->first();
+        $orderId = (string) ($payload['order_id'] ?? '');
+        $payment = Payment::query()->where('external_id', $orderId)->first();
 
-        // External id tidak dikenal → 200 tanpa efek (jangan bocorkan info).
-        if ($payment === null) {
+        // Order tidak dikenal → 200 tanpa efek (jangan bocorkan info).
+        if ($payment === null || $payment->provider !== 'midtrans') {
             return null;
         }
 
-        $this->applyStatus($payment, strtoupper($status), $amount, $currency, $payload, 'webhook');
+        $notification = $this->normalizeGatewayPayload($payload);
+
+        // Konfirmasi server-ke-server sebelum aktivasi. Ketidakcocokan
+        // sengaja diabaikan (bukan kegagalan sementara), agar Midtrans tidak
+        // mengulang notifikasi yang tidak dapat dipercaya.
+        if ((bool) config('subscription.midtrans.verify_with_status_api', true)) {
+            $status = $this->midtrans->getStatus($orderId);
+
+            if (! $this->statusApiConfirms($notification, $status)) {
+                Log::warning('Midtrans webhook diabaikan: status API tidak cocok.', [
+                    'order_id' => $orderId,
+                ]);
+
+                return null;
+            }
+        }
+
+        $this->applyStatus($payment, $notification, 'webhook', $payload);
 
         return $payment->fresh() ?? $payment;
     }
@@ -197,30 +242,55 @@ class PaymentService
     /**
      * SATU titik aktivasi untuk webhook maupun pengecekan manual.
      *
+     * @param  array<string, mixed>  $gateway
      * @param  array<string, mixed>  $payload
      */
-    private function applyStatus(
-        Payment $payment,
-        string $status,
-        ?int $amount,
-        string $currency,
-        array $payload,
-        string $source,
-    ): void {
-        DB::transaction(function () use ($payment, $status, $amount, $currency, $payload, $source): void {
+    private function applyStatus(Payment $payment, array $gateway, string $source, array $payload): void
+    {
+        $transactionStatus = $gateway['transaction_status'];
+        $statusCode = $gateway['status_code'];
+        $fraudStatus = $gateway['fraud_status'];
+        $grossAmount = $gateway['gross_amount'];
+        $currency = $gateway['currency'];
+
+        $isSuccess = $statusCode === '200'
+            && ($transactionStatus === 'settlement'
+                || ($transactionStatus === 'capture' && $fraudStatus === 'accept'));
+
+        $target = match (true) {
+            $isSuccess => 'paid',
+            $transactionStatus === 'expire' => 'expired',
+            in_array($transactionStatus, ['deny', 'cancel', 'failure'], true) => 'failed',
+            default => null,
+        };
+
+        DB::transaction(function () use (
+            $payment,
+            $transactionStatus,
+            $statusCode,
+            $fraudStatus,
+            $grossAmount,
+            $currency,
+            $target,
+            $payload,
+        ): void {
             // Kunci BARIS PEMBAYARAN sebelum menghitung/menulis status.
             $locked = Payment::query()
                 ->whereKey($payment->id)
                 ->lockForUpdate()
                 ->firstOrFail();
 
-            // Idempoten: satu kunci per (external_id, status, sumber).
-            $eventKey = $locked->external_id.':'.$status.':'.$source;
+            // Idempoten: satu kunci per kejadian. `fraud_status` ikut
+            // membedakan capture `challenge` dari capture `accept` karena
+            // keduanya memakai transaction_status + status_code yang sama.
+            $eventKey = $locked->external_id.':'.$transactionStatus.':'.$statusCode
+                .($transactionStatus === 'capture' ? ':'.($fraudStatus !== '' ? $fraudStatus : 'none') : '');
+
             $inserted = PaymentWebhookEvent::query()->insertOrIgnore([
-                'provider' => 'xendit',
+                'provider' => 'midtrans',
                 'event_id' => $eventKey,
                 'external_id' => $locked->external_id,
-                'event_type' => $status,
+                'event_type' => $transactionStatus !== '' ? $transactionStatus : 'unknown',
                 // Query builder melewati cast Eloquent, jadi payload harus
                 // sudah berupa string JSON sebelum insertOrIgnore.
                 'payload' => json_encode($this->safePayload($payload), JSON_THROW_ON_ERROR),
@@ -233,24 +303,40 @@ class PaymentService
                 return;
             }
 
-            // PAID/SETTLED bersifat final: webhook EXPIRED setelahnya
-            // diabaikan, dan webhook PAID ganda tidak memperpanjang lagi.
+            // PAID final: notifikasi apa pun setelahnya diabaikan.
             if ($locked->status === 'paid') {
                 return;
             }
 
-            if (in_array($status, ['PAID', 'SETTLED'], true)) {
-                $matches = $amount !== null
-                    && $amount === (int) $locked->amount
-                    && $currency === strtoupper((string) $locked->currency);
+            if ($target === null) {
+                return;
+            }
 
-                if (! $matches) {
+            $amountMatches = is_numeric($grossAmount)
+                && (float) $grossAmount === (float) $locked->amount
+                && $currency === strtoupper((string) $locked->currency);
+
+            if (! $amountMatches) {
+                if ($locked->status !== 'failed') {
                     $locked->update([
                         'status' => 'failed',
                         'payload' => ['error' => 'amount_or_currency_mismatch'],
                     ]);
                     $this->notifyProblem($locked, expired: false);
+                }
 
+                Log::warning('Midtrans status tidak cocok dengan nominal pembayaran.', [
+                    'order_id' => $locked->external_id,
+                ]);
+
+                return;
+            }
+
+            if ($target === 'paid') {
+                // Status hanya maju: pembayaran failed tidak dihidupkan lagi.
+                // Baris expired lokal boleh aktif bila gateway menyatakan
+                // sukses dan nominal sudah cocok.
+                if (in_array($locked->status, ['failed'], true)) {
                     return;
                 }
 
@@ -284,7 +370,8 @@ class PaymentService
                     'status' => 'paid',
                     'paid_at' => now(),
                     'subscription_id' => $subscription->id,
-                    'payload' => ['paid_status' => $status],
+                    'midtrans_transaction_id' => $gateway['transaction_id'] ?? $locked->midtrans_transaction_id,
+                    'payload' => ['paid_status' => $transactionStatus],
                 ]);
 
                 $owner = $this->owner($locked);
@@ -296,15 +383,92 @@ class PaymentService
                 return;
             }
 
-            if ($status === 'EXPIRED') {
-                if ($locked->status === 'expired') {
+            if ($target === 'expired') {
+                if (in_array($locked->status, ['expired', 'failed'], true)) {
                     return;
                 }
 
                 $locked->update(['status' => 'expired']);
                 $this->notifyProblem($locked, expired: true);
+
+                return;
+            }
+
+            if ($target === 'failed') {
+                if ($locked->status === 'expired') {
+                    return;
+                }
+
+                $locked->update(['status' => 'failed']);
+                $this->notifyProblem($locked, expired: false);
             }
         });
+    }
+
+    /**
+     * @param  array<string, mixed>  $status
+     */
+    private function statusApiConfirms(array $notification, array $status): bool
+    {
+        $api = $this->normalizeGatewayPayload($status);
+
+        if ($api['transaction_status'] !== $notification['transaction_status']) {
+            return false;
+        }
+
+        if ($api['status_code'] !== $notification['status_code']) {
+            return false;
+        }
+
+        if ($notification['fraud_status'] !== '' && $api['fraud_status'] !== $notification['fraud_status']) {
+            return false;
+        }
+
+        if ($api['gross_amount'] !== '' && $notification['gross_amount'] !== '') {
+            if (! is_numeric($api['gross_amount']) || ! is_numeric($notification['gross_amount'])) {
+                return false;
+            }
+
+            if ((float) $api['gross_amount'] !== (float) $notification['gross_amount']) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * @param  array<string, mixed>  $payload
+     * @return array{
+     *     order_id: string,
+     *     transaction_status: string,
+     *     status_code: string,
+     *     fraud_status: string,
+     *     gross_amount: string,
+     *     currency: string,
+     *     transaction_id: string|null
+     * }
+     */
+    private function normalizeGatewayPayload(array $payload): array
+    {
+        return [
+            'order_id' => (string) ($payload['order_id'] ?? ''),
+            'transaction_status' => strtolower((string) ($payload['transaction_status'] ?? '')),
+            'status_code' => (string) ($payload['status_code'] ?? ''),
+            'fraud_status' => strtolower((string) ($payload['fraud_status'] ?? '')),
+            'gross_amount' => (string) ($payload['gross_amount'] ?? ''),
+            'currency' => strtoupper((string) ($payload['currency'] ?? 'IDR')),
+            'transaction_id' => isset($payload['transaction_id']) ? (string) $payload['transaction_id'] : null,
+        ];
+    }
+
+    private function orderId(Payment $payment): string
+    {
+        do {
+            $orderId = 'SM-'.$payment->id.'-'.Str::upper(Str::random(10));
+        } while (Payment::query()->where('external_id', $orderId)->exists());
+
+        return $orderId;
     }
 
     private function owner(Payment $payment): User
@@ -334,11 +498,14 @@ class PaymentService
     private function safePayload(array $payload): array
     {
         return array_intersect_key($payload, array_flip([
-            'id',
-            'status',
-            'external_id',
-            'paid_amount',
+            'order_id',
+            'transaction_id',
+            'transaction_status',
+            'status_code',
+            'gross_amount',
             'currency',
+            'fraud_status',
+            'payment_type',
         ]));
     }
 }

@@ -8,6 +8,7 @@ use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\FeatureGate;
+use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
 use App\Services\SubscriptionService;
 use Illuminate\Database\Eloquent\Builder;
@@ -45,6 +46,7 @@ class OfferController extends Controller
         private readonly SubscriptionService $subscriptions,
         private readonly FeatureGate $gate,
         private readonly OfferEventService $offerEvents,
+        private readonly InteractionGuard $interactions,
     ) {}
 
     public function index(Request $request): Response
@@ -98,6 +100,9 @@ class OfferController extends Controller
         $proposal = $tracking->proposal;
 
         $this->authorizeParticipant($tracking, $user);
+
+        // Pekerjaan 1: pembekuan penawaran saat pihak lain disanksi.
+        $this->interactions->ensureTrackingCounterpartActive($tracking, $user);
 
         // Pengirim tidak boleh merespons penawarannya sendiri.
         abort_if(

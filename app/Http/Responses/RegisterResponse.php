@@ -14,11 +14,6 @@ use Symfony\Component\HttpFoundation\Response;
  * mengarahkan user ke URL lain kalau ada "intended URL" di session.
  * Karena pendaftaran kita selalu harus lanjut ke VERIFIKASI EMAIL,
  * kita buat response sendiri yang selalu mengarah ke halaman OTP.
- *
- * PENGECILIAN: user yang mendaftar lewat GOOGLE email-nya sudah diverifikasi
- * oleh Google, jadi tidak perlu halaman OTP sama sekali — langsung ke
- * dashboard. Tanpa pengecualian ini, user Google akan melihat halaman OTP
- * dengan hitung mundur ke kode yang memang tidak pernah dikirim.
  */
 class RegisterResponse implements RegisterResponseContract
 {
@@ -29,11 +24,6 @@ class RegisterResponse implements RegisterResponseContract
     {
         if ($request->wantsJson()) {
             return new JsonResponse('', 201);
-        }
-
-        // Sudah terverifikasi (pendaftaran lewat Google) → langsung dashboard.
-        if ($request->user()?->hasVerifiedEmail()) {
-            return redirect()->route('dashboard');
         }
 
         return redirect()->route('otp.show');

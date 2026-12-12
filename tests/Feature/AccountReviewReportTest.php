@@ -2,10 +2,10 @@
 
 namespace Tests\Feature;
 
-use App\Models\AccountReport;
 use App\Models\CompanyProfile;
 use App\Models\Kategori;
 use App\Models\Proposal;
+use App\Models\Report;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -56,16 +56,17 @@ class AccountReviewReportTest extends TestCase
 
         $this->actingAs($reporter)
             ->post(route('accounts.report', $target), [
-                'reason' => 'Spam',
-                'description' => 'Akun mengirim pesan spam.',
+                'category' => 'Penyalahgunaan platform',
+                'chronology' => 'Akun mengirim pesan spam berulang kepada saya.',
+                'confirmed' => true,
             ])
             ->assertRedirect();
 
-        $this->assertDatabaseHas('account_reports', [
+        $this->assertDatabaseHas('reports', [
             'reporter_user_id' => $reporter->id,
             'reported_user_id' => $target->id,
-            'reason' => 'Spam',
-            'status' => 'pending',
+            'category' => 'Penyalahgunaan platform',
+            'status' => 'submitted',
         ]);
     }
 
@@ -75,11 +76,13 @@ class AccountReviewReportTest extends TestCase
 
         $this->actingAs($user)
             ->post(route('accounts.report', $user), [
-                'reason' => 'Spam',
+                'category' => 'Penyalahgunaan platform',
+                'chronology' => 'Mencoba melaporkan diri sendiri untuk uji.',
+                'confirmed' => true,
             ])
             ->assertForbidden();
 
-        $this->assertSame(0, AccountReport::count());
+        $this->assertSame(0, Report::count());
     }
 
     public function test_eo_can_review_company_profile_after_completed_collaboration(): void

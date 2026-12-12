@@ -69,6 +69,7 @@ const cards = computed<
         label: 'Laporan terbuka',
         icon: UserCheck,
         tone: 'bg-emerald-500',
+        href: '/admin/reports',
     },
 ]);
 
@@ -120,16 +121,24 @@ function formatDate(value: string | null): string {
                             Sanksi terbaru
                         </h2>
                         <p class="mt-1 text-sm text-sm-card/65">
-                            Lima catatan sanksi terakhir. Aksi admin lengkap
-                            dibangun pada tahap moderasi.
+                            Lima catatan sanksi terakhir. Tindak lanjut dan
+                            pencabutan sanksi dilakukan dari antrean laporan.
                         </p>
                     </div>
-                    <Link
-                        href="/admin/verifications"
-                        class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
-                    >
-                        Antrean Verifikasi
-                    </Link>
+                    <div class="flex flex-wrap gap-2">
+                        <Link
+                            href="/admin/reports"
+                            class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg border border-gray-200 px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                        >
+                            Antrean Laporan
+                        </Link>
+                        <Link
+                            href="/admin/verifications"
+                            class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-sm-red px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
+                        >
+                            Antrean Verifikasi
+                        </Link>
+                    </div>
                 </div>
 
                 <div

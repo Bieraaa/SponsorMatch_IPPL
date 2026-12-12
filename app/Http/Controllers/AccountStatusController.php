@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\AccountSanction;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -34,6 +35,12 @@ class AccountStatusController extends Controller
             ->orderByDesc('id')
             ->first();
 
+        $sanctionTypeLabel = match ($sanction?->type) {
+            AccountSanction::TYPE_SUSPENSION => 'Penangguhan sementara',
+            AccountSanction::TYPE_BAN => 'Blokir permanen',
+            default => null,
+        };
+
         return Inertia::render('account/Status', [
             'account' => [
                 'name' => $user->name,
@@ -42,7 +49,10 @@ class AccountStatusController extends Controller
                 'status_label' => $user->account_status?->label(),
                 'is_banned' => $user->isBanned(),
                 'is_suspended' => $user->isSuspended(),
+                'sanction_type' => $sanction?->type,
+                'sanction_type_label' => $sanctionTypeLabel,
                 'reason' => $sanction?->reason_public,
+                'starts_at' => $sanction?->starts_at?->toIso8601String(),
                 'ends_at' => $sanction?->ends_at?->toIso8601String(),
             ],
             'contact' => [

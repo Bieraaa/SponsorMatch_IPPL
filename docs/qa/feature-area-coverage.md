@@ -30,7 +30,7 @@ Yang dicatat di sini adalah **celah uji**, bukan daftar ulang seluruh fitur.
 | Campaign               | `CampaignExtensionTest.php`, `SubscriptionGateTest.php`                                | destroy → tidak tampil di index & profil publik               | campaign berakhir otomatis sesuai tanggal sudah di `CampaignExtensionTest.php`      |
 | Penawaran              | `OfferNegotiationTest.php`, `OfferEventTargetingTest.php`                              | —                                                             | tidak diulang; reorder hanya menyentuh event saat offer accepted mengunci proposal  |
 | Kolaborasi / pelacakan | `CollaborationTest.php`, `CrossOwnerAccessTest.php`                                    | unduh laporan: tanpa laporan / tanpa file / non-peserta       | pelacakan stage masih memakai fixture yang sama                                     |
-| Langganan / pembayaran | `SubscriptionGateTest.php`, `BillingGateTest.php`, `XenditPaymentTest.php`             | —                                                             | webhook idempotensi sudah ada; gateway Xendit nyata tidak dipakai                   |
+| Langganan / pembayaran | `SubscriptionGateTest.php`, `BillingGateTest.php`, `MidtransPaymentTest.php`           | —                                                             | webhook idempotensi sudah ada; gateway Midtrans nyata tidak dipakai                 |
 | Notifikasi             | `AccountAccessTest.php`, `CrossOwnerAccessTest.php`                                    | already-read, read-all, redirect non-JSON, notifikasi asing   | notification class uji sengaja dinamai agar serialisasi stabil                      |
 | Laporan akun           | `AccountReviewReportTest.php`, `CrossOwnerAccessTest.php`                              | self-report 403 & `reason` wajib untuk `companies.report`     | laporan `accounts.report` sudah diuji di file lama                                  |
 | Pengaturan             | `Settings/ProfileUpdateTest.php`, `Settings/SecurityTest.php`                          | hapus akun ditolak saat masih ada kolaborasi aktif            | password/appearance endpoints Fortify tidak diulang                                 |
@@ -44,8 +44,8 @@ Yang dicatat di sini adalah **celah uji**, bukan daftar ulang seluruh fitur.
   route yang memang belum tersentuh (report file, notifikasi, campaign,
   reorder, refresh). Ini bukan duplikasi matriks IDOR, melainkan pengunci
   bahwa route baru tidak mengabaikan kepemilikan.
-- Idempotensi webhook Xendit sudah ada di
-  `XenditPaymentTest::test_paid_webhook_activates_premium_once_and_is_idempotent()`.
+- Idempotensi webhook Midtrans sudah ada di
+  `MidtransPaymentTest::test_settlement_activates_premium_once_and_duplicate_is_idempotent()`.
 - TTL pendek/reuse OTP, resend cooldown, dan lock nama EO/perusahaan sudah
   ada di `Auth/EmailVerificationTest.php` dan `IdentityLockTest.php`.
 
@@ -53,5 +53,5 @@ Yang dicatat di sini adalah **celah uji**, bukan daftar ulang seluruh fitur.
 
 - Endpoint Fortify bawaan yang tidak dipakai produk (reset password lanjutan,
   konfirmasi 2FA).
-- Pengiriman email/SMTP sungguhan, OAuth Google live, dan gateway Xendit live.
+- Pengiriman email/SMTP sungguhan dan gateway Midtrans live.
 - Tampilan/visual Inertia (FAQ, toast, pagination UI) — perlu QA manual.

@@ -36,9 +36,8 @@ class SendOtpOnRegistration
     {
         $user = $event->user;
 
-        // Pendaftaran lewat GOOGLE: email-nya sudah diverifikasi oleh
-        // Google (scope `email` hanya mengembalikan email terverifikasi).
-        // Jadi tidak perlu kirim OTP — user langsung masuk dashboard.
+        // Akun yang email-nya sudah terverifikasi (mis. dibuat langsung oleh
+        // admin/seeder) tidak perlu dikirimi OTP pendaftaran.
         if ($user->hasVerifiedEmail()) {
             return;
         }

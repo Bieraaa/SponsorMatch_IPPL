@@ -7,7 +7,8 @@ aplikasi, 8 celah aplikasi), dan pembacaan langsung terhadap controller/service.
 
 Semua ekspektasi di bawah diuji dengan SQLite `:memory:` melalui
 `RefreshDatabase`. Tidak ada akses jaringan: endpoint yang berpotensi memanggil
-Xendit diuji hanya pada cabang penolakan sebelum klien dipanggil.
+Midtrans diuji hanya pada cabang penolakan sebelum klien dipanggil atau dengan
+`Http::fake()` tanpa jaringan.
 
 ## 1. Inventaris route dan pengecualian
 
@@ -56,25 +57,27 @@ Setiap request ditutup dengan assertion bahwa tabel domain terkait tidak berubah
 Yang dimaksud "tidak berubah" adalah jumlah baris dan/atau nilai kolom kunci
 (state) tetap sama seperti sebelum request.
 
-| Kelompok route                                                                                                                     | Ekspektasi                                                                     | Bukti tidak ada state change                                                 |
-| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | ---------------------------------------------------------------------------- |
-| `proposals.publish`, `proposals.send`, `proposals.send.store`, `proposals.destroy`, `proposals.dokumen`, `proposals.tindak-lanjut` | 403                                                                            | `proposal.status`, `proposal.deleteAt`, `trackingpipeline`, `follow_up_logs` |
-| `proposals.store` (spoof `idUser`)                                                                                                 | 201/redirect dengan `idUser` = user login                                      | Baris baru hanya dimiliki user yang login; input `idUser` tidak dipakai      |
-| `proposals.events.index/store/update/destroy/reorder`                                                                              | 403 untuk wrong-owner; 404 untuk event yang bukan milik proposal               | `proposal_events` count, `title`, `sort_order`, `deleteAt`                   |
-| `collaborations.report`, `.feedback`, `.review`, `.report.download`                                                                | 403                                                                            | `event_reports`, `collaboration_feedbacks`, `riviews`                        |
-| `companies.report`                                                                                                                 | 403 untuk lapor ke diri sendiri                                                | `account_reports` count                                                      |
-| `company.campaigns.update/status/destroy`                                                                                          | 403                                                                            | `campaign.status`, `deleteAt`                                                |
-| `company.recommendations.refresh`                                                                                                  | 403 untuk non-company                                                          | `matches` count tidak berubah                                                |
-| `company.recommendations.interest`                                                                                                 | 403 bila proposal bukan rekomendasi company itu; 404 bila proposal unpublished | `trackingpipeline`, `offer`, `support_confirmations`                         |
-| `notifications.read`                                                                                                               | 403                                                                            | `notifications.read_at` tetap null                                           |
-| `notifications.read-all`                                                                                                           | 200/redirect dan hanya notifikasi user login yang berubah                      | Notifikasi user lain tetap unread                                            |
-| `recommendations.index/refresh`                                                                                                    | 403 untuk non-EO; 404 untuk proposal EO lain pada refresh                      | `matches` count tidak berubah                                                |
-| `sponsor.proposals.*`                                                                                                              | 403 untuk company bukan penerima tracking                                      | `proposalviewlogs`, `offer`, `support_confirmations`                         |
-| `offers.respond`                                                                                                                   | 403 untuk outsider dan untuk pengirim penawaran sendiri                        | `offer.status`, `parent_offer_id`                                            |
-| `billing.payments.check`                                                                                                           | 403                                                                            | `payments.status` tetap `pending`, tidak ada klien Xendit                    |
-| `verification.documents.show`                                                                                                      | 403 untuk submission orang lain; 404 untuk document mismatch                   | Tidak ada file diakses                                                       |
-| `admin.verifications.*`                                                                                                            | 403 untuk non-admin                                                            | Middleware `admin` menolak sebelum controller                                |
-| `company.profile.edit`                                                                                                             | 403 untuk non-company                                                          | Redirect tidak terjadi                                                       |
+| Kelompok route                                                                                                                     | Ekspektasi                                                                     | Bukti tidak ada state change                                                      |
+| ---------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------- |
+| `proposals.publish`, `proposals.send`, `proposals.send.store`, `proposals.destroy`, `proposals.dokumen`, `proposals.tindak-lanjut` | 403                                                                            | `proposal.status`, `proposal.deleteAt`, `trackingpipeline`, `follow_up_logs`      |
+| `proposals.store` (spoof `idUser`)                                                                                                 | 201/redirect dengan `idUser` = user login                                      | Baris baru hanya dimiliki user yang login; input `idUser` tidak dipakai           |
+| `proposals.events.index/store/update/destroy/reorder`                                                                              | 403 untuk wrong-owner; 404 untuk event yang bukan milik proposal               | `proposal_events` count, `title`, `sort_order`, `deleteAt`                        |
+| `collaborations.report`, `.feedback`, `.review`, `.report.download`                                                                | 403                                                                            | `event_reports`, `collaboration_feedbacks`, `riviews`                             |
+| `companies.report`                                                                                                                 | 403 untuk lapor ke diri sendiri                                                | `reports` count                                                                   |
+| `company.campaigns.update/status/destroy`                                                                                          | 403                                                                            | `campaign.status`, `deleteAt`                                                     |
+| `company.recommendations.refresh`                                                                                                  | 403 untuk non-company                                                          | `matches` count tidak berubah                                                     |
+| `company.recommendations.interest`                                                                                                 | 403 bila proposal bukan rekomendasi company itu; 404 bila proposal unpublished | `trackingpipeline`, `offer`, `support_confirmations`                              |
+| `notifications.read`                                                                                                               | 403                                                                            | `notifications.read_at` tetap null                                                |
+| `notifications.read-all`                                                                                                           | 200/redirect dan hanya notifikasi user login yang berubah                      | Notifikasi user lain tetap unread                                                 |
+| `recommendations.index/refresh`                                                                                                    | 403 untuk non-EO; 404 untuk proposal EO lain pada refresh                      | `matches` count tidak berubah                                                     |
+| `sponsor.proposals.*`                                                                                                              | 403 untuk company bukan penerima tracking                                      | `proposalviewlogs`, `offer`, `support_confirmations`                              |
+| `offers.respond`                                                                                                                   | 403 untuk outsider dan untuk pengirim penawaran sendiri                        | `offer.status`, `parent_offer_id`                                                 |
+| `billing.payments.check`                                                                                                           | 403                                                                            | `payments.status` tetap `pending`, tidak ada klien Midtrans                       |
+| `verification.documents.show`                                                                                                      | 403 untuk submission orang lain; 404 untuk document mismatch                   | Tidak ada file diakses                                                            |
+| `admin.verifications.*`                                                                                                            | 403 untuk non-admin                                                            | Middleware `admin` menolak sebelum controller                                     |
+| `admin.reports.*`                                                                                                                  | 403 untuk non-admin                                                            | Middleware `admin` menolak sebelum controller; tidak ada `account_sanctions` baru |
+| `reports.evidences.show`                                                                                                           | 403 untuk selain pengunggah dan admin                                          | File privat tidak dikirim; tidak ada `admin_activity_logs` baru untuk non-admin   |
+| `company.profile.edit`                                                                                                             | 403 untuk non-company                                                          | Redirect tidak terjadi                                                            |
 
 Catatan penting: `POST recommendations/refresh` dengan proposal milik EO lain
 menghasilkan **404**, bukan 403, karena controller menggunakan
@@ -97,26 +100,36 @@ menuntut "nol write" pada GET. Yang diuji adalah:
 Pengukuran waktu dan jumlah write ada di `docs/qa/access-gaps-2b.md` dan di
 stdout test `tests/Qa/RecommendationGetWriteTest.php`.
 
-## 4. Bukti autentikasi webhook Xendit
+## 4. Bukti autentikasi webhook Midtrans
 
 Webhook sengaja berada di luar middleware `auth`/`verified`. Autentikasinya ada
-di `WebhookController::invoice()` dengan perbandingan tetap
-`hash_equals($configuredToken, $providedToken)`.
+di `MidtransWebhookController::notification()` dengan signature
+`SHA512(order_id + status_code + gross_amount + SIGNATURE_SECRET_KEY)` yang
+dibandingkan memakai `hash_equals`. Server Key **tidak** dipakai memverifikasi
+signature.
 
-Bukti test di `tests/Feature/XenditPaymentTest.php`:
+Bukti test di `tests/Feature/MidtransPaymentTest.php`:
 
-- `test_wrong_or_empty_callback_token_is_rejected` (baris 144): token salah dan
-  token kosong keduanya `assertUnauthorized()` (401), serta `payments.status`
-  tetap `pending`, `subscriptions` 0, `payment_webhook_events` 0.
-- `test_webhook_fails_closed_when_callback_token_is_not_configured` (baris 159):
-  bila `subscription.xendit.callback_token` dikosongkan, webhook mengembalikan
-  500 (fail-closed), bukan mengizinkan request; status tetap `pending`.
-- `test_paid_webhook_activates_premium_once_and_is_idempotent` (baris 128):
-  dengan token benar, dua webhook PAID tetap menghasilkan satu subscription,
-  satu webhook event, dan satu notifikasi—membuktikan token benar saja tidak
-  membuat duplikat state.
+- `test_correct_signature_is_accepted_and_wrong_or_empty_signature_is_rejected`:
+  signature salah dan kosong keduanya `assertForbidden()` (403), serta
+  `payments.status` tetap `pending`, `subscriptions` 0,
+  `payment_webhook_events` 0.
+- `test_webhook_fails_closed_when_signature_secret_is_missing`: bila
+  `subscription.midtrans.signature_secret_key` dikosongkan, webhook
+  mengembalikan 500 (fail-closed), bukan mengizinkan request; status tetap
+  `pending`.
+- `test_server_key_signature_is_rejected_when_signature_secret_differs`: saat
+  Signature Secret Key berbeda dari Server Key, signature yang dihitung dengan
+  Server Key ditolak, sedangkan signature dengan signature secret diterima.
+- `test_webhook_accepts_signature_when_signature_secret_equals_server_key`:
+  bila Signature Secret Key sama dengan Server Key (kasus akun lama), signature
+  yang dihitung dengan nilai tersebut diterima dan tetap diverifikasi dengan
+  `hash_equals`.
+- `test_settlement_activates_premium_once_and_duplicate_is_idempotent`: dengan
+  signature benar, dua notifikasi settlement tetap menghasilkan satu
+  subscription, satu webhook event, dan satu notifikasi.
 
-Kesimpulan: tidak ada jalur "webhook tanpa token" yang dianggap sah.
+Kesimpulan: tidak ada jalur "webhook tanpa signature sah" yang dianggap sah.
 
 ## 5. Temuan `.gitattributes` A(5)
 
@@ -141,3 +154,23 @@ Berdasarkan pembacaan controller dan ekspektasi di atas, **tidak ditemukan bug
 otorisasi Critical/High** yang memerlukan perubahan kode produksi. Bila test
 menemukan penyimpangan dari matriks ini, perbaikan produksi hanya boleh
 minimal dan wajib dicatat di `docs/qa/access-gaps-2b.md`.
+
+## 7. Moderasi laporan akun (Pekerjaan 1 — Tahap A)
+
+Audit menemukan belum ada tindak lanjut laporan dan belum ada pembekuan
+kolaborasi saat salah satu pihak disanksi. Tahap A menutupnya dengan perubahan
+aditif; Tahap B (klarifikasi satu putaran sebelum sanksi) **tidak dikerjakan**.
+
+| Objek / aksi                                                                                                  | Ekspektasi                                                                      | Bukti                                                                                       |
+| ------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `/admin/reports*` (index, detail, tandai diperiksa, tutup, peringatan, suspensi, blokir, cabut, buka kembali) | 403 untuk non-admin; admin tidak dapat menindak akun admin atau dirinya sendiri | `ModerationStageATest`, `QaModerationAccessTest`                                            |
+| `GET reports/evidences/{evidence}`                                                                            | 403 untuk selain pengunggah dan admin; admin dicatat di `admin_activity_logs`   | `ModerationStageATest::test_evidence_is_only_downloadable_by_uploader_and_admin`            |
+| `POST accounts/{user}/report`, `POST companies/{company}/report`                                              | lapor diri sendiri 403; laporan aktif ganda, jeda, dan batas laju ditolak       | `ModerationStageATest`, `CrossOwnerAccessTest`                                              |
+| `POST offers/{offer}/respond`, `POST proposals/{tracking}/respond`                                            | 403 bila pihak lawan `suspended`/`banned`; riwayat tetap dapat dibaca           | `ModerationStageATest::test_offer_response_is_frozen_when_counterpart_is_suspended`         |
+| `POST company/recommendations/{proposal}/interest`                                                            | 403 bila EO pemilik proposal disanksi                                           | `InteractionGuard` + test pembekuan                                                         |
+| `POST collaborations/{tracking}/report`, `/feedback`, `/review`                                               | 403 bila pihak lawan disanksi; tidak ada baris domain baru                      | `ModerationStageATest::test_collaboration_feedback_is_frozen_when_counterpart_is_suspended` |
+
+Pembekuan adalah keputusan minimal tanpa skema baru: hanya aksi yang mengubah
+keadaan yang ditolak, sedangkan halaman riwayat/kolaborasi tetap read-only.
+Begitu sanksi dicabut, aksi kembali tersedia. Ini juga menjadi usulan pembekuan
+minimum untuk penawaran/kolaborasi pada laporan akhir.

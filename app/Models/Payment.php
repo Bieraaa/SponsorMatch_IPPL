@@ -11,14 +11,19 @@ use Illuminate\Support\Carbon;
  * Tagihan/pembayaran langganan (tabel `payments`).
  *
  * Tabel ini baru dan TIDAK sama dengan tabel legacy `transaksi` (Midtrans).
- * Dipakai untuk invoice Xendit sandbox: `external_id` adalah kunci idempotensi
- * lokal, `xendit_invoice_id`/`invoice_url` hasil dari Xendit.
+ * Baris baru memakai `provider = midtrans`: `external_id` adalah order_id
+ * Midtrans sekaligus kunci idempotensi lokal, `snap_token`/`invoice_url`
+ * hasil SNAP, dan `midtrans_transaction_id` dari Status API/notifikasi.
+ * Baris Xendit lama dibiarkan terbaca dengan `provider = xendit`.
  *
  * @property int $id
  * @property int $user_id
  * @property int|null $subscription_id
+ * @property string $provider
  * @property string|null $external_id
  * @property string|null $xendit_invoice_id
+ * @property string|null $snap_token
+ * @property string|null $midtrans_transaction_id
  * @property string $plan_key
  * @property string $role
  * @property int $amount
@@ -35,8 +40,11 @@ use Illuminate\Support\Carbon;
 #[Fillable([
     'user_id',
     'subscription_id',
+    'provider',
     'external_id',
     'xendit_invoice_id',
+    'snap_token',
+    'midtrans_transaction_id',
     'plan_key',
     'role',
     'amount',

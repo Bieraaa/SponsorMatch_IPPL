@@ -10,7 +10,10 @@ const props = defineProps<{
         status_label: string | null;
         is_banned: boolean;
         is_suspended: boolean;
+        sanction_type: string | null;
+        sanction_type_label: string | null;
         reason: string | null;
+        starts_at: string | null;
         ends_at: string | null;
     };
     contact: {
@@ -96,12 +99,28 @@ function formatDate(value: string | null): string | null {
                         {{ props.account.email }}
                     </dd>
                 </div>
+                <div v-if="props.account.sanction_type_label">
+                    <dt class="text-xs font-semibold text-sm-card/60">
+                        Jenis sanksi
+                    </dt>
+                    <dd class="mt-0.5 text-sm-navy">
+                        {{ props.account.sanction_type_label }}
+                    </dd>
+                </div>
                 <div v-if="props.account.reason">
                     <dt class="text-xs font-semibold text-sm-card/60">
                         Alasan
                     </dt>
                     <dd class="mt-0.5 leading-relaxed text-sm-navy">
                         {{ props.account.reason }}
+                    </dd>
+                </div>
+                <div v-if="formatDate(props.account.starts_at)">
+                    <dt class="text-xs font-semibold text-sm-card/60">
+                        Sanksi berlaku sejak
+                    </dt>
+                    <dd class="mt-0.5 text-sm-navy">
+                        {{ formatDate(props.account.starts_at) }}
                     </dd>
                 </div>
                 <div v-if="formatDate(props.account.ends_at)">

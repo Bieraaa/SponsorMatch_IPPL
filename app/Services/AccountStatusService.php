@@ -181,6 +181,44 @@ class AccountStatusService
     }
 
     /**
+     * Cabut sanksi suspensi/blokir yang masih terbuka dan aktifkan akun.
+     *
+     * Alasan wajib dari admin dicatat pada `internal_note` sanksi. Bila tidak
+     * ada sanksi suspensi/blokir yang terbuka, tidak ada yang diubah.
+     */
+    public function liftSanction(User $user, string $reason, ?User $actor = null): ?AccountSanction
+    {
+        return DB::transaction(function () use ($user, $reason, $actor): ?AccountSanction {
+            $sanction = $user->accountSanctions()
+                ->whereNull('lifted_at')
+                ->whereIn('type', [AccountSanction::TYPE_SUSPENSION, AccountSanction::TYPE_BAN])
+                ->orderByDesc('id')
+                ->lockForUpdate()
+                ->first();
+
+            if ($sanction === null) {
+                return null;
+            }
+
+            $existingNote = trim((string) $sanction->internal_note);
+            $appended = 'Dicabut oleh admin: '.trim($reason);
+            if ($actor !== null) {
+                $appended .= ' ('.$actor->name.')';
+            }
+
+            $sanction->forceFill([
+                'lifted_at' => now(),
+                'internal_note' => $existingNote === '' ? $appended : $existingNote."\n\n".$appended,
+            ])->save();
+
+            $this->liftOpenSanctions($user);
+            $this->transition($user, AccountStatus::Active);
+
+            return $sanction;
+        });
+    }
+
+    /**
      * Pulihkan suspensi yang `ends_at`-nya sudah lewat.
      *
      * Suspensi tanpa `ends_at` TIDAK pernah dipulihkan otomatis.

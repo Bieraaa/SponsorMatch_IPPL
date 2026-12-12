@@ -15,7 +15,7 @@ middleware Inertia). Data dibuat sintetis di SQLite `:memory:`, tanpa jaringan.
 | Penawaran (offers) | 200 | 17 | 15 | 2 | 2× `update "users" set "status_subscription" = ?, "updated_at" = ? where "users"."id" = ? and "status_subscription" != ? and "users".…` |
 | Kolaborasi | 200 | 5 | 4 | 1 | — |
 | Pencarian global (JSON) | 200 | 6 | 5 | 1 | — |
-| Profil perusahaan publik | 200 | 12 | 11 | 1 | — |
+| Profil perusahaan publik | 200 | 11 | 10 | 1 | — |
 | Profil akun publik | 302 | 3 | 2 | 1 | — |
 | Dashboard admin | 200 | 8 | 7 | 1 | 2× `select count(*) as "aggregate" from "users" where "verification_status" = ? and "users"."deleted_at" is null` |
 | Notifikasi | 200 | 4 | 3 | 1 | 2× `select count(*) as "aggregate" from "notifications" where "notifications"."notifiable_type" = ? and "notifications"."notifiable_i…` |

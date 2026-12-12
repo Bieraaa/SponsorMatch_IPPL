@@ -9,8 +9,10 @@ use App\Services\AccountStatusService;
  * Menentukan halaman tujuan setelah login berhasil.
  *
  * Suspended/banned tetap boleh login, tetapi hanya diarahkan ke halaman
- * status. Akun yang belum terverifikasi identitasnya diarahkan ke halaman
- * verifikasi. Admin selalu masuk ke dashboard admin.
+ * status. Akun EO yang belum terverifikasi identitasnya diarahkan ke halaman
+ * verifikasi. Akun perusahaan yang belum terverifikasi tetap masuk dashboard
+ * dalam mode lihat saja dan diminta melengkapi verifikasi di sana.
+ * Admin selalu masuk ke dashboard admin.
  */
 class AccountRedirect
 {
@@ -24,7 +26,7 @@ class AccountRedirect
             return route('account.status');
         }
 
-        if (! $user->isVerifiedAccount()) {
+        if (! $user->isVerifiedAccount() && ! $user->isCompany()) {
             return route('verification.pending');
         }
 

@@ -3,7 +3,8 @@
 use App\Http\Controllers\AccountController;
 use App\Http\Controllers\AccountStatusController;
 use App\Http\Controllers\Admin\DashboardController as AdminDashboardController;
-use App\Http\Controllers\Auth\GoogleAuthController;
+use App\Http\Controllers\Admin\ReportController as AdminReportController;
+use App\Http\Controllers\Admin\UserController as AdminUserController;
 use App\Http\Controllers\BillingController;
 use App\Http\Controllers\CollaborationController;
 use App\Http\Controllers\CompanyCampaignController;
@@ -11,16 +12,17 @@ use App\Http\Controllers\CompanyProfileController;
 use App\Http\Controllers\CompanyRecommendationController;
 use App\Http\Controllers\DashboardController;
 use App\Http\Controllers\HelpController;
+use App\Http\Controllers\MidtransWebhookController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\OtpController;
 use App\Http\Controllers\ProposalController;
 use App\Http\Controllers\ProposalEventController;
+use App\Http\Controllers\ReportEvidenceController;
 use App\Http\Controllers\ReviewController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SponsorRecommendationController;
 use App\Http\Controllers\VerificationController;
-use App\Http\Controllers\WebhookController;
 use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Laravel\Fortify\Http\Controllers\RegisteredUserController;
@@ -29,32 +31,14 @@ Route::get('/', fn () => Inertia::render('landing/Index'))->name('home');
 
 /*
 |--------------------------------------------------------------------------
-| Login dengan Google (OAuth 2.0)
-|--------------------------------------------------------------------------
-| /auth/google/redirect  → diarahkan ke halaman persetujuan Google
-| /auth/google/callback  → Google mengembalikan user ke sini
-|
-| Catatan: route ini SENGAJA di luar middleware `guest`. Kalau user punya
-| session lama yang masih hidup, middleware `guest` akan memantulkannya ke
-| dashboard sebelum callback sempat diproses. Pengecekan "sudah login atau
-| belum" dilakukan di dalam controller.
-*/
-Route::get('auth/google/redirect', [GoogleAuthController::class, 'redirect'])
-    ->name('auth.google.redirect');
-
-Route::get('auth/google/callback', [GoogleAuthController::class, 'callback'])
-    ->name('auth.google.callback');
-
-/*
-|--------------------------------------------------------------------------
-| Webhook Xendit (sumber kebenaran pembayaran)
+| Webhook Midtrans (sumber kebenaran pembayaran)
 |--------------------------------------------------------------------------
 | SENGAJA di luar auth, verified, dan middleware status akun. CSRF hanya
-| dikecualikan untuk route ini (bootstrap/app.php); token divalidasi webhook
-| controller dengan hash_equals.
+| dikecualikan untuk route ini (bootstrap/app.php); signature diverifikasi
+| webhook controller dengan hash_equals memakai signature secret.
 */
-Route::post('webhooks/xendit/invoice', [WebhookController::class, 'invoice'])
-    ->name('webhooks.xendit.invoice');
+Route::post('webhooks/midtrans/notification', [MidtransWebhookController::class, 'notification'])
+    ->name('webhooks.midtrans.notification');
 
 /*
 |--------------------------------------------------------------------------
@@ -87,6 +71,11 @@ Route::middleware('auth')->group(function () {
 
     Route::get('bantuan', [HelpController::class, 'index'])
         ->name('help.index');
+
+    // Bukti laporan: hanya pengunggah dan admin (dicek Policy di controller).
+    // Ditaruh di grup auth agar pelapor tetap bisa mengunduh buktinya sendiri.
+    Route::get('reports/evidences/{evidence}', [ReportEvidenceController::class, 'show'])
+        ->name('reports.evidences.show');
 
     /*
     |----------------------------------------------------------------------
@@ -160,7 +149,7 @@ Route::middleware(['auth', 'verified:otp.show', 'account.not-banned', 'account.a
     Route::get('billing', [BillingController::class, 'index'])
         ->name('billing.index');
 
-    // Redirect dari Xendit hanya menampilkan pesan "diproses".
+    // Redirect dari Midtrans hanya menampilkan pesan "diproses".
     Route::get('billing/payment/callback', [BillingController::class, 'paymentCallback'])
         ->name('billing.payment.callback');
 
@@ -189,7 +178,10 @@ Route::middleware(['auth', 'verified:otp.show'])->group(function () {
 |--------------------------------------------------------------------------
 | Grup C — fitur utama (Event Organizer & Perusahaan)
 |--------------------------------------------------------------------------
-| Wajib: email terverifikasi, bukan admin, akun active, identitas verified.
+| Wajib: email terverifikasi, bukan admin, akun active.
+| Akun EO wajib verified. Akun perusahaan yang belum verified hanya boleh
+| MEMBACA (GET/HEAD) sampai admin menyetujui verifikasi; aksi tulis diblokir
+| oleh middleware `account.verified`.
 | Admin TIDAK boleh memakai fitur milik EO/Perusahaan.
 */
 Route::middleware([
@@ -381,11 +373,23 @@ Route::middleware(['auth', 'verified:otp.show', 'admin'])
     ->name('admin.')
     ->group(function () {
         Route::get('dashboard', [AdminDashboardController::class, 'index'])->name('dashboard');
+        Route::get('users', [AdminUserController::class, 'index'])->name('users.index');
         Route::get('verifications', [App\Http\Controllers\Admin\VerificationController::class, 'index'])->name('verifications.index');
         Route::get('verifications/{submission}', [App\Http\Controllers\Admin\VerificationController::class, 'show'])->name('verifications.show');
         Route::post('verifications/{submission}/review', [App\Http\Controllers\Admin\VerificationController::class, 'review'])->name('verifications.review');
         Route::get('verifications/{submission}/documents/{document}', [App\Http\Controllers\Admin\VerificationController::class, 'document'])->name('verifications.documents.show');
         Route::post('verifications/{submission}/reveal-number', [App\Http\Controllers\Admin\VerificationController::class, 'revealNumber'])->name('verifications.reveal-number');
+
+        // Moderasi laporan akun (Tahap A).
+        Route::get('reports', [AdminReportController::class, 'index'])->name('reports.index');
+        Route::get('reports/{report}', [AdminReportController::class, 'show'])->name('reports.show');
+        Route::post('reports/{report}/under-review', [AdminReportController::class, 'markUnderReview'])->name('reports.under-review');
+        Route::post('reports/{report}/close', [AdminReportController::class, 'closeNoAction'])->name('reports.close');
+        Route::post('reports/{report}/warn', [AdminReportController::class, 'warn'])->name('reports.warn');
+        Route::post('reports/{report}/suspend', [AdminReportController::class, 'suspend'])->name('reports.suspend');
+        Route::post('reports/{report}/ban', [AdminReportController::class, 'ban'])->name('reports.ban');
+        Route::post('reports/{report}/lift', [AdminReportController::class, 'liftSanction'])->name('reports.lift');
+        Route::post('reports/{report}/reopen', [AdminReportController::class, 'reopen'])->name('reports.reopen');
     });
 
 require __DIR__.'/settings.php';

@@ -2,11 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Exceptions\XenditConfigurationException;
+use App\Exceptions\MidtransConfigurationException;
 use App\Models\Payment;
+use App\Services\MidtransClient;
 use App\Services\PaymentService;
 use App\Services\SubscriptionService;
-use App\Services\XenditClient;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -18,16 +18,16 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  *
  * Status langganan memakai sumber kebenaran (`subscriptions` +
  * `SubscriptionService`) dan riwayat diambil dari tabel `payments`.
- * Invoice Xendit sandbox dibuat lewat `PaymentService`; halaman redirect
+ * Transaksi Midtrans sandbox dibuat lewat `PaymentService`; halaman redirect
  * TIDAK mengaktifkan Premium (hanya webhook / pengecekan server-ke-server).
  *
- * Metode pembayaran tidak di-hardcode — dipilih di halaman checkout Xendit.
+ * Metode pembayaran tidak di-hardcode — dipilih di halaman checkout Midtrans.
  */
 class BillingController extends Controller
 {
     public function __construct(
         private readonly SubscriptionService $subscriptions,
-        private readonly XenditClient $xendit,
+        private readonly MidtransClient $midtrans,
         private readonly PaymentService $payments,
     ) {}
 
@@ -95,7 +95,7 @@ class BillingController extends Controller
     }
 
     /**
-     * Buat invoice Xendit sandbox. Harga/paket diambil server, bukan client.
+     * Buat transaksi Midtrans sandbox. Harga/paket diambil server, bukan client.
      */
     public function subscribe(Request $request): SymfonyResponse
     {
@@ -110,7 +110,7 @@ class BillingController extends Controller
                 $user,
                 $request->input('plan'),
             );
-        } catch (XenditConfigurationException $exception) {
+        } catch (MidtransConfigurationException $exception) {
             return back()->withErrors(['billing' => $exception->getMessage()]);
         }
 
@@ -119,7 +119,7 @@ class BillingController extends Controller
         }
 
         return back()->withErrors([
-            'billing' => 'Invoice berhasil dibuat tetapi tautan checkout tidak tersedia.',
+            'billing' => 'Transaksi berhasil dibuat tetapi tautan pembayaran tidak tersedia.',
         ]);
     }
 
@@ -129,7 +129,11 @@ class BillingController extends Controller
      */
     public function checkPayment(Request $request, Payment $payment): RedirectResponse
     {
-        $this->payments->checkStatus($request->user(), $payment);
+        try {
+            $this->payments->checkStatus($request->user(), $payment);
+        } catch (MidtransConfigurationException $exception) {
+            return back()->withErrors(['billing' => $exception->getMessage()]);
+        }
 
         Inertia::flash('toast', [
             'type' => 'success',
@@ -140,7 +144,7 @@ class BillingController extends Controller
     }
 
     /**
-     * Tujuan redirect Xendit. Sengaja TIDAK mengaktifkan Premium — hanya
+     * Tujuan redirect Midtrans. Sengaja TIDAK mengaktifkan Premium — hanya
      * webhook atau pengecekan server-ke-server yang boleh mengaktifkan.
      */
     public function paymentCallback(): RedirectResponse
@@ -154,12 +158,13 @@ class BillingController extends Controller
     }
 
     /**
-     * Penjaga yang SAMA dengan pembuatan invoice (XenditClient). Selain itu,
-     * kunci wajib berawalan `xnd_development_` — kunci produksi ditolak (D12).
+     * Penjaga yang SAMA dengan pembuatan transaksi (MidtransClient): mode
+     * sandbox, server key berawalan SB-Mid-server-, dan signature secret
+     * terisi. Selain itu halaman menampilkan "Pembayaran belum dikonfigurasi".
      */
     private function paymentReady(): bool
     {
-        return $this->xendit->isConfigured();
+        return $this->midtrans->isConfigured();
     }
 
     /**
@@ -215,11 +220,15 @@ class BillingController extends Controller
      */
     private function invoice(Payment $payment): array
     {
+        $isMidtrans = $payment->provider === 'midtrans';
+        $canCheck = $payment->status === 'pending' && $isMidtrans && filled($payment->external_id);
+
         return [
             'id' => $payment->id,
             'number' => $payment->external_id ?: 'INV-'.$payment->id,
             'date' => $payment->created_at?->format('d M Y') ?? '-',
             'amount' => (int) $payment->amount,
+            'provider' => $payment->provider ?: 'xendit',
             'status' => match ($payment->status) {
                 'paid' => 'Lunas',
                 'pending' => 'Menunggu pembayaran',
@@ -228,8 +237,11 @@ class BillingController extends Controller
                 default => ucfirst($payment->status),
             },
             'status_key' => $payment->status,
-            'can_check' => $payment->status === 'pending' && filled($payment->xendit_invoice_id),
+            'can_check' => $canCheck,
             'check_url' => route('billing.payments.check', $payment),
+            'check_unavailable_message' => $payment->status === 'pending' && ! $canCheck
+                ? 'Pengecekan status otomatis hanya tersedia untuk pembayaran Midtrans.'
+                : null,
         ];
     }
 }

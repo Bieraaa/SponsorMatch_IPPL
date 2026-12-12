@@ -72,7 +72,7 @@ class UiTextAccuracyTest extends TestCase
     {
         $configSource = $this->source('config/subscription.php');
 
-        $this->assertStringContainsString("env('SUBSCRIPTION_PRICE_EO', 49_000)", $configSource);
+        $this->assertStringContainsString("env('SUBSCRIPTION_PRICE_EO', 99_000)", $configSource);
         $this->assertStringContainsString("env('SUBSCRIPTION_PRICE_COMPANY', 99_000)", $configSource);
         $this->assertStringContainsString("'duration_days' => 30", $configSource);
 
@@ -138,6 +138,91 @@ class UiTextAccuracyTest extends TestCase
         $this->assertStringContainsString('Gemini TIDAK dipakai untuk skor rekomendasi', $services);
     }
 
+    /**
+     * Pekerjaan 2 — teks pembayaran harus menyebut Midtrans sandbox, bukan
+     * Xendit, dan `.env.example` hanya berisi placeholder kosong.
+     */
+    public function test_teks_pembayaran_memakai_midtrans_sandbox_dan_env_placeholder_kosong(): void
+    {
+        $billing = $this->source('resources/js/pages/billing/Index.vue');
+        $lower = strtolower($billing);
+
+        $this->assertStringContainsString('midtrans', $lower);
+        $this->assertStringNotContainsString('xendit', $lower);
+        $this->assertStringContainsString('Pembayaran belum dikonfigurasi', $billing);
+
+        $env = $this->source('.env.example');
+
+        $this->assertStringContainsString('MIDTRANS_MODE=sandbox', $env);
+        $this->assertStringNotContainsString('XENDIT_', $env);
+
+        foreach ([
+            'MIDTRANS_SERVER_KEY',
+            'MIDTRANS_CLIENT_KEY',
+            'MIDTRANS_SIGNATURE_SECRET_KEY',
+        ] as $name) {
+            $this->assertMatchesRegularExpression(
+                '/^'.$name.'=$/m',
+                $env,
+                $name.' harus berupa placeholder kosong di .env.example.',
+            );
+        }
+
+        $readme = $this->source('README.md');
+
+        $this->assertStringContainsString('Midtrans Sandbox', $readme);
+        $this->assertStringNotContainsString('XENDIT_SECRET_KEY', $readme);
+    }
+
+    /**
+     * Pekerjaan 1 — teks moderasi harus sesuai Tahap A: kategori tetap,
+     * batas kronologi/bukti, tindakan admin, dan halaman status sanksi.
+     */
+    public function test_teks_moderasi_laporan_sesuai_tahap_a(): void
+    {
+        $form = $this->normalizedSource('resources/js/components/reports/ReportForm.vue');
+
+        foreach ([
+            'Dugaan penipuan',
+            'Mengingkari kesepakatan yang dibuat melalui platform',
+            'Informasi atau dokumen palsu',
+            'Penyalahgunaan platform',
+            'Perilaku tidak pantas',
+            'Lainnya',
+            'Minimal 30 karakter, maksimal 3000 karakter.',
+            'Maksimal 5 berkas PDF/JPG/PNG',
+            'Saya menyatakan laporan ini benar',
+            'tidak memfasilitasi pengembalian dana',
+        ] as $phrase) {
+            $this->assertStringContainsString($phrase, $form);
+        }
+
+        $admin = $this->normalizedSource('resources/js/pages/admin/reports/Show.vue');
+
+        foreach ([
+            'Tandai Sedang Diperiksa',
+            'Tutup Tanpa Tindakan',
+            'Buka Kembali',
+            'Kirim Peringatan',
+            'Tangguhkan Akun',
+            'Blokir Permanen',
+            'Cabut Sanksi',
+            'Riwayat Sanksi Terlapor',
+        ] as $phrase) {
+            $this->assertStringContainsString($phrase, $admin);
+        }
+
+        $status = $this->normalizedSource('resources/js/pages/account/Status.vue');
+
+        foreach ([
+            'Jenis sanksi',
+            'Sanksi berlaku sejak',
+            'Penangguhan berakhir',
+        ] as $phrase) {
+            $this->assertStringContainsString($phrase, $status);
+        }
+    }
+
     public function test_teks_registrasi_dan_faq_tidak_menjanjikan_ekstraksi_ai_wajib(): void
     {
         $register = $this->source('resources/js/pages/auth/register/Index.vue');
@@ -153,5 +238,13 @@ class UiTextAccuracyTest extends TestCase
     private function source(string $path): string
     {
         return File::get(base_path($path));
+    }
+
+    /**
+     * Teks Vue sering terlipat baris; rapikan spasi agar frasa utuh terbaca.
+     */
+    private function normalizedSource(string $path): string
+    {
+        return (string) preg_replace('/\s+/', ' ', $this->source($path));
     }
 }

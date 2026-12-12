@@ -7,7 +7,7 @@ Tanggal: 2026-11-30
 Verifikasi ini memakai pengujian otomatis deterministik tanpa basis data nyata,
 jaringan, atau layanan eksternal. Seluruh pengujian menjalankan
 `Http::fake()` dan `Http::preventStrayRequests()` pada kelas yang relevan.
-Permintaan ke Gemini/Xendit tidak pernah dikirim.
+Permintaan ke Gemini/Midtrans tidak pernah dikirim.
 
 Perintah reproduksi:
 
@@ -148,9 +148,10 @@ preferensi wilayah menghasilkan `data kurang`, bukan penalti nol.
 - `Pricing.vue`, `Faq.vue`, `UpgradeBanner.vue`: harga dan durasi tidak
   di-hardcode lagi; keduanya diarahkan ke halaman Langganan. Klaim Premium
   yang belum diimplementasikan dihapus.
-- `config/subscription.php` sengaja tidak diubah. Default tetap EO
-  **Rp 49.000 / 30 hari** dan Sponsor **Rp 99.000 / 30 hari**; pengujian
-  memverifikasi default dan memastikan props Billing mengikuti config.
+- `config/subscription.php`: default harga EO **Rp 99.000 / 30 hari** dan
+  Sponsor **Rp 99.000 / 30 hari**; nilai tetap dapat ditimpa lewat env.
+  Pengujian memverifikasi default dan memastikan props Billing mengikuti
+  config.
 - `OtpService.php` dan `otp/Index.vue`: masa berlaku konsisten **300 detik**
   atau **05:00**; cooldown kirim ulang tetap **60 detik** dan tidak diubah.
 - `HelpController.php`: FAQ pembayaran kini menyebut gateway yang
@@ -182,7 +183,7 @@ npx vp check \
 
 ## Batasan
 
-- Tidak ada basis data produksi, request jaringan, Gemini, Xendit, atau
+- Tidak ada basis data produksi, request jaringan, Gemini, Midtrans, atau
   pengiriman email sungguhan yang dijalankan.
 - Label evaluator bersifat sintetis/fixture; precision bukan penilaian
   relevansi dari pemilik akun sungguhan.

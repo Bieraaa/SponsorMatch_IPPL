@@ -64,6 +64,20 @@ class ProposalService
     }
 
     /**
+     * Apakah proposal punya kolaborasi yang masih bisa dilaporkan?
+     *
+     * Sama dengan syarat pengiriman laporan event: minimal satu tracking
+     * berstage `deal` atau `waiting_report`. Setelah laporan dikirim, semua
+     * tracking berubah menjadi `done` sehingga tidak bisa dilaporkan lagi.
+     */
+    public function canSubmitReport(Proposal $proposal): bool
+    {
+        return $proposal->trackings->contains(
+            fn (TrackingPipeline $tracking): bool => in_array($tracking->stage, ['deal', 'waiting_report'], true),
+        );
+    }
+
+    /**
      * Ekspresi SQL status proposal yang diturunkan dari tracking & offer.
      *
      * @param  string  $alias  nama tabel/alias proposal pada query
@@ -714,6 +728,7 @@ class ProposalService
             'eventEndDate' => $proposal->end_date?->format('Y-m-d'),
             'eventEnded' => $this->eventEnded($proposal),
             'canSendMore' => $this->canSendMore($proposal),
+            'canSubmitReport' => $this->canSubmitReport($proposal),
             'canDelete' => ! $accepted,
             'deleteBlockedReason' => $accepted
                 ? 'Proposal tidak bisa dihapus karena sudah diterima atau sedang berjalan sebagai kolaborasi.'
@@ -854,6 +869,7 @@ class ProposalService
                 'hasReport' => $tracking?->report !== null,
                 'canFollowUp' => $tracking !== null && $this->followUpAction($tracking) !== null,
                 'canSendMore' => $this->canSendMore($proposal),
+                'canSubmitReport' => $this->canSubmitReport($proposal),
                 'canDelete' => ! $this->hasAcceptedCollaboration($proposal),
                 'deleteBlockedReason' => $this->hasAcceptedCollaboration($proposal)
                     ? 'Proposal tidak bisa dihapus karena sudah diterima atau sedang berjalan sebagai kolaborasi.'

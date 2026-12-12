@@ -28,7 +28,7 @@ use Tests\TestCase;
  *
  * Setiap test memakai dua atau tiga aktor nyata dan memastikan wrong-owner
  * ditolak 403/404 TANPA mengubah tabel domain. Tidak ada jaringan: endpoint
- * yang bisa memanggil Xendit diuji pada cabang penolakan sebelum klien dipakai.
+ * berbeda/menolak sebelum klien gateway dipakai.
  */
 class CrossOwnerAccessTest extends TestCase
 {
@@ -210,12 +210,13 @@ class CrossOwnerAccessTest extends TestCase
 
         $this->actingAs($company)
             ->post(route('companies.report', $company), [
-                'reason' => 'Spam',
-                'description' => 'Laporan diri sendiri',
+                'category' => 'Penyalahgunaan platform',
+                'chronology' => 'Laporan diri sendiri untuk menguji penolakan akses.',
+                'confirmed' => true,
             ])
             ->assertForbidden();
 
-        $this->assertDatabaseCount('account_reports', 0);
+        $this->assertDatabaseCount('reports', 0);
     }
 
     public function test_other_company_cannot_modify_or_end_campaign(): void
@@ -401,12 +402,13 @@ class CrossOwnerAccessTest extends TestCase
         $attacker = User::factory()->create();
         $payment = Payment::create([
             'user_id' => $owner->id,
+            'provider' => 'midtrans',
+            'external_id' => 'SM-1-TEST',
             'plan_key' => 'premium',
             'role' => 'eo',
             'amount' => 49_000,
             'currency' => 'IDR',
             'status' => 'pending',
-            'xendit_invoice_id' => 'xnd-evidence-only',
         ]);
 
         $this->actingAs($attacker)
@@ -656,12 +658,13 @@ class CrossOwnerAccessTest extends TestCase
 
         $this->actingAs($eo)
             ->post(route('accounts.report', $eo), [
-                'reason' => 'Spam',
-                'description' => 'Laporan diri sendiri',
+                'category' => 'Penyalahgunaan platform',
+                'chronology' => 'Laporan diri sendiri untuk menguji penolakan akses.',
+                'confirmed' => true,
             ])
             ->assertForbidden();
 
-        $this->assertDatabaseCount('account_reports', 0);
+        $this->assertDatabaseCount('reports', 0);
     }
 
     public function test_user_cannot_see_foreign_notifications_in_index(): void

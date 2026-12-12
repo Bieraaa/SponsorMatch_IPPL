@@ -5,8 +5,8 @@ namespace App\Http\Controllers\Admin;
 use App\Enums\AccountStatus;
 use App\Enums\VerificationStatus;
 use App\Http\Controllers\Controller;
-use App\Models\AccountReport;
 use App\Models\AccountSanction;
+use App\Models\Report;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Inertia\Inertia;
@@ -39,9 +39,7 @@ class DashboardController extends Controller
             ->where('account_status', AccountStatus::Banned->value)
             ->count();
 
-        $openReports = AccountReport::query()
-            ->whereIn('status', ['pending', 'reviewed'])
-            ->count();
+        $openReports = Report::query()->active()->count();
 
         $latestSanctions = AccountSanction::query()
             ->with('user')

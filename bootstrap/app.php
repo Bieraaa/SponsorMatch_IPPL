@@ -22,9 +22,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware): void {
         $middleware->encryptCookies(except: ['appearance', 'sidebar_state']);
 
-        // HANYA webhook Xendit yang dikecualikan CSRF; ia memakai header
-        // x-callback-token yang diverifikasi dengan hash_equals.
-        $middleware->validateCsrfTokens(except: ['webhooks/xendit/invoice']);
+        // HANYA webhook Midtrans yang dikecualikan CSRF; signature secret
+        // diverifikasi dengan hash_equals.
+        $middleware->validateCsrfTokens(except: ['webhooks/midtrans/notification']);
 
         $middleware->web(append: [
             HandleAppearance::class,

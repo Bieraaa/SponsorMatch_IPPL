@@ -5,7 +5,6 @@ import InputError from '@/components/InputError.vue';
 import { Spinner } from '@/components/ui/spinner';
 import TextLink from '@/components/TextLink.vue';
 import { register } from '@/routes';
-import { redirect as googleRedirect } from '@/routes/auth/google';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
 import { Eye, EyeOff } from '@lucide/vue';
@@ -39,7 +38,6 @@ const remember = ref(false);
                 class="h-full w-full object-cover object-top"
             />
         </div>
-        ``
 
         <!--
             Panel kanan: navy, form di tengah. Konten dibungkus max-w 712px
@@ -202,36 +200,6 @@ const remember = ref(false);
                         <Spinner v-if="processing" class="h-5 w-5" />
                         Masuk
                     </button>
-
-                    <!-- Pemisah "Atau" -->
-                    <div
-                        class="mt-[clamp(1rem,2.6vh,2.5rem)] flex items-center gap-4"
-                    >
-                        <span class="h-px flex-1 bg-white/25"></span>
-                        <span
-                            class="text-[clamp(0.9rem,1.6vh,1.125rem)] text-white"
-                            >Atau</span
-                        >
-                        <span class="h-px flex-1 bg-white/25"></span>
-                    </div>
-
-                    <!-- Tombol sosial (sesuai Figma).
-                    Klik → /auth/google/redirect → Google → callback.
-                    Tombol ini memakai <a> (bukan <button>) karena harus
-                    MEMPINDAHKAN BROWSER ke halaman Google — itu pekerjaan
-                    browser, bukan AJAX. Tombol Apple sudah dihapus sesuai
-                    permintaan. -->
-                    <a
-                        :href="googleRedirect.url()"
-                        class="mt-[clamp(1rem,2.6vh,2.5rem)] flex h-[clamp(3.25rem,6.6vh,4.3125rem)] w-full items-center justify-center gap-5 rounded-xl border-2 border-sm-red-dark bg-white text-[clamp(0.95rem,1.8vh,1.25rem)] font-medium text-sm-card transition-colors hover:bg-gray-50"
-                    >
-                        <img
-                            src="/assets/icon_google.png"
-                            alt=""
-                            class="h-[80%] w-auto"
-                        />
-                        Lanjutkan dengan Google
-                    </a>
 
                     <!-- Footer: daftar -->
                     <p

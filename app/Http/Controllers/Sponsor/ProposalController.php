@@ -10,6 +10,7 @@ use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\FeatureGate;
+use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
 use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
@@ -26,6 +27,7 @@ class ProposalController extends Controller
         private readonly SubscriptionService $subscriptions,
         private readonly FeatureGate $gate,
         private readonly OfferEventService $offerEvents,
+        private readonly InteractionGuard $interactions,
     ) {}
 
     protected function success(string $message): RedirectResponse
@@ -195,6 +197,7 @@ class ProposalController extends Controller
     {
         $user = $this->sponsor($request);
         $this->authorizeTracking($tracking, $user->id);
+        $this->interactions->ensureTrackingCounterpartActive($tracking, $user);
 
         if (in_array($tracking->stage, ['deal', 'done', 'rejected'], true)) {
             return $this->error('Proposal ini sudah selesai diproses.');
@@ -256,6 +259,7 @@ class ProposalController extends Controller
     {
         $user = $this->sponsor($request);
         $this->authorizeTracking($tracking, $user->id);
+        $this->interactions->ensureTrackingCounterpartActive($tracking, $user);
 
         if (in_array($tracking->stage, ['deal', 'done', 'rejected'], true)) {
             return $this->error('Proposal ini sudah selesai diproses.');
@@ -338,6 +342,7 @@ class ProposalController extends Controller
     {
         $user = $this->sponsor($request);
         $this->authorizeTracking($tracking, $user->id);
+        $this->interactions->ensureTrackingCounterpartActive($tracking, $user);
 
         $tracking->loadMissing('supportConfirmation');
         $support = $tracking->supportConfirmation;

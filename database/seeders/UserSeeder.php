@@ -9,6 +9,7 @@ use App\Models\User;
 use App\Services\SubscriptionService;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 
 /**
  * Data contoh akun: beberapa Event Organizer dan beberapa Perusahaan.
@@ -26,6 +27,16 @@ class UserSeeder extends Seeder
 {
     public function run(): void
     {
+        // Seeder ini membuat akun dengan password demo yang sama untuk semua
+        // akun. Tolak dengan keras bila dijalankan di production, termasuk
+        // lewat `db:seed --class=UserSeeder` yang melewati guard DatabaseSeeder.
+        if ((string) config('app.env') === 'production') {
+            throw new RuntimeException(
+                'UserSeeder menolak dijalankan di production: akun demo memakai '
+                .'password yang sama dan tidak boleh masuk ke database nyata.'
+            );
+        }
+
         // ---------------- Event Organizer ----------------
         $eos = [
             [
@@ -162,7 +173,7 @@ class UserSeeder extends Seeder
     /**
      * Buat pasangan subscription + payment aktif untuk akun demo.
      * external_id berawalan SEED- supaya mudah dibedakan dari transaksi
-     * Xendit asli dan tidak tertukar saat peninjauan.
+     * gateway asli dan tidak tertukar saat peninjauan.
      */
     private function grantDemoPremium(User $user, string $role): void
     {
@@ -170,6 +181,7 @@ class UserSeeder extends Seeder
 
         $payment = Payment::create([
             'user_id' => $user->id,
+            'provider' => 'xendit',
             'external_id' => 'SEED-'.strtoupper($role).'-'.$user->id,
             'plan_key' => $subscription->plan_key,
             'role' => $role,

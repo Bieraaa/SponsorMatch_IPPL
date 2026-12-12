@@ -10,6 +10,7 @@ use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyMatchingService;
+use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
 use App\Services\RecommendationRankingService;
 use App\Services\RecommendationScoringService;
@@ -45,6 +46,7 @@ class CompanyRecommendationController extends Controller
         private readonly RecommendationScoringService $scoring,
         private readonly RecommendationRankingService $ranking,
         private readonly OfferEventService $offerEvents,
+        private readonly InteractionGuard $interactions,
     ) {}
 
     public function index(Request $request): Response
@@ -133,6 +135,12 @@ class CompanyRecommendationController extends Controller
         abort_unless($recommended, 403, 'Proposal ini bukan bagian dari rekomendasi Anda.');
 
         abort_unless($proposal->status === 'published' && $proposal->deleteAt === null, 404);
+
+        // Rekomendasi basi (dihitung sebelum event berakhir) tetap ditolak.
+        abort_if($proposal->hasEnded(), 404, 'Event proposal ini sudah selesai.');
+
+        // Pekerjaan 1: pembekuan kolaborasi bila EO pemilik proposal disanksi.
+        $this->interactions->ensureCounterpartActive($proposal->user);
 
         // Nominal boleh dikirim dengan pemisah ribuan dari browser.
         $rawAmount = $request->input('amount');
@@ -314,6 +322,7 @@ class CompanyRecommendationController extends Controller
         $proposals = Proposal::query()
             ->whereIn('idProposal', $matches->pluck('idProposal')->unique()->all())
             ->whereNull('deleteAt')
+            ->notEnded()
             ->whereHas('user', fn ($query) => $query->visible())
             ->with(['kategori', 'user.eoProfile', 'events'])
             ->get()

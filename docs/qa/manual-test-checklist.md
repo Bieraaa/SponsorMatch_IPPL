@@ -47,6 +47,9 @@ Untuk setiap kondisi di bawah, buka URL secara langsung (tempel di address bar),
 
 - [ ] Buka `/dashboard` → otomatis diarahkan ke `/admin/dashboard`.
 - [ ] Buka `/admin/verifications` → daftar, filter, pencarian, paginasi berfungsi.
+- [ ] Buka `/admin/reports` → antrean laporan, filter status, pencarian pelapor/terlapor, dan paginasi berfungsi.
+- [ ] Buka detail laporan → kronologi, bukti, riwayat sanksi terlapor, dan riwayat pelapor tampil; tombol tindakan sesuai status.
+- [ ] Coba tindak akun admin dari laporan → ditolak 422; coba blokir dengan nama salah → validasi muncul dan akun tidak berubah.
 - [ ] Buka `/proposals` dan `/billing` → dialihkan ke `/admin/dashboard` dengan pesan sesuai aturan.
 
 ### Email belum verifikasi
@@ -63,11 +66,12 @@ Untuk setiap kondisi di bawah, buka URL secara langsung (tempel di address bar),
 
 - [ ] `suspended`: buka `/dashboard` → halaman status; `/notifications` dan ganti sandi masih bisa.
 - [ ] `banned`: hampir semua halaman → halaman status; logout tetap bisa.
+- [ ] Halaman status menampilkan jenis sanksi, alasan publik, tanggal mulai, dan tanggal berakhir (bila ada); catatan internal admin tidak tampil.
 - [ ] Buka `/billing` pada kedua status → tidak bisa membeli.
 
 ### Premium (EO dan Perusahaan)
 
-- [ ] Buka `/billing`: harga EO Rp 49.000/30 hari, Sponsor Rp 99.000/30 hari; manfaat sesuai halaman Billing (tidak ada klaim "prioritas rekomendasi"/"laporan lengkap").
+- [ ] Buka `/billing`: harga EO Rp 99.000/30 hari, Sponsor Rp 99.000/30 hari; manfaat sesuai halaman Billing (tidak ada klaim "prioritas rekomendasi"/"laporan lengkap").
 - [ ] EO premium: membuat proposal tidak memakai token; tombol counter tidak meminta Premium.
 - [ ] Perusahaan premium: mengirim penawaran tidak menghabiskan token gratis.
 
@@ -138,26 +142,34 @@ Untuk setiap kondisi di bawah, buka URL secara langsung (tempel di address bar),
 ### Penawaran & kolaborasi
 
 - [ ] Perusahaan kirim penawaran → EO menerima/menolak/counter; counter EO tanpa Premium ditolak.
+- [ ] Saat salah satu pihak `suspended`/`banned`, aksi terima/tolak/counter, minta penawaran, laporan event, feedback, dan ulasan ditolak dengan pesan pembekuan; halaman riwayat tetap bisa dibaca. Setelah sanksi dicabut, aksi kembali normal.
 - [ ] Perubahan status pipeline tampil di kedua peran.
 - [ ] EO unggah laporan event PDF → status menjadi `done`; sponsor mengunduh berkas laporan dari halaman kolaborasi. Laporan tanpa berkas tidak menimbulkan error 500.
 - [ ] Feedback dua arah tampil; ulasan hanya setelah `done` dan hanya sekali per peserta.
 
 ### Langganan & pembayaran
 
-- [ ] Buka `/billing`, pilih paket sesuai peran → invoice Xendit sandbox dibuat.
-- [ ] Simulasikan webhook sukses dua kali → langganan aktif, tidak dobel; cek riwayat pembayaran. Token webhook salah/kosong → 401; token tidak dikonfigurasi → 500 (fail-closed).
+- [ ] Isi `MIDTRANS_MODE=sandbox`, `MIDTRANS_SERVER_KEY=SB-Mid-server-...`, dan `MIDTRANS_SIGNATURE_SECRET_KEY` yang disalin dari dashboard Midtrans (Access Keys); nilai boleh sama dengan Server Key untuk akun lama. Jalankan tunnel ke aplikasi lokal dan arahkan Payment Notification URL Midtrans ke `https://<url-tunnel>/webhooks/midtrans/notification`.
+- [ ] Simpan satu payload notifikasi sandbox ke file JSON, lalu jalankan `php artisan midtrans:diagnose-signature --file=<path-json>` → hanya melaporkan cocok/tidak untuk signature secret dan Server Key, tanpa mencetak nilai kunci.
+- [ ] Buka `/billing`, pilih paket sesuai peran → transaksi SNAP Midtrans Sandbox dibuat dan pengguna diarahkan ke `redirect_url` (tanpa snap.js). Halaman Billing menampilkan "Pembayaran belum dikonfigurasi" bila mode/kunci/signature tidak valid.
+- [ ] Simulasikan pembayaran `settlement` (atau `capture` + `fraud_status=accept`) dua kali → langganan aktif, tidak dobel; cek riwayat pembayaran. Signature salah/kosong → 403; signature secret tidak dikonfigurasi → 500 (fail-closed).
+- [ ] Kirim notifikasi `capture` dengan `fraud_status=challenge`, `pending`, `deny`, `cancel`, `expire`, atau nominal berbeda → Premium tidak aktif; pembayaran yang cocok ditandai `failed`/`expired` dan notifikasi keterlambatan setelah `paid` diabaikan.
+- [ ] Hentikan webhook (matikan tunnel), lalu tekan **Periksa status pembayaran** pada riwayat `pending` → Status API Midtrans dipakai dan aktivasi mengikuti aturan yang sama. Baris Xendit lama tetap tampil tetapi pengecekan otomatisnya dinonaktifkan dengan pesan jelas.
 - [ ] Biarkan Premium berakhir → kuota gratis kembali berlaku.
 
 ### Notifikasi, laporan, pengaturan
 
 - [ ] Notifikasi muncul pada kejadian yang benar; klik tandai dibaca (satu dan semua) → status berubah; notifikasi orang lain tidak bisa ditandai.
-- [ ] Laporkan akun lain → berhasil; laporkan diri sendiri → ditolak; alasan wajib diisi.
+- [ ] Laporkan akun lain → pilih salah satu dari enam kategori tetap, isi kronologi 30–3000 karakter, lampirkan maksimal 5 bukti PDF/JPG/PNG, centang pernyataan, lalu kirim → berhasil.
+- [ ] Laporkan diri sendiri → ditolak; laporan aktif kedua untuk akun yang sama → ditolak dengan pesan jeda; laporan palsu/duplikat tidak menambah baris.
+- [ ] Admin menandai diperiksa, menutup tanpa tindakan, memberi peringatan, menangguhkan, memblokir, mencabut sanksi, dan membuka kembali → status laporan serta riwayatnya berubah sesuai aksi.
+- [ ] Pelapor hanya menerima pesan netral (tanpa menyebut sanksi/identitas pihak lain); akun terlapor menerima alasan publik, bukan catatan internal.
 - [ ] Ubah kata sandi → logout dan login ulang berhasil; ubah tampilan → persisten setelah reload.
 - [ ] Hapus akun uji → konfirmasi dan data terkait tidak bisa diakses lagi; hapus ditolak bila masih ada kolaborasi aktif.
 
 ## 5. Teks UI vs perilaku dan error
 
-- [ ] Cari teks "AI", "5 proposal", "3 penawaran", "3 campaign", "Rp 49.000", "Rp 99.000", "30 hari" di landing page, Billing, bantuan, dan FAQ → sesuai konfigurasi, bukan klaim fitur yang belum ada.
+- [ ] Cari teks "AI", "5 proposal", "3 penawaran", "3 campaign", "Rp 99.000", "30 hari" di landing page, Billing, bantuan, dan FAQ → sesuai konfigurasi, bukan klaim fitur yang belum ada.
 - [ ] Kode OTP menampilkan **05:00** dan masa berlaku 300 detik; cooldown kirim ulang 60 detik.
 - [ ] FAQ pembayaran tidak lagi menyatakan gateway terputus.
 - [ ] Kartu register EO menyebut unggah proposal PDF dengan ekstraksi **opsional**, bukan kewajiban.

@@ -2,13 +2,13 @@
 
 namespace Tests\Feature;
 
-use App\Models\AccountReport;
 use App\Models\Campaign;
 use App\Models\CompanyProfile;
 use App\Models\EventReport;
 use App\Models\Kategori;
 use App\Models\Proposal;
 use App\Models\ProposalEvent;
+use App\Models\Report;
 use App\Models\SponsorMatch;
 use App\Models\TrackingPipeline;
 use App\Models\User;
@@ -132,16 +132,17 @@ class Stage3RouteCoverageTest extends TestCase
         $this->actingAs($reporter)
             ->from(route('companies.show', $company->id))
             ->post(route('companies.report', $company->id), [
-                'reason' => 'Penipuan',
-                'description' => 'Informasi sponsorship tidak sesuai.',
+                'category' => 'Informasi atau dokumen palsu',
+                'chronology' => 'Informasi sponsorship yang diberikan tidak sesuai dokumen.',
+                'confirmed' => true,
             ])
             ->assertRedirect(route('companies.show', $company->id));
 
-        $this->assertDatabaseHas('account_reports', [
+        $this->assertDatabaseHas('reports', [
             'reporter_user_id' => $reporter->id,
             'reported_user_id' => $company->id,
-            'reason' => 'Penipuan',
-            'status' => 'pending',
+            'category' => 'Informasi atau dokumen palsu',
+            'status' => 'submitted',
         ]);
     }
 
@@ -152,14 +153,18 @@ class Stage3RouteCoverageTest extends TestCase
         $outsider = User::factory()->create();
 
         $this->actingAs($company)
-            ->post(route('companies.report', $company->id), ['reason' => 'Spam'])
+            ->post(route('companies.report', $company->id), [
+                'category' => 'Penyalahgunaan platform',
+                'chronology' => 'Mencoba melaporkan diri sendiri untuk uji.',
+                'confirmed' => true,
+            ])
             ->assertForbidden();
 
         $this->actingAs($outsider)
-            ->post(route('companies.report', $company->id), ['description' => 'Tanpa alasan'])
-            ->assertSessionHasErrors('reason');
+            ->post(route('companies.report', $company->id), ['description' => 'Tanpa kategori'])
+            ->assertSessionHasErrors('category');
 
-        $this->assertSame(0, AccountReport::count());
+        $this->assertSame(0, Report::count());
     }
 
     /** @test */

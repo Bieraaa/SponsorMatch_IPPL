@@ -8,6 +8,7 @@ use App\Models\Offer;
 use App\Models\Review;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Services\InteractionGuard;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -33,6 +34,8 @@ class CollaborationController extends Controller
 {
     /** Stage yang dianggap bagian dari riwayat kerja sama. */
     private const STAGES = ['deal', 'waiting_report', 'done'];
+
+    public function __construct(private readonly InteractionGuard $interactions) {}
 
     public function index(Request $request): Response
     {
@@ -107,11 +110,13 @@ class CollaborationController extends Controller
         $partners = $items->pluck('counterpart_id')->filter()->unique()->count();
 
         $reportMaxKb = (int) config('sponsormatch.event_report.max_kb', 30720);
+        $openReport = (int) $request->query('report', 0);
 
         return Inertia::render('collaborations/Index', [
             'role' => $user->isCompany() ? 'company' : 'eo',
             'groups' => $groups,
             'items' => $items, // kompatibilitas sementara
+            'openReport' => $openReport > 0 ? $openReport : null,
             'stats' => [
                 'total' => $items->count(),
                 'active' => $items->whereIn('stage', ['deal', 'waiting_report'])->count(),
@@ -144,6 +149,8 @@ class CollaborationController extends Controller
             403,
             'Hanya Event Organizer pemilik proposal yang dapat mengirim laporan.',
         );
+
+        $this->interactions->ensureTrackingCounterpartActive($tracking, $user);
 
         $proposal = $tracking->proposal;
         $targetTrackings = $proposal->trackings
@@ -241,6 +248,7 @@ class CollaborationController extends Controller
         $tracking->loadMissing('proposal');
 
         abort_unless($this->isParticipant($tracking, $user), 403);
+        $this->interactions->ensureTrackingCounterpartActive($tracking, $user);
         abort_unless(in_array($tracking->stage, self::STAGES, true), 422);
 
         $validated = $request->validate([
@@ -270,6 +278,7 @@ class CollaborationController extends Controller
         $tracking->loadMissing('proposal');
 
         abort_unless($this->isParticipant($tracking, $user), 403);
+        $this->interactions->ensureTrackingCounterpartActive($tracking, $user);
         abort_unless($tracking->stage === 'done', 422, 'Ulasan hanya dapat dikirim setelah kolaborasi selesai.');
 
         $alreadyReviewed = Review::query()

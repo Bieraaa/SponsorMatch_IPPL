@@ -283,4 +283,19 @@ class RegistrationTest extends TestCase
         $response->assertSessionHasErrors(['jabatan', 'nomor_telepon']);
         $this->assertGuest();
     }
+
+    public function test_registration_requires_password(): void
+    {
+        // Tidak ada jalur login pihak ketiga → password tetap wajib.
+        $this->post(route('register.store'), [
+            'role' => 'eo',
+            'name' => 'Budi Santoso',
+            'email' => 'biasa@sponsormatch.test',
+            'jabatan' => 'Ketua Komunitas',
+            'nomor_telepon' => '081234567890',
+            'nama_event_organizer' => 'TechFest Bandung',
+        ])->assertSessionHasErrors('password');
+
+        $this->assertDatabaseMissing('users', ['email' => 'biasa@sponsormatch.test']);
+    }
 }

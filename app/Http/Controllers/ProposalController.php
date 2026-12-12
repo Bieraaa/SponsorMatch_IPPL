@@ -298,13 +298,10 @@ class ProposalController extends Controller
         }
 
         // Event sudah selesai → tidak boleh dikirim ke sponsor baru lagi.
+        // EO langsung diarahkan ke halaman laporan event; bila belum ada
+        // kolaborasi berjalan, halaman riwayat tetap dibuka dengan penjelasan.
         if ($this->proposals->eventEnded($proposal)) {
-            Inertia::flash('toast', [
-                'type' => 'error',
-                'message' => 'Event proposal ini sudah selesai. Proposal tidak bisa dikirim ke perusahaan baru.',
-            ]);
-
-            return to_route('proposals.index', ['selected' => $proposal->idProposal]);
+            return $this->redirectToEventReport($proposal);
         }
 
         $sentTo = $proposal->trackings()->pluck('company_user_id')->all();
@@ -350,12 +347,7 @@ class ProposalController extends Controller
         }
 
         if ($this->proposals->eventEnded($proposal)) {
-            Inertia::flash('toast', [
-                'type' => 'error',
-                'message' => 'Event proposal ini sudah selesai. Proposal tidak bisa dikirim ke perusahaan baru.',
-            ]);
-
-            return back();
+            return $this->redirectToEventReport($proposal);
         }
 
         $path = (string) $proposal->file_path;
@@ -514,6 +506,31 @@ class ProposalController extends Controller
         }
 
         return to_route('proposals.index', ['selected' => $proposal->idProposal]);
+    }
+
+    /**
+     * Arahkan EO ke laporan event saat proposal tidak boleh dikirim lagi.
+     *
+     * Bila masih ada kolaborasi berstage `deal`/`waiting_report`, halaman
+     * riwayat kolaborasi dibuka dengan dialog laporan untuk proposal itu.
+     * Bila tidak ada, halaman tetap dibuka dengan pesan yang menjelaskan
+     * bahwa belum ada kolaborasi yang bisa dilaporkan.
+     */
+    private function redirectToEventReport(Proposal $proposal): RedirectResponse
+    {
+        $canSubmitReport = $this->proposals->canSubmitReport($proposal);
+
+        Inertia::flash('toast', [
+            'type' => 'warning',
+            'message' => $canSubmitReport
+                ? 'Event proposal ini sudah selesai. Proposal tidak bisa dikirim ke perusahaan baru; silakan buat laporan event.'
+                : 'Event proposal ini sudah selesai. Proposal tidak bisa dikirim ke perusahaan baru dan belum ada kolaborasi berjalan yang bisa dilaporkan.',
+        ]);
+
+        return to_route(
+            'collaborations.index',
+            $canSubmitReport ? ['report' => $proposal->idProposal] : [],
+        );
     }
 
     /**

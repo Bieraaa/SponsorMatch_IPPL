@@ -3,6 +3,7 @@ import { Link, router } from '@inertiajs/vue3';
 import {
     Building2,
     Check,
+    ClipboardCheck,
     Clock,
     Download,
     Eye,
@@ -17,6 +18,7 @@ import {
 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import type { Component } from 'vue';
+import { index as collaborationsIndex } from '@/routes/collaborations';
 import {
     destroy as destroyProposal,
     dokumen,
@@ -188,6 +190,15 @@ function followUp(row: ProposalRow): void {
 function sendToSponsor(row: ProposalRow): void {
     if (row.canSendMore) {
         window.location.href = sendForm(row.id).url;
+    }
+}
+
+/** Event selesai → langsung arahkan ke laporan event di Riwayat Kolaborasi. */
+function createReport(row: ProposalRow): void {
+    if (row.canSubmitReport) {
+        window.location.href = collaborationsIndex.url({
+            query: { report: row.id },
+        });
     }
 }
 
@@ -558,6 +569,15 @@ function linkLabel(label: string): string {
                                     <Megaphone class="size-3.5" />
                                 </button>
                                 <button
+                                    v-if="row.eventEnded && row.canSubmitReport"
+                                    type="button"
+                                    class="inline-flex size-7 items-center justify-center rounded-md border border-emerald-200 text-emerald-600 transition-colors hover:bg-emerald-50"
+                                    title="Buat laporan event"
+                                    @click.stop="createReport(row)"
+                                >
+                                    <ClipboardCheck class="size-3.5" />
+                                </button>
+                                <button
                                     type="button"
                                     class="inline-flex size-7 items-center justify-center rounded-md border transition-colors"
                                     :class="
@@ -624,6 +644,16 @@ function linkLabel(label: string): string {
                 >
                     Event selesai
                 </span>
+
+                <button
+                    v-if="row.eventEnded && row.canSubmitReport"
+                    type="button"
+                    class="mt-2 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700"
+                    @click.stop="createReport(row)"
+                >
+                    <ClipboardCheck class="size-3.5" />
+                    Buat Laporan Event
+                </button>
 
                 <dl class="mt-3 space-y-1.5 text-[11px]">
                     <div class="flex justify-between gap-2">

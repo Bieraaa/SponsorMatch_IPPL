@@ -5,7 +5,7 @@
 ## Fitur Utama
 
 - **Dua Peran**: Event Organizer dan Perusahaan/Sponsor
-- **Autentikasi**: Email/Password, OTP, 2FA, Passkey, Google OAuth
+- **Autentikasi**: Email/Password, OTP, 2FA, Passkey
 - **Rekomendasi / Pencocokan**: Pencocokan EO dengan sponsor yang sesuai kebutuhan acara, sepenuhnya deterministik dan transparan
 - **Manajemen Proposal**: Buat, kirim, dan kelola proposal sponsorship
 - **Penawaran Sponsor**: Ajukan & respon tawaran antar EO dan perusahaan
@@ -34,34 +34,49 @@ composer run dev
 
 Akses: http://localhost:8000
 
-## Langganan Premium & pembayaran Xendit (sandbox)
+## Langganan Premium & pembayaran Midtrans (sandbox)
 
-Aplikasi hanya menerima **Xendit mode Test**. `XENDIT_SECRET_KEY` wajib
-berawalan `xnd_development_`; kunci produksi ditolak dan halaman Billing
-menampilkan "Pembayaran belum dikonfigurasi". Harga, durasi 30 hari, dan batas
-token Gratis ada di `config/subscription.php`.
+Aplikasi hanya menerima **Midtrans Sandbox**. `MIDTRANS_SERVER_KEY` wajib
+berawalan `SB-Mid-server-`; kunci produksi ditolak dan halaman Billing
+menampilkan "Pembayaran belum dikonfigurasi". `MIDTRANS_SIGNATURE_SECRET_KEY`
+wajib terisi dan **disalin dari dashboard Midtrans (Access Keys → Signature
+Secret Key)**, bukan dibuat sendiri. Untuk akun lama nilainya boleh sama dengan
+Server Key; hanya nilai itu yang dipakai memverifikasi signature webhook.
+Harga, durasi 30 hari, dan batas token Gratis ada di
+`config/subscription.php`.
 
 Variabel yang harus diisi di `.env`:
 
 ```dotenv
-XENDIT_MODE=sandbox
-XENDIT_SECRET_KEY=xnd_development_...
-XENDIT_CALLBACK_TOKEN=...
+MIDTRANS_MODE=sandbox
+MIDTRANS_SERVER_KEY=SB-Mid-server-...
+MIDTRANS_CLIENT_KEY=SB-Mid-client-...        # opsional untuk redirect
+MIDTRANS_SIGNATURE_SECRET_KEY=...
+MIDTRANS_VERIFY_WITH_STATUS_API=true
+MIDTRANS_EXPIRY_HOURS=24
 ```
 
 Panduan uji manual:
 
-1. Buat akun Xendit dan aktifkan **mode Test**.
-2. Buat secret API key mode Test dengan izin tulis untuk Money-in (Invoice),
-   lalu salin ke `XENDIT_SECRET_KEY`.
-3. Salin _webhook verification token_ mode Test ke `XENDIT_CALLBACK_TOKEN`.
-4. Jalankan tunnel ke aplikasi lokal, lalu di dashboard Xendit mode Test arahkan
-   webhook "Invoice paid" ke
-   `https://<url-tunnel>/webhooks/xendit/invoice`.
-5. Login sebagai EO/Perusahaan yang sudah `verified` dan `active`, buka
-   **Billing**, tekan **Berlangganan**, lalu gunakan simulasi pembayaran mode Test.
-6. Webhook akan mengaktifkan Premium. Jika webhook tidak sampai, tekan
-   **Periksa status pembayaran** pada riwayat tagihan (`pending`).
+1. Buat akun Midtrans dan aktifkan **mode Sandbox**.
+2. Salin **Server Key** sandbox ke `MIDTRANS_SERVER_KEY`, lalu salin
+   **Signature Secret Key** dari dashboard Midtrans (Access Keys) ke
+   `MIDTRANS_SIGNATURE_SECRET_KEY`. Jangan membuat nilai sendiri. Pada akun
+   lama Signature Secret Key boleh sama dengan Server Key.
+   Untuk memeriksa payload notifikasi tanpa mencetak kunci, simpan JSON
+   sandbox ke sebuah file lalu jalankan
+   `php artisan midtrans:diagnose-signature --file=<path-json>`.
+3. Jalankan tunnel ke aplikasi lokal, lalu arahkan **Payment Notification URL**
+   Midtrans ke `https://<url-tunnel>/webhooks/midtrans/notification`.
+4. Login sebagai EO/Perusahaan yang sudah `verified` dan `active`, buka
+   **Billing**, tekan **Berlangganan**, lalu gunakan simulasi pembayaran
+   Midtrans Sandbox. Pengguna diarahkan ke `redirect_url` SNAP tanpa snap.js.
+5. Notifikasi `settlement` (atau `capture` dengan `fraud_status=accept`)
+   mengaktifkan Premium. Jika notifikasi tidak sampai, tekan
+   **Periksa status pembayaran** pada riwayat tagihan (`pending`); pengecekan
+   ini memakai Status API dan logika aktivasi yang sama.
+6. Baris pembayaran Xendit lama tetap tampil di riwayat, tetapi pengecekan
+   status otomatisnya dinonaktifkan dengan pesan jelas.
 
 Halaman redirect sukses **tidak** mengaktifkan Premium — aktivasi hanya terjadi
 lewat webhook atau pengecekan server-ke-server yang memakai logika sama.
@@ -257,19 +272,25 @@ lama tidak lagi cocok; **backup database lebih dulu**, lalu periksa dengan
 `php artisan identity:rehash-numbers --dry-run` dan hanya jalankan
 `php artisan identity:rehash-numbers` setelah hasilnya diperiksa.
 
-Kredensial Xendit hanya boleh mode Test/sandbox:
+Kredensial Midtrans hanya boleh mode Sandbox:
 
 ```dotenv
-XENDIT_MODE=sandbox
-XENDIT_SECRET_KEY=xnd_development_...
-XENDIT_CALLBACK_TOKEN=...
+MIDTRANS_MODE=sandbox
+MIDTRANS_SERVER_KEY=SB-Mid-server-...
+MIDTRANS_SIGNATURE_SECRET_KEY=...
 ```
 
-`XENDIT_SECRET_KEY` wajib berawalan `xnd_development_`; kunci produksi ditolak.
-`config/subscription.php` hanya memuat `XENDIT_MODE`, `XENDIT_SECRET_KEY`, dan
-`XENDIT_CALLBACK_TOKEN` — tidak ada variabel _public key_ terpisah. Halaman
-Billing dan pembuatan invoice memakai penjaga yang sama, sehingga pembayaran
-ditolak bila konfigurasi tidak lengkap atau bukan sandbox.
+`MIDTRANS_SERVER_KEY` wajib berawalan `SB-Mid-server-`; kunci produksi ditolak.
+`MIDTRANS_SIGNATURE_SECRET_KEY` disalin dari dashboard Midtrans (Access Keys)
+dan boleh sama dengan Server Key untuk akun lama. `config/subscription.php`
+memuat `MIDTRANS_MODE`, `MIDTRANS_SERVER_KEY`, `MIDTRANS_CLIENT_KEY` (opsional),
+`MIDTRANS_SIGNATURE_SECRET_KEY`, `MIDTRANS_VERIFY_WITH_STATUS_API`, dan
+`MIDTRANS_EXPIRY_HOURS`. Halaman Billing dan pembuatan transaksi memakai
+penjaga yang sama, sehingga pembayaran ditolak bila konfigurasi tidak lengkap
+atau bukan sandbox. Untuk mendiagnosis payload notifikasi sandbox tanpa
+mencetak kunci, jalankan
+`php artisan midtrans:diagnose-signature --file=<path-json>`; perintah ini
+read-only dan hanya melaporkan cocok/tidaknya signature.
 
 Akun admin dibuat manual oleh `AdminSeeder`; ketiga variabel berikut wajib
 diisi dan tidak memiliki nilai bawaan (seeder gagal bila ada yang kosong):
@@ -353,7 +374,7 @@ Berdasarkan `docs/qa/qa-report.md` bagian 9:
   memuat PII; agen dilarang mengirim dokumen pengguna.
 - `php artisan extraction:diagnose --live` dengan permintaan sungguhan;
   agen tidak menjalankannya.
-- Gateway Xendit/webhook internet, OAuth Google, dan SMTP sungguhan.
+- Gateway Midtrans/webhook internet dan SMTP sungguhan.
 - MySQL terpisah (`*_test`); seluruh pengujian memakai SQLite `:memory:`.
 - Tampilan visual/layout pada browser sungguhan; perlu pemeriksaan manusia.
 - Precision@3/@5 terhadap label relevansi asli pemilik; evaluator memakai

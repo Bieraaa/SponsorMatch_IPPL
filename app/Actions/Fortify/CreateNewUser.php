@@ -11,11 +11,9 @@ use App\Models\CompanyProfile;
 use App\Models\EoProfile;
 use App\Models\IdentityNumber;
 use App\Models\User;
-use App\Support\GoogleRegistration;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Validator;
-use Illuminate\Support\Str;
 use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 use Laravel\Fortify\Contracts\CreatesNewUsers;
@@ -66,29 +64,6 @@ class CreateNewUser implements CreatesNewUsers
     {
         $role = $input['role'] ?? null;
 
-        // ---------------------------------------------------------------
-        // MODE GOOGLE: profil Google menunggu di session.
-        //
-        // Kalau user datang lewat tombol "Lanjutkan dengan Google" dan email
-        // nya belum terdaftar, callback Google TIDAK membuat akun — dia
-        // hanya menyimpan profil di session lalu mengarahkan user ke
-        // /register untuk memilih peran dan melengkapi data.
-        //
-        // Di sini (SATU-SATUNYA tempat pembuatan akun) kita memakai email
-        // dari session, bukan dari input form. Jadi user tidak bisa menulis
-        // email lain di form dan tetapdiklaim sebagai hasil login Google.
-        // ---------------------------------------------------------------
-        $google = GoogleRegistration::pending();
-        $isGoogle = $google !== null;
-
-        if ($isGoogle) {
-            $input['email'] = $google['email'];
-
-            if (blank($input['name'] ?? null)) {
-                $input['name'] = $google['name'];
-            }
-        }
-
         // Batasi pendaftaran per IP supaya form tidak dipakai membanjiri
         // email orang lain dengan kode OTP.
         $limiterKey = 'register:'.request()->ip();
@@ -110,9 +85,8 @@ class CreateNewUser implements CreatesNewUsers
             // Hanya peran publik. Admin TIDAK boleh didaftarkan lewat form;
             // satu-satunya jalan membuat admin adalah seeder.
             'role' => ['required', 'string', Rule::in(UserRole::registrableValues())],
-            // Pada mode Google tidak ada password yang dibuat user — password
-            // acak dibuat server. Jadi aturan password dilewati.
-            'password' => $isGoogle ? ['nullable', 'string'] : $this->passwordRules(),
+            // Semua akun publik wajib memakai password dari form.
+            'password' => $this->passwordRules(),
             // Jabatan & nomor telepon diminta di KEDUA form (sesuai Figma).
             'jabatan' => ['required', 'string', 'max:100'],
             'nomor_telepon' => ['required', ...$this->phoneRules()],
@@ -173,7 +147,7 @@ class CreateNewUser implements CreatesNewUsers
         // Data valid → hitung ke pembatas (kedaluwarsa dalam 1 jam).
         RateLimiter::hit($limiterKey, 3600);
 
-        return DB::transaction(function () use ($input, $role, $isGoogle) {
+        return DB::transaction(function () use ($input, $role) {
             // `role`, `verification_status`, dan `account_status` tidak
             // fillable. Nilainya diisi eksplisit lewat forceFill supaya
             // registrasi publik tidak bisa menyelundupkan peran/status.
@@ -182,12 +156,7 @@ class CreateNewUser implements CreatesNewUsers
                 'email' => $input['email'],
                 'nomor_telepon' => $input['nomor_telepon'],
                 'jabatan' => $input['jabatan'],
-                // Mode Google: password DIACAK server (32 karakter) supaya
-                // kolom `password` tetap terisi & ter-hash otomatis oleh cast
-                // `hashed`. User ini tidak pernah memakai password form —
-                // dia masuk lewat Google. Password acak ini menutup jalan
-                // login paksa lewat form login biasa.
-                'password' => $isGoogle ? Str::password(32) : $input['password'],
+                'password' => $input['password'],
             ]);
 
             $user->forceFill([
@@ -238,26 +207,6 @@ class CreateNewUser implements CreatesNewUsers
             //
             // Catatan: user yang belum verifikasi akan diarahkan ke
             // /verify-otp (lihat Fortify::redirects di FortifyServiceProvider).
-
-            // ---------------------------------------------------------------
-            // MODE GOOGLE: email SUDAH terverifikasi oleh Google.
-            //
-            // Google hanya mengembalikan email yang sudah terverifikasi di
-            // sisi Google (scope `email`). Jadi kita boleh menandai email
-            // terverifikasi TANPA mengirim kode OTP.
-            //
-            // Efek samping yang bagus: listener `Registered` milik Laravel
-            // hanya memanggil sendEmailVerificationNotification() kalau
-            // hasVerifiedEmail() masih false — jadi user Google TIDAK
-            // menerima email verifikasi yang sia-sia.
-            // ---------------------------------------------------------------
-            if ($isGoogle) {
-                $user->forceFill(['email_verified_at' => now()])->save();
-
-                // Pendaftaran selesai — hapus profil Google dari session
-                // supaya tidak ikut terbalik ke form pendaftaran biasa.
-                GoogleRegistration::forget();
-            }
 
             return $user;
         });

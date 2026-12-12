@@ -41,10 +41,12 @@ type Invoice = {
     number: string;
     date: string;
     amount: number;
+    provider: string;
     status: string;
     status_key: string;
     can_check: boolean;
     check_url: string;
+    check_unavailable_message?: string | null;
 };
 
 const props = defineProps<{
@@ -138,7 +140,7 @@ function choosePlan(key: 'free' | 'premium'): void {
             class="mt-5 rounded-2xl border border-sky-200 bg-sky-50/70 px-4 py-3 text-[11px] leading-relaxed text-sky-900"
         >
             <strong>Mode sandbox:</strong> tidak ada uang sungguhan yang
-            diproses. Gunakan metode simulasi yang disediakan Xendit mode Test.
+            diproses. Gunakan metode simulasi yang disediakan Midtrans Sandbox.
         </div>
 
         <!-- Status gateway -->
@@ -157,7 +159,7 @@ function choosePlan(key: 'free' | 'premium'): void {
                 </p>
                 <p class="mt-0.5 text-[11px] leading-relaxed text-amber-800/80">
                     Paket dan ringkasan di bawah tetap bisa dilihat. Transaksi
-                    baru tersedia setelah kredensial Xendit sandbox diisi oleh
+                    baru tersedia setelah kredensial Midtrans sandbox diisi oleh
                     administrator.
                 </p>
             </div>
@@ -315,7 +317,7 @@ function choosePlan(key: 'free' | 'premium'): void {
                     </div>
                     <p class="mt-1 text-xs text-sm-card/65">
                         Metode pembayaran dipilih langsung di halaman checkout
-                        Xendit saat pembayaran diaktifkan. Daftar metode tidak
+                        Midtrans saat pembayaran diaktifkan. Daftar metode tidak
                         lagi ditentukan di SponsorMatch.
                     </p>
                     <p
@@ -389,6 +391,14 @@ function choosePlan(key: 'free' | 'premium'): void {
                                 >
                                     Periksa status pembayaran
                                 </Link>
+                                <p
+                                    v-else-if="
+                                        invoice.check_unavailable_message
+                                    "
+                                    class="mt-1 text-[10px] leading-relaxed text-sm-card/55"
+                                >
+                                    {{ invoice.check_unavailable_message }}
+                                </p>
                             </div>
                         </li>
                     </ul>
@@ -494,7 +504,7 @@ function choosePlan(key: 'free' | 'premium'): void {
                     <DialogTitle class="text-lg font-semibold text-sm-navy">
                         {{
                             payment_ready
-                                ? 'Lanjut ke pembayaran Xendit'
+                                ? 'Lanjut ke pembayaran Midtrans'
                                 : 'Pembayaran belum dikonfigurasi'
                         }}
                     </DialogTitle>
@@ -502,13 +512,13 @@ function choosePlan(key: 'free' | 'premium'): void {
                         class="text-xs leading-relaxed text-sm-card/70"
                     >
                         <template v-if="!payment_ready">
-                            Kredensial Xendit sandbox belum diisi. Tidak ada
+                            Kredensial Midtrans sandbox belum diisi. Tidak ada
                             tagihan yang dibuat dan paket langganan Anda belum
                             berubah.
                         </template>
                         <template v-else>
-                            Anda akan diarahkan ke halaman checkout Xendit mode
-                            Test. Premium aktif hanya setelah webhook atau
+                            Anda akan diarahkan ke halaman checkout Midtrans
+                            Sandbox. Premium aktif hanya setelah webhook atau
                             pengecekan status pembayaran berhasil.
                         </template>
                     </DialogDescription>

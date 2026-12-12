@@ -16,7 +16,9 @@ return [
     */
 
     'ssr' => [
-        'enabled' => true,
+        // Test dinonaktifkan lewat INERTIA_SSR_ENABLED=false di phpunit.xml
+        // agar tidak bergantung pada public/hot atau server SSR lokal.
+        'enabled' => (bool) env('INERTIA_SSR_ENABLED', true),
         'url' => 'http://127.0.0.1:13714',
         // 'bundle' => base_path('bootstrap/ssr/ssr.mjs'),
 

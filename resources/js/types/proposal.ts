@@ -99,6 +99,8 @@ export type ProposalRow = {
     /** Event sudah lewat → tidak bisa kirim ke sponsor baru. */
     eventEnded: boolean;
     canSendMore: boolean;
+    /** Masih ada kolaborasi berjalan yang bisa dibuatkan laporan. */
+    canSubmitReport: boolean;
     canDelete: boolean;
     deleteBlockedReason: string | null;
     sponsorName: string | null;
@@ -199,6 +201,8 @@ export type ProposalDetail = {
         hasReport: boolean;
         canFollowUp: boolean;
         canSendMore: boolean;
+        /** Masih ada kolaborasi berjalan yang bisa dibuatkan laporan. */
+        canSubmitReport: boolean;
         canDelete: boolean;
         deleteBlockedReason: string | null;
         trackingId: number | null;

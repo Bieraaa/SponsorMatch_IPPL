@@ -15,6 +15,16 @@ return [
         'cooldown_days' => (int) env('REPORT_COOLDOWN_DAYS', 7),
         'max_evidence_files' => (int) env('REPORT_MAX_EVIDENCE_FILES', 5),
         'max_evidence_kb' => (int) env('REPORT_MAX_EVIDENCE_KB', 5120),
+        'chronology_min' => 30,
+        'chronology_max' => 3000,
+
+        // Bukti laporan disimpan di disk privat dan hanya dibuka lewat
+        // route ber-Policy (pengunggah/admin).
+        'evidence' => [
+            'disk' => env('REPORT_EVIDENCE_DISK', 'local'),
+            'directory' => 'report-evidences',
+            'extensions' => ['pdf', 'jpg', 'jpeg', 'png'],
+        ],
     ],
 
     /*

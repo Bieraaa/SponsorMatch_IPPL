@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Link, router } from '@inertiajs/vue3';
-import { LayoutDashboard, LogOut, ShieldCheck } from '@lucide/vue';
+import { Flag, LayoutDashboard, LogOut, ShieldCheck, Users } from '@lucide/vue';
 import { useCurrentUrl } from '@/composables/useCurrentUrl';
 
 const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
@@ -58,6 +58,30 @@ function logout(): void {
                     >
                         <ShieldCheck class="size-4" aria-hidden="true" />
                         <span class="hidden sm:inline">Verifikasi</span>
+                    </Link>
+                    <Link
+                        href="/admin/users"
+                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium transition-colors"
+                        :class="
+                            isCurrentOrParentUrl('/admin/users')
+                                ? 'bg-sm-navy text-white'
+                                : 'text-sm-navy hover:bg-gray-100'
+                        "
+                    >
+                        <Users class="size-4" aria-hidden="true" />
+                        <span class="hidden sm:inline">Akun</span>
+                    </Link>
+                    <Link
+                        href="/admin/reports"
+                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium transition-colors"
+                        :class="
+                            isCurrentOrParentUrl('/admin/reports')
+                                ? 'bg-sm-navy text-white'
+                                : 'text-sm-navy hover:bg-gray-100'
+                        "
+                    >
+                        <Flag class="size-4" aria-hidden="true" />
+                        <span class="hidden sm:inline">Laporan</span>
                     </Link>
                     <button
                         type="button"

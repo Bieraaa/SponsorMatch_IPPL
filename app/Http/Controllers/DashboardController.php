@@ -37,7 +37,9 @@ class DashboardController extends Controller
             return to_route('account.status');
         }
 
-        if (! $user->isVerifiedAccount()) {
+        // Perusahaan yang belum terverifikasi tetap boleh masuk dashboard
+        // dalam mode lihat saja; EO tetap diarahkan menyelesaikan verifikasi.
+        if (! $user->isVerifiedAccount() && ! $user->isCompany()) {
             return to_route('verification.pending');
         }
 
@@ -90,6 +92,7 @@ class DashboardController extends Controller
                     'recommendation_ai' => $recommendationAi,
                     'has_campaigns' => $campaigns->isNotEmpty(),
                     'has_profile' => $user->companyProfile()->exists(),
+                    'can_use_features' => $user->canUseMainFeatures(),
                     'optional_message' => 'Campaign bersifat opsional. Perusahaan tetap dapat menerima proposal dari EO meski belum membuat campaign.',
                 ],
             ]);
@@ -269,6 +272,7 @@ class DashboardController extends Controller
         $proposals = Proposal::query()
             ->whereIn('idProposal', $matches->pluck('idProposal')->unique()->all())
             ->whereNull('deleteAt')
+            ->notEnded()
             ->whereHas('user', fn ($query) => $query->visible())
             ->with('kategori')
             ->get()

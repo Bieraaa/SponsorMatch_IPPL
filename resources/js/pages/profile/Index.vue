@@ -357,16 +357,25 @@ const inputClass =
             >
                 <p class="flex items-start gap-2">
                     <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                    Status verifikasi identitas:
-                    <span class="font-semibold">
-                        {{ verificationStatus.label ?? 'Belum mengajukan' }}
+                    <span>
+                        Status verifikasi identitas:
+                        <span class="font-semibold">
+                            {{ verificationStatus.label ?? 'Belum mengajukan' }}
+                        </span>
+                        <span v-if="verificationStatus.value !== 'pending'">
+                            — selesaikan verifikasi untuk membuka semua fitur.
+                        </span>
                     </span>
                 </p>
                 <Link
                     href="/verification"
-                    class="w-fit font-semibold text-sm-red underline underline-offset-4 hover:text-sm-red-dark"
+                    class="inline-flex w-fit shrink-0 items-center justify-center rounded-lg bg-sm-red px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
                 >
-                    Lihat status verifikasi
+                    {{
+                        verificationStatus.value === 'pending'
+                            ? 'Lihat status verifikasi'
+                            : 'Lengkapi verifikasi'
+                    }}
                 </Link>
             </div>
 

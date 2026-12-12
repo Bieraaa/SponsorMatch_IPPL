@@ -103,13 +103,17 @@ class ProposalRevisionTest extends TestCase
 
         $this->actingAs($owner)
             ->get(route('proposals.send', $proposal))
-            ->assertRedirect(route('proposals.index', ['selected' => $proposal->idProposal]));
+            ->assertRedirect(route('collaborations.index'))
+            ->assertSessionHas(
+                'inertia.flash_data.toast.message',
+                'Event proposal ini sudah selesai. Proposal tidak bisa dikirim ke perusahaan baru dan belum ada kolaborasi berjalan yang bisa dilaporkan.',
+            );
 
         $this->actingAs($owner)
             ->post(route('proposals.send.store', $proposal), [
                 'sponsor_ids' => [$sponsor->id],
             ])
-            ->assertRedirect();
+            ->assertRedirect(route('collaborations.index'));
 
         $this->assertSame(0, TrackingPipeline::count());
 
@@ -125,12 +129,67 @@ class ProposalRevisionTest extends TestCase
         $this->assertTrue($props['selectedProposal']['event']['ended']);
         $this->assertTrue($props['proposals']['data'][0]['eventEnded']);
         $this->assertFalse($props['proposals']['data'][0]['canSendMore']);
+        $this->assertFalse($props['proposals']['data'][0]['canSubmitReport']);
+        $this->assertFalse($props['selectedProposal']['actions']['canSubmitReport']);
 
         $option = collect($props['chartProposals'])
             ->firstWhere('id', $proposal->idProposal);
 
         $this->assertNotNull($option);
         $this->assertTrue($option['ended']);
+    }
+
+    public function test_finished_event_with_running_collaboration_redirects_to_report_dialog(): void
+    {
+        $owner = User::factory()->create();
+        $sponsor = User::factory()->company()->create();
+
+        $proposal = $this->proposal($owner, [
+            'start_date' => now()->subWeek()->toDateString(),
+            'end_date' => now()->subDay()->toDateString(),
+        ]);
+
+        // Kolaborasi berjalan: stage deal → laporan masih bisa dibuat.
+        $tracking = $this->tracking($proposal, $sponsor);
+        $tracking->update(['stage' => 'deal']);
+
+        $this->actingAs($owner)
+            ->get(route('proposals.send', $proposal))
+            ->assertRedirect(route('collaborations.index', ['report' => $proposal->idProposal]))
+            ->assertSessionHas(
+                'inertia.flash_data.toast.type',
+                'warning',
+            );
+
+        $this->actingAs($owner)
+            ->post(route('proposals.send.store', $proposal), [
+                'sponsor_ids' => [$sponsor->id],
+            ])
+            ->assertRedirect(route('collaborations.index', ['report' => $proposal->idProposal]));
+
+        $this->assertSame(1, TrackingPipeline::count());
+
+        $props = $this->actingAs($owner)
+            ->get(route('collaborations.index', ['report' => $proposal->idProposal]))
+            ->assertOk()
+            ->viewData('page')['props'];
+
+        $this->assertSame($proposal->idProposal, $props['openReport']);
+
+        $group = collect($props['groups'])
+            ->firstWhere('proposal_id', $proposal->idProposal);
+
+        $this->assertNotNull($group);
+        $this->assertTrue($group['can_submit_report']);
+
+        $proposalProps = $this->actingAs($owner)
+            ->get(route('proposals.index', ['selected' => $proposal->idProposal]))
+            ->assertOk()
+            ->viewData('page')['props'];
+
+        $this->assertTrue($proposalProps['proposals']['data'][0]['eventEnded']);
+        $this->assertTrue($proposalProps['proposals']['data'][0]['canSubmitReport']);
+        $this->assertTrue($proposalProps['selectedProposal']['actions']['canSubmitReport']);
     }
 
     public function test_chart_can_be_filtered_per_proposal_and_lists_target_companies(): void

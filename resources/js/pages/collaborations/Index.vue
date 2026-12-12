@@ -16,7 +16,7 @@ import {
     Star,
     Users,
 } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, onMounted, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
 import PageHeader from '@/components/layout/PageHeader.vue';
 import PageShell from '@/components/layout/PageShell.vue';
@@ -103,6 +103,8 @@ const props = defineProps<{
     groups: CollaborationGroup[];
     stats: Stats;
     reportConfig: { max_kb: number; max_mb: number; extensions: string[] };
+    /** Proposal yang dialog laporannya harus langsung dibuka. */
+    openReport: number | null;
 }>();
 
 type Filter = 'all' | 'active' | 'completed';
@@ -200,6 +202,23 @@ function openReport(group: CollaborationGroup): void {
     reportForm.clearErrors();
     reportOpen.value = true;
 }
+
+// Diarahkan dari halaman Proposal Saya saat event sudah selesai: langsung
+// buka dialog laporan untuk proposal tersebut bila masih bisa dilaporkan.
+onMounted(() => {
+    if (!props.openReport) {
+        return;
+    }
+
+    const group = props.groups.find(
+        (item) =>
+            item.proposal_id === props.openReport && item.can_submit_report,
+    );
+
+    if (group) {
+        openReport(group);
+    }
+});
 
 function closeReport(open: boolean): void {
     reportOpen.value = open;

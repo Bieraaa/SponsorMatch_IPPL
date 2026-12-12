@@ -53,7 +53,7 @@ penutupan Task 1 ini.
     bukti, atau mengunduh proposal sponsor.
 13. Pengirim penawaran dan outsider tidak bisa merespons penawaran.
 14. User lain tidak bisa mengecek pembayaran orang lain (ditolak sebelum klien
-    Xendit dipanggil).
+    Midtrans dipanggil).
 15. User lain tidak bisa membuka dokumen verifikasi; document mismatch 404.
 16. Non-admin tidak bisa memakai seluruh route verifikasi admin.
 17. Non-company tidak bisa membuka edit profil perusahaan.
@@ -63,7 +63,7 @@ penutupan Task 1 ini.
 21. `collaborations.index` tidak membocorkan kolaborasi/metadata PDF orang lain.
 22. `sponsor.proposals.index` hanya memuat tracking penerimanya.
 23. `verification` tidak menampilkan submission user lain.
-24. `billing.index` hanya memuat invoice user login (tanpa request Xendit).
+24. `billing.index` hanya memuat invoice user login (tanpa request Midtrans).
 25. EO tidak bisa melaporkan dirinya sendiri lewat `accounts.report`.
 26. `notifications.index` hanya memuat notifikasi user login.
 27. Review lewat `accounts.reviews.store` / `companies.reviews.store` tanpa
@@ -180,9 +180,10 @@ yang dibuat.
 
 Bukti pendukung lain yang tetap dipakai:
 
-- Webhook Xendit: `hash_equals`, token salah/kosong → 401, token tidak
-  dikonfigurasi → 500 fail-closed, dan webhook PAID dua kali tetap satu
-  subscription (`tests/Feature/XenditPaymentTest.php`). Rincian ada di
+- Webhook Midtrans: `hash_equals` atas signature SHA512, signature salah/kosong
+  → 403, secret tidak dikonfigurasi → 500 fail-closed, dan notifikasi
+  settlement dua kali tetap satu subscription
+  (`tests/Feature/MidtransPaymentTest.php`). Rincian ada di
   `docs/qa/access-expectations.md`.
 - `.gitattributes` A(5): normalisasi LF dan lima pengaturan driver diff;
   tiga `export-ignore` tidak relevan dengan otorisasi.

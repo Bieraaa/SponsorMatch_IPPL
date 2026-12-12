@@ -19,7 +19,7 @@ use Tests\TestCase;
 /**
  * Tahap 3 — celah kecil pada Bagian 5.2 yang belum diuji di tempat lain.
  *
- * Yang TIDAK diulang di sini: idempotensi webhook Xendit, TTL/reuse OTP umum,
+ * Yang TIDAK diulang di sini: idempotensi webhook Midtrans, TTL/reuse OTP umum,
  * lock nama EO/perusahaan, dan IDOR lintas pemilik (dibahas terpisah di
  * CrossOwnerAccessTest). Fokusnya hanya edge yang benar-benar tersisa.
  */

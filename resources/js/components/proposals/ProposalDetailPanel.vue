@@ -3,6 +3,7 @@ import { router } from '@inertiajs/vue3';
 import { useMediaQuery } from '@vueuse/core';
 import { computed, ref, watch } from 'vue';
 import ProposalDetailContent from '@/components/proposals/ProposalDetailContent.vue';
+import { index as collaborationsIndex } from '@/routes/collaborations';
 import {
     destroy as destroyProposal,
     dokumen,
@@ -87,6 +88,15 @@ function openSend(): void {
     }
 }
 
+/** Event selesai → langsung buka dialog laporan event. */
+function createReport(): void {
+    if (props.detail) {
+        window.location.href = collaborationsIndex.url({
+            query: { report: props.detail.id },
+        });
+    }
+}
+
 /** Catat follow-up baru untuk tracking proposal ini. */
 function followUp(): void {
     const trackingId = props.detail?.actions.trackingId;
@@ -138,6 +148,7 @@ function destroy(): void {
                     @toggle-report="showReport = !showReport"
                     @publish="publish"
                     @send="openSend"
+                    @create-report="createReport"
                 />
             </div>
         </aside>
@@ -171,6 +182,7 @@ function destroy(): void {
                     @toggle-report="showReport = !showReport"
                     @publish="publish"
                     @send="openSend"
+                    @create-report="createReport"
                     @delete="destroy"
                 />
             </div>

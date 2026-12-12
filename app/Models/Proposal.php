@@ -2,6 +2,7 @@
 
 namespace App\Models;
 
+use App\Services\ProposalService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
@@ -97,6 +98,36 @@ class Proposal extends Model
             'createdAt' => 'datetime',
             'updateAt' => 'datetime',
         ];
+    }
+
+    /**
+     * Proposal yang tanggal eventnya BELUM lewat (termasuk hari terakhir).
+     *
+     * Dipakai untuk menyaring rekomendasi: event yang sudah selesai tidak
+     * relevan lagi ditawarkan ke perusahaan. Proposal tanpa `end_date`
+     * dianggap belum berakhir karena tidak ada tanggal yang bisa dinilai.
+     *
+     * @param  Builder<Proposal>  $query
+     * @return Builder<Proposal>
+     */
+    public function scopeNotEnded(Builder $query): Builder
+    {
+        return $query->where(function (Builder $query): void {
+            $query->whereNull('proposal.end_date')
+                ->orWhereDate('proposal.end_date', '>=', now()->toDateString());
+        });
+    }
+
+    /**
+     * Apakah tanggal event proposal sudah lewat?
+     *
+     * Batasnya akhir hari `end_date`, sama dengan
+     * {@see ProposalService::eventEnded()}: pada hari terakhir
+     * event proposal masih dianggap berjalan.
+     */
+    public function hasEnded(): bool
+    {
+        return $this->end_date->copy()->endOfDay()->isPast();
     }
 
     /**

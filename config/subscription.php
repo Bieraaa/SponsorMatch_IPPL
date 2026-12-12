@@ -6,8 +6,8 @@
 |--------------------------------------------------------------------------
 |
 | Sumber tunggal untuk paket Premium, batas token akun Gratis, dan kesiapan
-| gateway Xendit. Penjaga `xendit` dipakai bersama oleh halaman Billing
-| (`payment_ready`) dan pembuatan invoice supaya gagal tertutup (D12).
+| gateway Midtrans. Penjaga `midtrans` dipakai bersama oleh halaman Billing
+| (`payment_ready`) dan pembuatan transaksi supaya gagal tertutup.
 |
 | Catatan istilah:
 | - `eo`      = Event Organizer
@@ -24,9 +24,9 @@ return [
     | Paket Premium per peran
     |--------------------------------------------------------------------------
     |
-    | Harga masih placeholder sesuai kesepakatan produk: EO Rp 49.000 dan
-    | Perusahaan Rp 99.000 untuk 30 hari. Nilai dapat ditimpa lewat env
-    | tanpa mengubah kode.
+    | Harga sesuai kesepakatan produk: EO Rp 99.000 dan Perusahaan
+    | Rp 99.000 untuk 30 hari. Nilai dapat ditimpa lewat env tanpa
+    | mengubah kode.
     |
     */
     'plans' => [
@@ -34,7 +34,7 @@ return [
             'key' => 'premium_eo',
             'name' => 'Premium Event Organizer',
             'description' => 'Buka negosiasi balik dan nikmati kuota proposal tanpa batas.',
-            'price' => (int) env('SUBSCRIPTION_PRICE_EO', 49_000),
+            'price' => (int) env('SUBSCRIPTION_PRICE_EO', 99_000),
             'duration_days' => 30,
         ],
         'sponsor' => [
@@ -107,18 +107,24 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Xendit (sandbox)
+    | Midtrans (sandbox)
     |--------------------------------------------------------------------------
     |
-    | `payment_ready` hanya bernilai true bila mode sandbox, callback token
-    | terisi, DAN secret key berawalan `xnd_development_` (D12). Penjaga yang
-    | sama dipakai ulang sebelum membuat invoice, supaya gagal tertutup.
+    | `payment_ready` hanya bernilai true bila mode sandbox, server key
+    | berawalan `SB-Mid-server-`, DAN signature secret terisi. Signature
+    | secret disalin dari dashboard Midtrans (Access Keys) dan boleh bernilai
+    | sama dengan server key untuk akun lama; nilai itu hanya dipakai untuk
+    | memverifikasi notifikasi webhook. Penjaga yang sama dipakai ulang
+    | sebelum membuat transaksi, supaya gagal tertutup.
     |
     */
-    'xendit' => [
-        'mode' => (string) env('XENDIT_MODE', 'sandbox'),
-        'secret_key' => env('XENDIT_SECRET_KEY'),
-        'callback_token' => env('XENDIT_CALLBACK_TOKEN'),
+    'midtrans' => [
+        'mode' => (string) env('MIDTRANS_MODE', 'sandbox'),
+        'server_key' => env('MIDTRANS_SERVER_KEY'),
+        'client_key' => env('MIDTRANS_CLIENT_KEY'),
+        'signature_secret_key' => env('MIDTRANS_SIGNATURE_SECRET_KEY'),
+        'verify_with_status_api' => (bool) env('MIDTRANS_VERIFY_WITH_STATUS_API', true),
+        'expiry_hours' => (int) env('MIDTRANS_EXPIRY_HOURS', 24),
     ],
 
 ];

@@ -2,6 +2,7 @@
 import {
     Building2,
     CalendarDays,
+    ClipboardCheck,
     Download,
     FileText,
     History,
@@ -35,6 +36,7 @@ const emit = defineEmits<{
     toggleReport: [];
     publish: [];
     send: [];
+    createReport: [];
     delete: [];
 }>();
 
@@ -521,6 +523,15 @@ function formatBytes(size: number | null): string {
                 Lihat Laporan
             </button>
             <button
+                v-if="detail.event.ended && detail.actions.canSubmitReport"
+                type="button"
+                class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg bg-emerald-600 px-3 py-2 text-[13px] font-medium text-white transition-colors hover:bg-emerald-700"
+                @click="emit('createReport')"
+            >
+                <ClipboardCheck class="h-4 w-4" />
+                Buat Laporan Event
+            </button>
+            <button
                 type="button"
                 class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border px-3 py-2 text-[13px] font-medium transition-colors"
                 :class="
@@ -546,6 +557,15 @@ function formatBytes(size: number | null): string {
             >
                 Event sudah selesai. Proposal tetap tersimpan, tetapi tidak bisa
                 dikirim ke perusahaan baru.
+                <template v-if="detail.actions.canSubmitReport">
+                    Silakan buat laporan pertanggungjawaban event.
+                </template>
+                <template v-else-if="detail.report">
+                    Laporan event sudah dikirim.
+                </template>
+                <template v-else>
+                    Belum ada kolaborasi berjalan yang bisa dilaporkan.
+                </template>
             </p>
             <p
                 v-else-if="

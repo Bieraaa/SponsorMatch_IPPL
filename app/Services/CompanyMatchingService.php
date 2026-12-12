@@ -105,6 +105,13 @@ class CompanyMatchingService
             return false;
         }
 
+        // Event yang sudah lewat tidak boleh direkomendasikan lagi. Baris lama
+        // dibiarkan (tidak dihapus) tetapi tidak dihitung ulang; tampilan juga
+        // menyaringnya lewat scope `notEnded`.
+        if ($proposal->hasEnded()) {
+            return false;
+        }
+
         $activeCampaigns = $company->campaigns
             ->filter(fn (Campaign $campaign) => $campaign->isActive())
             ->values();
@@ -201,6 +208,7 @@ class CompanyMatchingService
         $proposals = Proposal::query()
             ->whereNull('deleteAt')
             ->where('status', 'published')
+            ->notEnded()
             ->whereHas('user', fn ($query) => $query->visible())
             ->whereDoesntHave('trackings', fn ($query) => $query->where('company_user_id', $company->id))
             ->with(['kategori', 'events'])
@@ -288,6 +296,7 @@ class CompanyMatchingService
         return Proposal::query()
             ->whereNull('deleteAt')
             ->where('status', 'published')
+            ->notEnded()
             ->with('kategori')
             ->orderBy('idProposal')
             ->get()

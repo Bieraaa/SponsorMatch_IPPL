@@ -6,6 +6,7 @@ use App\Enums\UserRole;
 use App\Models\User;
 use Database\Seeders\AdminSeeder;
 use Database\Seeders\DatabaseSeeder;
+use Database\Seeders\UserSeeder;
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -59,6 +60,23 @@ class DatabaseSeederGuardTest extends TestCase
         $this->assertSame('Baris Penjaga', DB::table('kategori')->value('name'));
     }
 
+    public function test_user_seeder_refuses_production_and_preserves_existing_users(): void
+    {
+        $this->setGuardEnvironment('production', 'true');
+        User::factory()->create(['email' => 'tetap@example.test']);
+        $before = User::withTrashed()->count();
+
+        try {
+            (new UserSeeder)->run();
+            $this->fail('UserSeeder seharusnya menolak dijalankan di environment production.');
+        } catch (RuntimeException $exception) {
+            $this->assertStringContainsString('production', $exception->getMessage());
+        }
+
+        $this->assertSame($before, User::withTrashed()->count());
+        $this->assertDatabaseHas('users', ['email' => 'tetap@example.test']);
+    }
+
     public function test_testing_environment_with_false_opt_in_refuses_without_truncating(): void
     {
         $this->setGuardEnvironment('testing', 'false');
@@ -108,6 +126,7 @@ class DatabaseSeederGuardTest extends TestCase
 
         $this->assertDatabaseHas('kategori', ['name' => 'Musik & Konser']);
         $this->assertDatabaseHas('users', ['email' => 'budi@eosnusantara.id']);
+        $this->assertDatabaseHas('payments', ['provider' => 'xendit', 'payment_method' => 'demo']);
         $this->assertDatabaseMissing('kategori', ['name' => 'Baris Lama']);
     }
 

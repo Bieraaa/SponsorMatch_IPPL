@@ -1,5 +1,5 @@
 {
-    "generated_at": "2026-11-30T05:52:38+00:00",
+    "generated_at": "2026-12-11T00:45:55+00:00",
     "routes": [
         {
             "name": "login",
@@ -3576,237 +3576,9 @@
             }
         },
         {
-            "name": "auth.google.redirect",
-            "method": "GET|HEAD",
-            "uri": "auth/google/redirect",
-            "middleware": [
-                "web"
-            ],
-            "conditions": {
-                "tamu": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "eo_gratis": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "perusahaan_gratis": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "admin": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "email_belum_verifikasi": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "identitas_belum_diajukan": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "pending": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "revision": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "rejected": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "suspended": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "banned": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "eo_premium": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "perusahaan_premium": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                }
-            }
-        },
-        {
-            "name": "auth.google.callback",
-            "method": "GET|HEAD",
-            "uri": "auth/google/callback",
-            "middleware": [
-                "web"
-            ],
-            "conditions": {
-                "tamu": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "eo_gratis": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "perusahaan_gratis": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "admin": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "email_belum_verifikasi": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "identitas_belum_diajukan": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "pending": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "revision": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "rejected": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "suspended": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "banned": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "eo_premium": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                },
-                "perusahaan_premium": {
-                    "status": 200,
-                    "expected": 200,
-                    "ok": true,
-                    "blocked_by": null,
-                    "reason": "lolos middleware",
-                    "location": null
-                }
-            }
-        },
-        {
-            "name": "webhooks.xendit.invoice",
+            "name": "webhooks.midtrans.notification",
             "method": "POST",
-            "uri": "webhooks/xendit/invoice",
+            "uri": "webhooks/midtrans/notification",
             "middleware": [
                 "web"
             ],
@@ -4266,6 +4038,121 @@
             "name": "help.index",
             "method": "GET|HEAD",
             "uri": "bantuan",
+            "middleware": [
+                "web",
+                "auth"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "identitas_belum_diajukan": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "pending": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "revision": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "banned": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "reports.evidences.show",
+            "method": "GET|HEAD",
+            "uri": "reports/evidences/{evidence}",
             "middleware": [
                 "web",
                 "auth"
@@ -6969,6 +6856,125 @@
             "name": "collaborations.index",
             "method": "GET|HEAD",
             "uri": "collaborations",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "not-admin",
+                "account.active",
+                "account.verified"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "admin": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "not-admin",
+                    "reason": "admin memakai fitur EO/perusahaan",
+                    "location": "http://localhost:8000/admin/dashboard"
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "account.verified",
+                    "reason": "identitas belum terverifikasi",
+                    "location": "http://localhost:8000/verification"
+                },
+                "pending": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "account.verified",
+                    "reason": "identitas belum terverifikasi",
+                    "location": "http://localhost:8000/verification"
+                },
+                "revision": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "account.verified",
+                    "reason": "identitas belum terverifikasi",
+                    "location": "http://localhost:8000/verification"
+                },
+                "rejected": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "account.verified",
+                    "reason": "identitas belum terverifikasi",
+                    "location": "http://localhost:8000/verification"
+                },
+                "suspended": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "account.active",
+                    "reason": "akun tidak aktif",
+                    "location": "http://localhost:8000/account/status"
+                },
+                "banned": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "account.active",
+                    "reason": "akun tidak aktif",
+                    "location": "http://localhost:8000/account/status"
+                },
+                "eo_premium": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "reviews.index",
+            "method": "GET|HEAD",
+            "uri": "reviews",
             "middleware": [
                 "web",
                 "auth",
@@ -12314,6 +12320,1059 @@
             "name": "admin.verifications.reveal-number",
             "method": "POST",
             "uri": "admin/verifications/{submission}/reveal-number",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.index",
+            "method": "GET|HEAD",
+            "uri": "admin/reports",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.show",
+            "method": "GET|HEAD",
+            "uri": "admin/reports/{report}",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.under-review",
+            "method": "POST",
+            "uri": "admin/reports/{report}/under-review",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.close",
+            "method": "POST",
+            "uri": "admin/reports/{report}/close",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.warn",
+            "method": "POST",
+            "uri": "admin/reports/{report}/warn",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.suspend",
+            "method": "POST",
+            "uri": "admin/reports/{report}/suspend",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.ban",
+            "method": "POST",
+            "uri": "admin/reports/{report}/ban",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.lift",
+            "method": "POST",
+            "uri": "admin/reports/{report}/lift",
+            "middleware": [
+                "web",
+                "auth",
+                "verified:otp.show",
+                "admin"
+            ],
+            "conditions": {
+                "tamu": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "auth",
+                    "reason": "belum login",
+                    "location": "http://localhost:8000/login"
+                },
+                "eo_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_gratis": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "admin": {
+                    "status": 200,
+                    "expected": 200,
+                    "ok": true,
+                    "blocked_by": null,
+                    "reason": "lolos middleware",
+                    "location": null
+                },
+                "email_belum_verifikasi": {
+                    "status": 302,
+                    "expected": 302,
+                    "ok": true,
+                    "blocked_by": "verified",
+                    "reason": "email belum verifikasi",
+                    "location": "http://localhost:8000/verify-otp"
+                },
+                "identitas_belum_diajukan": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "pending": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "revision": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "rejected": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "suspended": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "banned": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "eo_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                },
+                "perusahaan_premium": {
+                    "status": 403,
+                    "expected": 403,
+                    "ok": true,
+                    "blocked_by": "admin",
+                    "reason": "bukan admin",
+                    "location": null
+                }
+            }
+        },
+        {
+            "name": "admin.reports.reopen",
+            "method": "POST",
+            "uri": "admin/reports/{report}/reopen",
             "middleware": [
                 "web",
                 "auth",

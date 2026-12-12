@@ -537,11 +537,11 @@ class SubscriptionGateTest extends TestCase
         }
     }
 
-    public function test_billing_page_uses_role_price_and_xendit_readiness(): void
+    public function test_billing_page_uses_role_price_and_midtrans_readiness(): void
     {
-        config()->set('subscription.xendit.mode', 'sandbox');
-        config()->set('subscription.xendit.secret_key', 'xnd_development_test');
-        config()->set('subscription.xendit.callback_token', 'callback-token');
+        config()->set('subscription.midtrans.mode', 'sandbox');
+        config()->set('subscription.midtrans.server_key', 'SB-Mid-server-test');
+        config()->set('subscription.midtrans.signature_secret_key', 'signature-secret');
 
         $company = User::factory()->company()->create();
 
@@ -556,7 +556,7 @@ class SubscriptionGateTest extends TestCase
                 ->where('plans.1.duration_days', 30)
             );
 
-        config()->set('subscription.xendit.mode', 'production');
+        config()->set('subscription.midtrans.mode', 'production');
 
         $this->actingAs($company)
             ->get(route('billing.index'))
@@ -566,9 +566,21 @@ class SubscriptionGateTest extends TestCase
                 ->where('payment_message', 'Pembayaran belum dikonfigurasi')
             );
 
-        // Mode sandbox tetapi kunci produksi juga harus ditolak (D12).
-        config()->set('subscription.xendit.mode', 'sandbox');
-        config()->set('subscription.xendit.secret_key', 'xnd_production_secret');
+        // Mode sandbox tetapi kunci produksi juga harus ditolak.
+        config()->set('subscription.midtrans.mode', 'sandbox');
+        config()->set('subscription.midtrans.server_key', 'Mid-server-production');
+
+        $this->actingAs($company)
+            ->get(route('billing.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('payment_ready', false)
+                ->where('payment_message', 'Pembayaran belum dikonfigurasi')
+            );
+
+        // Signature secret wajib terisi agar webhook tidak pernah gagal terbuka.
+        config()->set('subscription.midtrans.server_key', 'SB-Mid-server-test');
+        config()->set('subscription.midtrans.signature_secret_key', '');
 
         $this->actingAs($company)
             ->get(route('billing.index'))

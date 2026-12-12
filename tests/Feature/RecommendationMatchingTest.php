@@ -808,6 +808,109 @@ class RecommendationMatchingTest extends TestCase
         $this->assertNoGeminiRequest();
     }
 
+    public function test_company_recommendation_excludes_proposals_whose_event_has_ended(): void
+    {
+        config(['services.gemini.key' => null]);
+
+        $company = User::factory()->company()->create();
+        $this->makeProfile($company);
+
+        $eo = User::factory()->create();
+        $upcoming = $this->makeProposal($eo, ['title' => 'Event Mendatang']);
+        $ended = $this->makeProposal($eo, [
+            'title' => 'Event Sudah Selesai',
+            'start_date' => now()->subDays(3)->toDateString(),
+            'end_date' => now()->subDay()->toDateString(),
+        ]);
+
+        $props = $this->actingAs($company)
+            ->get(route('company.recommendations.index'))
+            ->assertOk()
+            ->viewData('page')['props'];
+
+        $this->assertSame(1, $props['recommendations']['total']);
+        $this->assertSame($upcoming->idProposal, $props['recommendations']['data'][0]['proposal_id']);
+
+        $this->assertDatabaseMissing('matches', [
+            'idProposal' => $ended->idProposal,
+            'company_user_id' => $company->id,
+            'direction' => SponsorMatch::DIRECTION_COMPANY_TO_EO,
+        ]);
+    }
+
+    public function test_company_recommendation_keeps_proposal_that_ends_today(): void
+    {
+        config(['services.gemini.key' => null]);
+
+        $company = User::factory()->company()->create();
+        $this->makeProfile($company);
+
+        $eo = User::factory()->create();
+        $endsToday = $this->makeProposal($eo, [
+            'title' => 'Event Hari Terakhir',
+            'start_date' => now()->subDay()->toDateString(),
+            'end_date' => now()->toDateString(),
+        ]);
+
+        $props = $this->actingAs($company)
+            ->get(route('company.recommendations.index'))
+            ->assertOk()
+            ->viewData('page')['props'];
+
+        $this->assertSame(1, $props['recommendations']['total']);
+        $this->assertSame($endsToday->idProposal, $props['recommendations']['data'][0]['proposal_id']);
+    }
+
+    public function test_proposal_not_ended_scope_excludes_only_past_events(): void
+    {
+        $eo = User::factory()->create();
+        $today = $this->makeProposal($eo, ['end_date' => now()->toDateString()]);
+        $future = $this->makeProposal($eo, ['end_date' => now()->addDay()->toDateString()]);
+        $past = $this->makeProposal($eo, ['end_date' => now()->subDay()->toDateString()]);
+
+        $ids = Proposal::query()->notEnded()->pluck('idProposal')->all();
+
+        $this->assertContains($today->idProposal, $ids);
+        $this->assertContains($future->idProposal, $ids);
+        $this->assertNotContains($past->idProposal, $ids);
+    }
+
+    public function test_company_interest_rejects_proposal_whose_event_has_ended(): void
+    {
+        config(['services.gemini.key' => null]);
+
+        $company = User::factory()->company()->create();
+        $this->makeProfile($company);
+
+        $eo = User::factory()->create();
+        $proposal = $this->makeProposal($eo, [
+            'start_date' => now()->subDays(3)->toDateString(),
+            'end_date' => now()->subDay()->toDateString(),
+        ]);
+
+        // Simulasikan baris rekomendasi basi yang dihitung sebelum event berakhir.
+        SponsorMatch::create([
+            'idProposal' => $proposal->idProposal,
+            'idCampaign' => null,
+            'company_user_id' => $company->id,
+            'score' => 80,
+            'reason' => 'Rekomendasi lama.',
+            'factors' => ['Kategori sama.'],
+            'source' => 'profile',
+            'direction' => SponsorMatch::DIRECTION_COMPANY_TO_EO,
+            'generateAt' => now(),
+        ]);
+
+        $this->actingAs($company)
+            ->post(route('company.recommendations.interest', $proposal), [
+                'support_type' => 'Dana',
+                'amount' => 25_000_000,
+            ])
+            ->assertNotFound();
+
+        $this->assertDatabaseCount('trackingpipeline', 0);
+    }
+
     /**
      * @return array<int, array<string, mixed>>
      */

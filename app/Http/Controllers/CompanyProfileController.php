@@ -5,7 +5,7 @@ namespace App\Http\Controllers;
 use App\Enums\AccountStatus;
 use App\Enums\VerificationStatus;
 use App\Http\Requests\Company\UpdateCompanyProfileRequest;
-use App\Models\AccountReport;
+use App\Http\Requests\StoreReportRequest;
 use App\Models\Campaign;
 use App\Models\CompanyProfile;
 use App\Models\IdentityNumber;
@@ -15,6 +15,7 @@ use App\Models\Review;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyPresenter;
+use App\Services\ReportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -316,24 +317,21 @@ class CompanyProfileController extends Controller
         return back();
     }
 
-    public function report(Request $request, int $company): RedirectResponse
+    public function report(StoreReportRequest $request, int $company, ReportService $reports): RedirectResponse
     {
         $companyUser = User::query()->where('role', 'sponsor')->findOrFail($company);
         $viewer = $request->user();
         abort_unless($viewer !== null && (int) $viewer->id !== (int) $companyUser->id, 403);
 
-        $validated = $request->validate([
-            'reason' => ['required', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:2000'],
-        ]);
+        $validated = $request->validated();
 
-        AccountReport::create([
-            'reporter_user_id' => $viewer->id,
-            'reported_user_id' => $companyUser->id,
-            'reason' => trim($validated['reason']),
-            'description' => filled($validated['description'] ?? null) ? trim((string) $validated['description']) : null,
-            'status' => 'pending',
-        ]);
+        $reports->submit(
+            $viewer,
+            $companyUser,
+            (string) $validated['category'],
+            (string) $validated['chronology'],
+            $request->file('evidences', []),
+        );
 
         Inertia::flash('toast', [
             'type' => 'success',

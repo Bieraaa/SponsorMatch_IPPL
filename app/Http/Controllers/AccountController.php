@@ -2,10 +2,11 @@
 
 namespace App\Http\Controllers;
 
-use App\Models\AccountReport;
+use App\Http\Requests\StoreReportRequest;
 use App\Models\Review;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Services\ReportService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -136,23 +137,20 @@ class AccountController extends Controller
         return back();
     }
 
-    public function report(Request $request, User $user): RedirectResponse
+    public function report(StoreReportRequest $request, User $user, ReportService $reports): RedirectResponse
     {
         $viewer = $request->user();
         abort_unless($viewer !== null && (int) $viewer->id !== (int) $user->id, 403);
 
-        $validated = $request->validate([
-            'reason' => ['required', 'string', 'max:100'],
-            'description' => ['nullable', 'string', 'max:2000'],
-        ]);
+        $validated = $request->validated();
 
-        AccountReport::create([
-            'reporter_user_id' => $viewer->id,
-            'reported_user_id' => $user->id,
-            'reason' => trim($validated['reason']),
-            'description' => filled($validated['description'] ?? null) ? trim((string) $validated['description']) : null,
-            'status' => 'pending',
-        ]);
+        $reports->submit(
+            $viewer,
+            $user,
+            (string) $validated['category'],
+            (string) $validated['chronology'],
+            $request->file('evidences', []),
+        );
 
         Inertia::flash('toast', [
             'type' => 'success',
