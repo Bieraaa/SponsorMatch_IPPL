@@ -30,7 +30,8 @@ class RecommendationsEvaluateCommand extends Command
     protected $signature = 'recommendations:evaluate
         {--fixture=synthetic : Fixture sintetis: synthetic (12/6) atau large (36/36)}
         {--source=synthetic : Sumber data: synthetic atau database (read-only)}
-        {--labels= : Path CSV label; default direktori tests/Fixtures/labels}';
+        {--labels= : Path CSV label; default direktori tests/Fixtures/labels}
+        {--pooling= : Path CSV pooling penilaian; default storage/app/evaluation/pooling-<waktu>.csv}';
 
     protected $description = 'Ukur cakupan, paparan, stabilitas, dan keadilan rekomendasi tanpa jaringan';
 
@@ -44,6 +45,11 @@ class RecommendationsEvaluateCommand extends Command
         $fixture = is_string($fixtureOption) && $fixtureOption !== '' ? $fixtureOption : 'synthetic';
         $labelPath = $this->option('labels');
         $labelsPath = is_string($labelPath) && $labelPath !== '' ? $labelPath : null;
+
+        $poolingOption = $this->option('pooling');
+        $poolingPath = is_string($poolingOption) && $poolingOption !== ''
+            ? $poolingOption
+            : storage_path('app/evaluation/pooling-'.now()->format('Ymd-His').'.csv');
 
         if (! in_array($source, ['synthetic', 'database'], true)) {
             $this->error('Nilai --source tidak dikenal. Gunakan synthetic atau database.');
@@ -125,9 +131,113 @@ class RecommendationsEvaluateCommand extends Command
             );
         }
 
+        $this->reportPooling($metrics, $poolingPath);
+
         $this->line('Berkas *.original.json tidak pernah ditimpa — dipakai sebagai patokan sebelum/sesudah.');
 
         return self::SUCCESS;
+    }
+
+    /**
+     * Tulis CSV pooling dan laporkan kandidat top-5 yang belum berlabel.
+     *
+     * CSV hanya memuat kolom `proposal,perusahaan` tanpa penanda varian
+     * asal, supaya penilai tidak bias terhadap salah satu urutan.
+     *
+     * @param  array<string, mixed>  $metrics
+     */
+    private function reportPooling(array $metrics, string $path): void
+    {
+        $precision = $metrics['precision_at'] ?? null;
+        $ndcg = is_array($precision) ? ($precision['ndcg'] ?? null) : null;
+
+        if (! is_array($ndcg)) {
+            return;
+        }
+
+        /** @var array<int, array{proposal: string, company: string}> $pooled */
+        $pooled = [];
+
+        foreach ((array) ($ndcg['pooled_candidates'] ?? []) as $row) {
+            if (is_array($row) && isset($row['proposal'], $row['company'])) {
+                $pooled[] = [
+                    'proposal' => (string) $row['proposal'],
+                    'company' => (string) $row['company'],
+                ];
+            }
+        }
+
+        $this->newLine();
+
+        if ($pooled === []) {
+            $this->line('Tidak ada kandidat top-5 untuk dijadikan CSV pooling.');
+
+            return;
+        }
+
+        if ($this->writePoolingCsv($pooled, $path)) {
+            $this->line('CSV pooling penilaian (semua kandidat top-5, tanpa penanda varian): '.$path);
+            $this->line('Isi kolom ketiga (cocok/ragu/tidak) lalu jalankan ulang dengan --labels=<berkas>.');
+        }
+
+        /** @var array<string, int> $unlabeled */
+        $unlabeled = (array) ($ndcg['unlabeled_top5'] ?? []);
+        $variantLabels = [
+            'rule' => 'rule-based',
+            'hybrid' => 'hybrid (AI)',
+            'hybrid_exploration' => 'hybrid + eksplorasi',
+        ];
+
+        $this->line('Kandidat top-5 belum berlabel per varian:');
+        $rows = [];
+        $missing = false;
+
+        foreach ($variantLabels as $variant => $label) {
+            $count = (int) ($unlabeled[$variant] ?? 0);
+            $missing = $missing || $count > 0;
+            $rows[] = [$label, (string) $count];
+        }
+
+        $this->table(['Varian', 'Kandidat top-5 tanpa label'], $rows);
+
+        if ($missing) {
+            $this->warn(
+                'Peringatan: NDCG@5 belum lengkap karena ada kandidat top-5 tanpa label. '
+                .'Isi kolom label pada CSV pooling lalu jalankan ulang dengan --labels=<berkas>.'
+            );
+        }
+    }
+
+    /**
+     * @param  array<int, array{proposal: string, company: string}>  $rows
+     */
+    private function writePoolingCsv(array $rows, string $path): bool
+    {
+        $directory = dirname($path);
+
+        if (! is_dir($directory) && ! @mkdir($directory, 0775, true) && ! is_dir($directory)) {
+            $this->warn('Tidak dapat membuat direktori CSV pooling: '.$directory);
+
+            return false;
+        }
+
+        $handle = @fopen($path, 'wb');
+
+        if ($handle === false) {
+            $this->warn('Tidak dapat menulis CSV pooling: '.$path);
+
+            return false;
+        }
+
+        fputcsv($handle, ['proposal', 'perusahaan']);
+
+        foreach ($rows as $row) {
+            fputcsv($handle, [$row['proposal'], $row['company']]);
+        }
+
+        fclose($handle);
+
+        return true;
     }
 
     /**
@@ -374,6 +484,10 @@ class RecommendationsEvaluateCommand extends Command
                     'company_name' => $match->company instanceof User ? $this->accountName($match->company) : '',
                     'title' => (string) $proposal->title,
                     'score' => (int) $match->score,
+                    'ai_final_score' => $match->ai_final_score !== null ? (int) $match->ai_final_score : null,
+                    'ai_list_position' => $match->ai_list_position !== null ? (int) $match->ai_list_position : null,
+                    'ai_exploration' => (bool) $match->ai_exploration,
+                    'ai_status' => (string) ($match->ai_status ?? ''),
                 ])
                 ->all();
 
@@ -409,6 +523,10 @@ class RecommendationsEvaluateCommand extends Command
                 'company_name' => $companyName,
                 'title' => $title,
                 'score' => (int) $match->score,
+                'ai_final_score' => $match->ai_final_score !== null ? (int) $match->ai_final_score : null,
+                'ai_list_position' => $match->ai_list_position !== null ? (int) $match->ai_list_position : null,
+                'ai_exploration' => (bool) $match->ai_exploration,
+                'ai_status' => (string) ($match->ai_status ?? ''),
             ];
         }
 
@@ -457,6 +575,9 @@ class RecommendationsEvaluateCommand extends Command
                 'missing_label_rows' => 0,
                 'predictions_without_label' => 0,
                 'detail_rows' => [],
+                // Urutan tiga varian tetap dihitung agar kandidat top-5 bisa
+                // dipooling meski belum ada label sama sekali.
+                'ndcg' => $this->ndcgVariants($rowsByProposal, $ranking, []),
             ];
         }
 
@@ -529,6 +650,270 @@ class RecommendationsEvaluateCommand extends Command
         $result['detail_rows'] = $detailRows;
         $result['label_rows'] = $labelRows;
         $result['label_source'] = (string) ($labelData['source'] ?? 'none');
+        $result['ndcg'] = $this->ndcgVariants($rowsByProposal, $ranking, $labels);
+
+        return $result;
+    }
+
+    /**
+     * NDCG@5 untuk tiga varian urutan:
+     *
+     *   rule               : skor rule-based saja (`score`)
+     *   hybrid             : `ai_final_score` bila status AI `ok`, fallback `score`
+     *   hybrid_exploration : hybrid + penempatan slot eksplorasi lintas kategori
+     *
+     * Relevansi berjenjang: cocok=2, ragu=1, tidak/tanpa label=0. NDCG
+     * dinormalisasi dengan urutan ideal dari label yang tersedia. Metrik
+     * perubahan top-5 mengukur seberapa sering urutan komponen teratas
+     * berubah dibanding urutan rule-based (bukan sekadar skor berubah).
+     *
+     * @param  array<string, array<int, array<string, mixed>>>  $rowsByProposal
+     * @param  array<string, array<string, string>>  $labels
+     * @return array<string, mixed>
+     */
+    private function ndcgVariants(array $rowsByProposal, RecommendationRankingService $ranking, array $labels): array
+    {
+        $variants = ['rule', 'hybrid', 'hybrid_exploration'];
+        /** @var array<string, float> $totals */
+        $totals = array_fill_keys($variants, 0.0);
+        /** @var array<string, int> $counts */
+        $counts = array_fill_keys($variants, 0);
+        /** @var array<string, array<string, true>> $unlabeled */
+        $unlabeled = array_fill_keys($variants, []);
+        /** @var array<string, array{proposal: string, company: string}> $pooled */
+        $pooled = [];
+
+        $evaluated = 0;
+        $changedHybrid = 0;
+        $changedExploration = 0;
+
+        foreach ($rowsByProposal as $title => $rows) {
+            if ($rows === []) {
+                continue;
+            }
+
+            $expected = $labels[(string) $title] ?? [];
+            $orders = [];
+
+            foreach ($variants as $variant) {
+                $scored = array_map(
+                    fn (array $row): array => array_merge($row, [
+                        'score' => $this->variantScore($row, $variant),
+                    ]),
+                    $rows,
+                );
+                $ordered = $ranking->rank($scored, 'company_id');
+
+                if ($variant === 'hybrid_exploration') {
+                    $ordered = $this->explorationOrder($ordered);
+                }
+
+                $orders[$variant] = $ordered;
+
+                // Pooling penilaian: semua kandidat yang muncul di top-5
+                // varian mana pun, TANPA menandai varian asalnya.
+                foreach (array_slice($ordered, 0, 5) as $row) {
+                    $companyName = (string) ($row['company_name'] ?? '');
+
+                    if ($companyName === '') {
+                        continue;
+                    }
+
+                    $key = (string) $title.'|'.$companyName;
+                    $pooled[$key] = [
+                        'proposal' => (string) $title,
+                        'company' => $companyName,
+                    ];
+
+                    if (! array_key_exists($companyName, $expected)) {
+                        $unlabeled[$variant][$key] = true;
+                    }
+                }
+
+                if ($expected === []) {
+                    continue;
+                }
+
+                $gains = array_map(
+                    fn (array $row): int => $this->relevance(
+                        (string) ($expected[(string) ($row['company_name'] ?? '')] ?? ''),
+                    ),
+                    array_slice($ordered, 0, 5),
+                );
+
+                $ideal = array_map(
+                    fn (string $label): int => $this->relevance($label),
+                    array_values($expected),
+                );
+                rsort($ideal);
+                $ideal = array_slice($ideal, 0, 5);
+
+                $dcg = $this->dcg($gains);
+                $idcg = $this->dcg($ideal);
+                $totals[$variant] += $idcg > 0 ? $dcg / $idcg : 0.0;
+                $counts[$variant]++;
+            }
+
+            if ($expected === []) {
+                continue;
+            }
+
+            $evaluated++;
+
+            if ($this->topFiveIds($orders['rule']) !== $this->topFiveIds($orders['hybrid'])) {
+                $changedHybrid++;
+            }
+
+            if ($this->topFiveIds($orders['rule']) !== $this->topFiveIds($orders['hybrid_exploration'])) {
+                $changedExploration++;
+            }
+        }
+
+        ksort($pooled);
+
+        $result = [
+            'pooled_candidates' => array_values($pooled),
+            'unlabeled_top5' => array_map(
+                static fn (array $set): int => count($set),
+                $unlabeled,
+            ),
+        ];
+
+        if ($evaluated === 0) {
+            $result['status'] = 'label belum tersedia';
+
+            foreach ($variants as $variant) {
+                $result['ndcg_at_5_'.$variant] = 'label belum tersedia';
+            }
+
+            return $result;
+        }
+
+        $result['evaluated_proposals'] = $evaluated;
+
+        foreach ($variants as $variant) {
+            $result['ndcg_at_5_'.$variant] = $counts[$variant] === 0
+                ? 'label belum tersedia'
+                : (string) round($totals[$variant] / $counts[$variant], 4);
+        }
+
+        $result['top5_changed_hybrid_rate'] = (string) round($changedHybrid / $evaluated, 4);
+        $result['top5_changed_exploration_rate'] = (string) round($changedExploration / $evaluated, 4);
+
+        return $result;
+    }
+
+    /**
+     * @param  array<string, mixed>  $row
+     */
+    private function variantScore(array $row, string $variant): int
+    {
+        $rule = (int) ($row['score'] ?? 0);
+
+        if ($variant === 'rule') {
+            return $rule;
+        }
+
+        if ((string) ($row['ai_status'] ?? '') !== 'ok' || ($row['ai_final_score'] ?? null) === null) {
+            return $rule;
+        }
+
+        return (int) $row['ai_final_score'];
+    }
+
+    private function relevance(string $label): int
+    {
+        return match (strtolower(trim($label))) {
+            'cocok' => 2,
+            'ragu' => 1,
+            default => 0,
+        };
+    }
+
+    /**
+     * @param  array<int, int>  $gains
+     */
+    private function dcg(array $gains): float
+    {
+        $total = 0.0;
+
+        foreach (array_values($gains) as $index => $gain) {
+            $total += $gain / log($index + 2, 2);
+        }
+
+        return $total;
+    }
+
+    /**
+     * @param  array<int, array<string, mixed>>  $ordered
+     * @return array<int, int>
+     */
+    private function topFiveIds(array $ordered): array
+    {
+        return array_map(
+            fn (array $row): int => (int) ($row['company_id'] ?? 0),
+            array_slice($ordered, 0, 5),
+        );
+    }
+
+    /**
+     * Tiru penempatan slot eksplorasi pada controller tanpa menyentuh UI.
+     *
+     * @param  array<int, array<string, mixed>>  $ordered
+     * @return array<int, array<string, mixed>>
+     */
+    private function explorationOrder(array $ordered): array
+    {
+        $positions = array_values(array_filter(
+            array_map(
+                static fn (mixed $position): int => (int) $position,
+                (array) config('recommendation_ai.exploration.positions', [4, 5]),
+            ),
+            static fn (int $position): bool => $position > 0,
+        ));
+
+        $exploration = array_values(array_filter(
+            $ordered,
+            fn (array $row): bool => (bool) ($row['ai_exploration'] ?? false),
+        ));
+
+        if ($exploration === []) {
+            return $ordered;
+        }
+
+        usort(
+            $exploration,
+            fn (array $left, array $right): int => ((int) ($left['ai_list_position'] ?? 0)) <=> ((int) ($right['ai_list_position'] ?? 0)),
+        );
+
+        $explorationIds = array_map(
+            fn (array $row): int => (int) ($row['company_id'] ?? 0),
+            $exploration,
+        );
+
+        $rest = array_values(array_filter(
+            $ordered,
+            fn (array $row): bool => ! in_array((int) ($row['company_id'] ?? 0), $explorationIds, true),
+        ));
+
+        $result = [];
+        $cursor = 0;
+
+        foreach ($exploration as $index => $row) {
+            $position = $positions[$index] ?? (int) ($row['ai_list_position'] ?? 0);
+
+            while ($position > 1 && count($result) < $position - 1 && $cursor < count($rest)) {
+                $result[] = $rest[$cursor];
+                $cursor++;
+            }
+
+            $result[] = $row;
+        }
+
+        while ($cursor < count($rest)) {
+            $result[] = $rest[$cursor];
+            $cursor++;
+        }
 
         return $result;
     }
@@ -708,9 +1093,34 @@ class RecommendationsEvaluateCommand extends Command
             ['Cakupan proposal', $beforeRatio('company_to_eo_coverage'), $this->ratio($metrics['company_to_eo_coverage'])],
             ['Precision@3', (string) ($baseline['not_measured']['precision_at_3_and_5'] ?? 'label belum tersedia'), (string) ($precision['precision_at_3'] ?? 'label belum tersedia')],
             ['Precision@5', '-', (string) ($precision['precision_at_5'] ?? 'label belum tersedia')],
+            ['NDCG@5 rule-based', '-', $this->ndcgValue($precision, 'ndcg_at_5_rule')],
+            ['NDCG@5 hybrid (AI)', '-', $this->ndcgValue($precision, 'ndcg_at_5_hybrid')],
+            ['NDCG@5 hybrid + eksplorasi', '-', $this->ndcgValue($precision, 'ndcg_at_5_hybrid_exploration')],
+            ['Top-5 berubah karena AI', '-', $this->ndcgValue($precision, 'top5_changed_hybrid_rate')],
+            ['Top-5 berubah karena AI + eksplorasi', '-', $this->ndcgValue($precision, 'top5_changed_exploration_rate')],
             ['Baris label tidak ditemukan', '-', (string) ($precision['missing_label_rows'] ?? 0)],
             ['Counterfactual faktor terlarang', (string) ($baseline['counterfactual_forbidden_delta'] ?? '-'), '0'],
         ];
+    }
+
+    /**
+     * @param  array<string, mixed>  $precision
+     */
+    private function ndcgValue(array $precision, string $key): string
+    {
+        $ndcg = $precision['ndcg'] ?? null;
+
+        if (! is_array($ndcg)) {
+            return 'label belum tersedia';
+        }
+
+        $value = $ndcg[$key] ?? null;
+
+        if (is_numeric($value)) {
+            return round((float) $value, 4).'';
+        }
+
+        return is_string($value) ? $value : 'label belum tersedia';
     }
 
     private function ratio(mixed $value): string

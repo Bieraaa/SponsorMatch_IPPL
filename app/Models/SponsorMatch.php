@@ -31,6 +31,23 @@ use Illuminate\Support\Carbon;
  * @property array<int, array<string, mixed>>|null $event_scores
  * @property string|null $partial_sponsorship
  * @property string|null $slot_label
+ * @property int|null $ai_relevance
+ * @property float|null $ai_confidence
+ * @property int|null $ai_bonus
+ * @property int|null $ai_final_score
+ * @property string|null $ai_reason
+ * @property array<int, string>|null $ai_opportunities
+ * @property string|null $ai_model
+ * @property string|null $ai_prompt_version
+ * @property string|null $ai_input_hash
+ * @property string|null $ai_status
+ * @property string|null $ai_error
+ * @property Carbon|null $ai_generated_at
+ * @property Carbon|null $ai_next_retry_at
+ * @property string|null $ai_data_policy
+ * @property bool $ai_cross_category
+ * @property bool $ai_exploration
+ * @property int|null $ai_list_position
  */
 #[Fillable([
     'idProposal',
@@ -48,6 +65,23 @@ use Illuminate\Support\Carbon;
     'slot_label',
     'generateAt',
     'notifiedAt',
+    'ai_relevance',
+    'ai_confidence',
+    'ai_bonus',
+    'ai_final_score',
+    'ai_reason',
+    'ai_opportunities',
+    'ai_model',
+    'ai_prompt_version',
+    'ai_input_hash',
+    'ai_status',
+    'ai_error',
+    'ai_generated_at',
+    'ai_next_retry_at',
+    'ai_data_policy',
+    'ai_cross_category',
+    'ai_exploration',
+    'ai_list_position',
 ])]
 class SponsorMatch extends Model
 {
@@ -76,6 +110,16 @@ class SponsorMatch extends Model
             'event_scores' => 'array',
             'generateAt' => 'datetime',
             'notifiedAt' => 'datetime',
+            'ai_confidence' => 'float',
+            'ai_bonus' => 'integer',
+            'ai_final_score' => 'integer',
+            'ai_relevance' => 'integer',
+            'ai_opportunities' => 'array',
+            'ai_generated_at' => 'datetime',
+            'ai_next_retry_at' => 'datetime',
+            'ai_cross_category' => 'boolean',
+            'ai_exploration' => 'boolean',
+            'ai_list_position' => 'integer',
         ];
     }
 

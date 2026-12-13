@@ -28,6 +28,8 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
 
 /**
  * Akun pengguna — SATU-SATUNYA tabel user aplikasi (`users`).
+ *
+ * @property string $data_origin Penanda internal `real`/`dummy`; tidak pernah dikirim ke UI.
  */
 /*
  * `role`, `verification_status`, dan `account_status` SENGAJA tidak masuk
@@ -42,7 +44,7 @@ use Laravel\Fortify\TwoFactorAuthenticatable;
  * Ini mencegah eskalasi hak akses lewat mass assignment.
  */
 #[Fillable(['name', 'email', 'password', 'nomor_telepon', 'jabatan', 'avatar'])]
-#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token'])]
+#[Hidden(['password', 'two_factor_secret', 'two_factor_recovery_codes', 'remember_token', 'data_origin'])]
 class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
 {
     /** @use HasFactory<UserFactory> */

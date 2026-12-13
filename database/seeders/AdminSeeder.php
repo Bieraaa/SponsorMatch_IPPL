@@ -19,15 +19,17 @@ use RuntimeException;
  *   ADMIN_EMAIL=admin@sponsormatch.id
  *   ADMIN_PASSWORD=...
  *
- * Tidak ada nilai default untuk email/password: seeder GAGAL bila kosong.
+ * Nilai dibaca lewat `config('admin.seed.*')` (lihat config/admin.php) agar
+ * seeder tetap bekerja setelah `config:cache`. Tidak ada nilai default untuk
+ * email/password: seeder GAGAL bila kosong.
  */
 class AdminSeeder extends Seeder
 {
     public function run(): void
     {
-        $name = trim((string) env('ADMIN_NAME', ''));
-        $email = trim((string) env('ADMIN_EMAIL', ''));
-        $password = (string) env('ADMIN_PASSWORD', '');
+        $name = trim((string) config('admin.seed.name', ''));
+        $email = trim((string) config('admin.seed.email', ''));
+        $password = (string) config('admin.seed.password', '');
 
         if ($name === '' || $email === '' || $password === '') {
             throw new RuntimeException(

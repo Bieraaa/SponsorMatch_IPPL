@@ -3,6 +3,7 @@
 namespace App\Models;
 
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -54,6 +55,7 @@ use Illuminate\Support\Facades\Storage;
  * @property string|null $banner_path
  * @property string $status
  * @property Carbon|null $deleteAt
+ * @property string $data_origin Penanda internal `real`/`dummy`; tidak dikirim ke UI.
  */
 #[Fillable([
     'idUser',
@@ -80,6 +82,7 @@ use Illuminate\Support\Facades\Storage;
     'status',
     'deleteAt',
 ])]
+#[Hidden(['data_origin'])]
 class Campaign extends Model
 {
     public const STATUS_DRAFT = 'draft';

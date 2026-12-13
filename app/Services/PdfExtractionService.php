@@ -407,6 +407,10 @@ class PdfExtractionService
             throw new RuntimeException('SCANNED_CONSENT_REQUIRED');
         }
 
+        if (! (bool) config('extraction.enabled', true)) {
+            throw new RuntimeException('AI_UNAVAILABLE');
+        }
+
         if (! $this->gemini->enabled()) {
             throw new RuntimeException('AI_UNAVAILABLE');
         }
@@ -883,6 +887,12 @@ class PdfExtractionService
         bool $scanned,
         bool $scannedConsent,
     ): ?array {
+        if (! (bool) config('extraction.enabled', true)) {
+            $this->aiUnavailableReason = 'disabled_or_no_key';
+
+            return null;
+        }
+
         if (! $this->gemini->enabled()) {
             $this->aiUnavailableReason = 'disabled_or_no_key';
 

@@ -39,11 +39,15 @@ class GeminiClient
     }
 
     /**
-     * Apakah API key sudah dikonfigurasi.
+     * Apakah transport Gemini aktif dan API key sudah dikonfigurasi.
+     *
+     * Flag fitur (`extraction.enabled`, `recommendation_ai.enabled`) diperiksa
+     * oleh pemanggil masing-masing. Klien ini sengaja tidak mengikatkan diri
+     * pada satu fitur agar ekstraksi dan rekomendasi bisa dinyalakan terpisah.
      */
     public function enabled(): bool
     {
-        return (bool) config('extraction.enabled', true)
+        return (bool) config('services.gemini.enabled', true)
             && filled(config('services.gemini.key'));
     }
 
@@ -69,6 +73,28 @@ class GeminiClient
             [['text' => $prompt]],
             $systemInstruction,
             (int) config('services.gemini.timeout', 45),
+            $responseSchema,
+        );
+    }
+
+    /**
+     * Kirim prompt analisis rekomendasi (teks bisnis tanpa dokumen).
+     *
+     * Timeout sengaja lebih pendek daripada ekstraksi PDF karena hasilnya
+     * dihitung di latar belakang dan tidak boleh menahan satu batch cron.
+     *
+     * @param  array<string, mixed>|null  $responseSchema
+     * @return array<string, mixed>|null
+     */
+    public function generateJsonForRecommendation(
+        string $prompt,
+        ?string $systemInstruction = null,
+        ?array $responseSchema = null,
+    ): ?array {
+        return $this->request(
+            [['text' => $prompt]],
+            $systemInstruction,
+            (int) config('recommendation_ai.timeout_seconds', 20),
             $responseSchema,
         );
     }

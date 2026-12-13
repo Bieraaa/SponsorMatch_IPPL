@@ -285,6 +285,89 @@ class PdfExtractionTest extends TestCase
         $this->assertDatabaseCount('campaign', 0);
     }
 
+    /**
+     * `GeminiClient::enabled()` hanya memeriksa transport + kunci. Flag
+     * `extraction.enabled` TIDAK boleh ikut mematikan transport, karena
+     * rekomendasi AI memakai kunci yang sama dan punya flag sendiri.
+     */
+    public function test_client_enabled_checks_transport_and_key_not_extraction_flag(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-key',
+            'extraction.enabled' => false,
+        ]);
+
+        $client = new GeminiClient;
+
+        $this->assertTrue($client->enabled());
+
+        config(['services.gemini.enabled' => false]);
+        $this->assertFalse($client->enabled());
+
+        config(['services.gemini.enabled' => true, 'services.gemini.key' => null]);
+        $this->assertFalse($client->enabled());
+    }
+
+    /**
+     * Meski transport menyala dan kunci terisi, `extraction.enabled=false`
+     * tetap menutup jalur AI di pemanggil (PdfExtractionService).
+     */
+    public function test_extraction_flag_off_blocks_ai_even_when_transport_enabled(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-key',
+            'extraction.enabled' => false,
+        ]);
+        $this->gemini->available = true;
+        $this->gemini->response = ['title' => 'Tidak boleh dipakai'];
+
+        $company = User::factory()->company()->create();
+
+        $this->actingAs($company)->post(
+            route('company.campaigns.ekstrak'),
+            [
+                'file' => FakePdf::withText('campaign.pdf', $this->campaignText()),
+                'ai_extraction_consent' => '1',
+            ],
+            ['Accept' => 'application/json'],
+        )->assertOk()
+            ->assertJsonPath('source', 'regex');
+
+        $this->assertSame([], $this->gemini->calls);
+        $this->assertDatabaseCount('campaign', 0);
+    }
+
+    /**
+     * Saat flag fitur dan transport sama-sama menyala, perilaku lama tetap:
+     * satu panggilan Gemini dipakai dan sumber hasil `gemini`.
+     */
+    public function test_extraction_flag_on_uses_ai_when_transport_enabled(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-key',
+            'extraction.enabled' => true,
+        ]);
+        $this->gemini->available = true;
+        $this->gemini->response = ['title' => 'Campaign Hijau'];
+
+        $company = User::factory()->company()->create();
+
+        $this->actingAs($company)->post(
+            route('company.campaigns.ekstrak'),
+            [
+                'file' => FakePdf::withText('campaign.pdf', $this->campaignText()),
+                'ai_extraction_consent' => '1',
+            ],
+            ['Accept' => 'application/json'],
+        )->assertOk()
+            ->assertJsonPath('source', 'gemini');
+
+        $this->assertCount(1, $this->gemini->calls);
+    }
+
     public function test_invalid_ai_response_falls_back_to_local_parser(): void
     {
         $this->gemini->response = null;

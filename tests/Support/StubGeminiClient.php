@@ -54,4 +54,19 @@ class StubGeminiClient extends GeminiClient
 
         return $this->response;
     }
+
+    public function generateJsonForRecommendation(
+        string $prompt,
+        ?string $systemInstruction = null,
+        ?array $responseSchema = null,
+    ): ?array {
+        $this->calls[] = [
+            'kind' => 'recommendation',
+            'prompt' => $prompt,
+            'system' => $systemInstruction,
+            'schema' => $responseSchema,
+        ];
+
+        return $this->response;
+    }
 }

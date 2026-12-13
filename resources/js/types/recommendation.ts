@@ -150,6 +150,10 @@ export type ProposalRecommendationItem = {
     document_available: boolean;
     score: number;
     level: string;
+    /** True hanya bila urutan hasil benar-benar memakai analisis AI. */
+    ai_used: boolean;
+    /** Label "analisis AI, belum diverifikasi"; null bila AI tidak dipakai. */
+    ai_label: string | null;
     data_less: string[];
     source: 'profile' | 'campaign';
     source_label: string;

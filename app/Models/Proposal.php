@@ -4,6 +4,7 @@ namespace App\Models;
 
 use App\Services\ProposalService;
 use Illuminate\Database\Eloquent\Attributes\Fillable;
+use Illuminate\Database\Eloquent\Attributes\Hidden;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
@@ -44,6 +45,7 @@ use Illuminate\Support\Carbon;
  * @property Carbon $end_date
  * @property Carbon|null $createdAt
  * @property Carbon|null $updateAt
+ * @property string $data_origin Penanda internal `real`/`dummy`; tidak dikirim ke UI.
  */
 #[Fillable([
     'idUser',
@@ -62,6 +64,7 @@ use Illuminate\Support\Carbon;
     'start_date',
     'end_date',
 ])]
+#[Hidden(['data_origin'])]
 class Proposal extends Model
 {
     protected $table = 'proposal';

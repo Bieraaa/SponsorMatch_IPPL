@@ -90,7 +90,7 @@ class ExtractionDiagnoseCommand extends Command
         /** @var GeminiClient $client */
         $client = app(GeminiClient::class);
 
-        if (! $client->enabled()) {
+        if (! (bool) config('extraction.enabled', true) || ! $client->enabled()) {
             $this->error('Gemini tidak aktif/kunci kosong. Isi konfigurasi dulu sebelum --live.');
 
             return self::FAILURE;

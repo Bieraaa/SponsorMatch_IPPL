@@ -41,6 +41,12 @@ class CompanyRecommendationController extends Controller
     /** Bentuk bantuan yang didukung pada konfirmasi perusahaan. */
     public const SUPPORT_TYPES = ['Dana', 'Barang', 'Jasa'];
 
+    /**
+     * Label jujur untuk hasil yang urutannya benar-benar dipengaruhi AI.
+     * Hanya dikirim saat flag peringkat AI aktif dan baris punya hasil AI.
+     */
+    private const AI_LABEL = 'analisis AI, belum diverifikasi';
+
     public function __construct(
         private readonly CompanyMatchingService $matching,
         private readonly RecommendationScoringService $scoring,
@@ -307,17 +313,24 @@ class CompanyRecommendationController extends Controller
             ->whereIn('idProposal', $matches->pluck('idProposal')->unique()->all())
             ->pluck('idUser', 'idProposal');
 
+        $aiRanking = $this->aiRankingEnabled();
         $ordered = $this->ranking->rank($matches->map(fn (SponsorMatch $match): array => [
             'idMatches' => (int) $match->idMatches,
             'proposal_owner_id' => (int) ($owners[$match->idProposal] ?? 0),
             'proposal_id' => (int) $match->idProposal,
-            'score' => (int) $match->score,
+            'score' => $aiRanking && $match->ai_final_score !== null
+                ? (int) $match->ai_final_score
+                : (int) $match->score,
         ])->all(), 'proposal_owner_id');
         $byId = $matches->keyBy('idMatches');
         $matches = collect(array_column($ordered, 'idMatches'))
             ->map(fn (int $id) => $byId->get($id))
             ->filter()
             ->values();
+
+        if ($aiRanking) {
+            $matches = $this->applyAiExplorationPositions($matches);
+        }
 
         $proposals = Proposal::query()
             ->whereIn('idProposal', $matches->pluck('idProposal')->unique()->all())
@@ -348,7 +361,7 @@ class CompanyRecommendationController extends Controller
             ->count();
 
         return $matches
-            ->map(function (SponsorMatch $match) use ($proposals, $campaigns, $trackings, $activeCampaignCount): ?array {
+            ->map(function (SponsorMatch $match) use ($proposals, $campaigns, $trackings, $activeCampaignCount, $aiRanking): ?array {
                 /** @var Proposal|null $proposal */
                 $proposal = $proposals->get((int) $match->idProposal);
 
@@ -363,6 +376,9 @@ class CompanyRecommendationController extends Controller
 
                 $source = $campaign !== null ? 'campaign' : 'profile';
                 $profileFallback = $source !== 'campaign' && $activeCampaignCount === 0;
+                $aiUsed = $aiRanking
+                    && (string) $match->ai_status === 'ok'
+                    && $match->ai_final_score !== null;
                 $legacy = $match->isLegacy();
                 $explanation = $legacy
                     ? $match->maskedExplanation()
@@ -397,6 +413,8 @@ class CompanyRecommendationController extends Controller
                         && (Storage::disk('local')->exists($documentPath) || Storage::disk('public')->exists($documentPath)),
                     'score' => (int) $match->score,
                     'level' => $this->scoring->level((int) $match->score),
+                    'ai_used' => $aiUsed,
+                    'ai_label' => $aiUsed ? self::AI_LABEL : null,
                     'data_less' => $explanation['data_less'],
                     'source' => $source,
                     'source_label' => $source === 'campaign'
@@ -477,6 +495,73 @@ class CompanyRecommendationController extends Controller
             ->unique()
             ->values()
             ->all();
+    }
+
+    private function aiRankingEnabled(): bool
+    {
+        return (bool) config('recommendation_ai.ranking.enabled', false);
+    }
+
+    /**
+     * Tempatkan kandidat eksplorasi pada posisi 1-based yang dikonfigurasi.
+     * Kandidat lain mempertahankan urutan relatifnya. Hanya dipanggil saat
+     * flag peringkat AI aktif.
+     *
+     * @param  Collection<int, SponsorMatch>  $matches
+     * @return Collection<int, SponsorMatch>
+     */
+    private function applyAiExplorationPositions(Collection $matches): Collection
+    {
+        $positions = array_values(array_filter(
+            array_map(
+                static fn (mixed $position): int => (int) $position,
+                (array) config('recommendation_ai.exploration.positions', [4, 5]),
+            ),
+            static fn (int $position): bool => $position > 0,
+        ));
+
+        /** @var Collection<int, SponsorMatch> $exploration */
+        $exploration = $matches
+            ->filter(fn (SponsorMatch $match): bool => (bool) $match->ai_exploration)
+            ->sortBy(fn (SponsorMatch $match): int => (int) ($match->ai_list_position ?? 0))
+            ->values();
+
+        if ($exploration->isEmpty()) {
+            return $matches;
+        }
+
+        $explorationIds = $exploration->pluck('idMatches')->all();
+        $rest = $matches
+            ->reject(fn (SponsorMatch $match): bool => in_array((int) $match->idMatches, $explorationIds, true))
+            ->values();
+
+        /** @var array<int, SponsorMatch> $result */
+        $result = [];
+        $cursor = 0;
+
+        foreach ($exploration as $index => $row) {
+            $position = $positions[$index] ?? (int) ($row->ai_list_position ?? 0);
+
+            while ($position > 1 && count($result) < $position - 1 && $cursor < $rest->count()) {
+                $next = $rest->get($cursor);
+                if ($next instanceof SponsorMatch) {
+                    $result[] = $next;
+                }
+                $cursor++;
+            }
+
+            $result[] = $row;
+        }
+
+        while ($cursor < $rest->count()) {
+            $next = $rest->get($cursor);
+            if ($next instanceof SponsorMatch) {
+                $result[] = $next;
+            }
+            $cursor++;
+        }
+
+        return collect($result);
     }
 
     private function company(Request $request): User

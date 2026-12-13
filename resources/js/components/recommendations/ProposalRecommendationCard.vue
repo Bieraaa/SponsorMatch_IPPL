@@ -128,6 +128,12 @@ const budget = computed(() => {
         </div>
 
         <p
+            v-if="recommendation.ai_used && recommendation.ai_label"
+            class="mt-2 inline-flex w-fit rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-700"
+        >
+            {{ recommendation.ai_label }}
+        </p>
+        <p
             v-if="recommendation.slot_label"
             class="mt-2 inline-flex w-fit rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700"
         >

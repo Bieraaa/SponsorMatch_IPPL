@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use App\Models\CompanyProfile;
 use App\Models\EoProfile;
+use App\Models\Kategori;
 use App\Models\Payment;
 use App\Models\User;
 use App\Services\SubscriptionService;
@@ -14,9 +15,13 @@ use RuntimeException;
 /**
  * Data contoh akun: beberapa Event Organizer dan beberapa Perusahaan.
  *
- * PENTING: password di-hash lewat Hash::make (bcrypt), sehingga akun
- * contoh TIDAK menyimpan password dalam bentuk terbaca. Password semua
- * akun demo di bawah adalah "password".
+ * PENTING: password TIDAK ditulis di kode. Nilainya dibaca dari
+ * `config('demo.user_password')` (berasal dari `DEMO_USER_PASSWORD`) dan
+ * di-hash lewat Hash::make (bcrypt), sehingga akun contoh tidak menyimpan
+ * password dalam bentuk terbaca.
+ *
+ * Semua akun yang dibuat seeder ini diberi `data_origin=dummy`. Penanda ini
+ * hanya kolom internal dan tidak pernah dikirim ke UI.
  *
  * NPWP/NIB perusahaan contoh dienkripsi otomatis oleh model
  * CompanyProfile (cast `encrypted`) + hash HMAC-nya dihitung di event
@@ -25,23 +30,39 @@ use RuntimeException;
  */
 class UserSeeder extends Seeder
 {
+    /**
+     * @var array<int, string>
+     */
+    public const EO_EMAILS = [
+        'budi@eosnusantara.id',
+        'rina@techmeet.id',
+        'agus@sportfest.id',
+    ];
+
+    /**
+     * @var array<int, string>
+     */
+    public const COMPANY_EMAILS = [
+        'siti@majujaya.co.id',
+        'dewi@nusantarabank.co.id',
+        'hendra@teknoelektrik.co.id',
+    ];
+
     public function run(): void
     {
-        // Seeder ini membuat akun dengan password demo yang sama untuk semua
-        // akun. Tolak dengan keras bila dijalankan di production, termasuk
-        // lewat `db:seed --class=UserSeeder` yang melewati guard DatabaseSeeder.
-        if ((string) config('app.env') === 'production') {
-            throw new RuntimeException(
-                'UserSeeder menolak dijalankan di production: akun demo memakai '
-                .'password yang sama dan tidak boleh masuk ke database nyata.'
-            );
-        }
+        // Seeder ini membuat akun dengan password yang sama untuk semua akun
+        // contoh. Tolak dengan keras bila dijalankan di production, termasuk
+        // lewat `db:seed --class=UserSeeder` yang melewati DatabaseSeeder.
+        $guard = new DemoSeedGuard;
+        $guard->assertEnvironment();
+
+        $password = $this->demoPassword();
 
         // ---------------- Event Organizer ----------------
         $eos = [
             [
                 'name' => 'Budi Santoso',
-                'email' => 'budi@eosnusantara.id',
+                'email' => self::EO_EMAILS[0],
                 'nomor_telepon' => '081234500001',
                 'jabatan' => 'Ketua Umum',
                 'eo_name' => 'EO Seni Nusantara',
@@ -49,7 +70,7 @@ class UserSeeder extends Seeder
             ],
             [
                 'name' => 'Rina Wijaya',
-                'email' => 'rina@techmeet.id',
+                'email' => self::EO_EMAILS[1],
                 'nomor_telepon' => '081234500002',
                 'jabatan' => 'Event Director',
                 'eo_name' => 'TechMeet Indonesia',
@@ -58,7 +79,7 @@ class UserSeeder extends Seeder
             ],
             [
                 'name' => 'Agus Pratama',
-                'email' => 'agus@sportfest.id',
+                'email' => self::EO_EMAILS[2],
                 'nomor_telepon' => '081234500003',
                 'jabatan' => 'Koordinator Acara',
                 'eo_name' => 'SportFest Community',
@@ -66,32 +87,31 @@ class UserSeeder extends Seeder
             ],
         ];
 
-        foreach ($eos as $e) {
-            // forceCreate dipakai karena `role`/`verification_status`/
-            // `account_status` sengaja tidak fillable (anti mass assignment).
-            $user = User::forceCreate([
-                'name' => $e['name'],
-                'email' => $e['email'],
+        foreach ($eos as $eo) {
+            $user = $this->demoUser($eo['email'], [
+                'name' => $eo['name'],
                 'role' => 'eo',
                 'verification_status' => 'verified',
                 'account_status' => 'active',
-                'nomor_telepon' => $e['nomor_telepon'],
-                'jabatan' => $e['jabatan'],
+                'nomor_telepon' => $eo['nomor_telepon'],
+                'jabatan' => $eo['jabatan'],
                 'status_subscription' => 'Reguler',
                 'isActive' => true,
-                'password' => Hash::make('password'),
+                'password' => Hash::make($password),
                 'email_verified_at' => now(),
             ]);
 
-            EoProfile::create([
-                'idUser' => $user->id,
-                'eo_name' => $e['eo_name'],
-                'eo_field' => $e['eo_field'],
-                'eo_email' => $e['email'],
-            ]);
+            EoProfile::query()->updateOrCreate(
+                ['idUser' => $user->id],
+                [
+                    'eo_name' => $eo['eo_name'],
+                    'eo_field' => $eo['eo_field'],
+                    'eo_email' => $eo['email'],
+                ],
+            );
 
             // Satu EO demo diberi Premium aktif (selain company demo).
-            if (! empty($e['premium'])) {
+            if (! empty($eo['premium'])) {
                 $this->grantDemoPremium($user, 'eo');
             }
         }
@@ -100,7 +120,7 @@ class UserSeeder extends Seeder
         $companies = [
             [
                 'name' => 'Siti Aminah',
-                'email' => 'siti@majujaya.co.id',
+                'email' => self::COMPANY_EMAILS[0],
                 'nomor_telepon' => '082134500001',
                 'jabatan' => 'Marketing Manager',
                 'companyName' => 'PT Maju Jaya',
@@ -110,10 +130,13 @@ class UserSeeder extends Seeder
                 'campaign_Target' => 'Gen Z, Milenial muda',
                 'rating' => 4.5,
                 'premium' => true,
+                'categories' => ['Musik & Konser', 'Seni & Budaya'],
+                'sponsorship_min' => 40_000_000,
+                'sponsorship_max' => 150_000_000,
             ],
             [
                 'name' => 'Dewi Lestari',
-                'email' => 'dewi@nusantarabank.co.id',
+                'email' => self::COMPANY_EMAILS[1],
                 'nomor_telepon' => '082134500002',
                 'jabatan' => 'CSR Lead',
                 'companyName' => 'Bank Nusantara',
@@ -122,10 +145,13 @@ class UserSeeder extends Seeder
                 'industry' => 'Perbankan',
                 'campaign_Target' => 'UMKM, Komunitas lokal',
                 'rating' => 4.8,
+                'categories' => ['Pendidikan', 'Kesehatan'],
+                'sponsorship_min' => 20_000_000,
+                'sponsorship_max' => 100_000_000,
             ],
             [
                 'name' => 'Hendra Gunawan',
-                'email' => 'hendra@teknoelektrik.co.id',
+                'email' => self::COMPANY_EMAILS[2],
                 'nomor_telepon' => '082134500003',
                 'jabatan' => 'Brand Partnership',
                 'companyName' => 'PT Tekno Elektrik',
@@ -134,55 +160,115 @@ class UserSeeder extends Seeder
                 'industry' => 'Elektronik',
                 'campaign_Target' => 'Mahasiswa, Startup',
                 'rating' => 4.2,
+                'categories' => ['Teknologi', 'Olahraga'],
+                'sponsorship_min' => 30_000_000,
+                'sponsorship_max' => 120_000_000,
             ],
         ];
 
-        foreach ($companies as $c) {
-            $user = User::forceCreate([
-                'name' => $c['name'],
-                'email' => $c['email'],
+        foreach ($companies as $company) {
+            $user = $this->demoUser($company['email'], [
+                'name' => $company['name'],
                 'role' => 'sponsor',
                 'verification_status' => 'verified',
                 'account_status' => 'active',
-                'nomor_telepon' => $c['nomor_telepon'],
-                'jabatan' => $c['jabatan'],
+                'nomor_telepon' => $company['nomor_telepon'],
+                'jabatan' => $company['jabatan'],
                 'status_subscription' => 'Subscription',
-                'rating' => $c['rating'],
+                'rating' => $company['rating'],
                 'isActive' => true,
-                'password' => Hash::make('password'),
+                'password' => Hash::make($password),
                 'email_verified_at' => now(),
             ]);
 
-            CompanyProfile::create([
-                'idUser' => $user->id,
-                'companyName' => $c['companyName'],
-                'npwp' => $c['npwp'],
-                'nib' => $c['nib'],
-                'industry' => $c['industry'],
-                'campaign_Target' => $c['campaign_Target'],
-            ]);
+            $profile = CompanyProfile::query()->updateOrCreate(
+                ['idUser' => $user->id],
+                [
+                    'companyName' => $company['companyName'],
+                    'npwp' => $company['npwp'],
+                    'nib' => $company['nib'],
+                    'industry' => $company['industry'],
+                    'campaign_Target' => $company['campaign_Target'],
+                    'sponsorship_min' => $company['sponsorship_min'],
+                    'sponsorship_max' => $company['sponsorship_max'],
+                    'event_types' => implode(', ', $company['categories']),
+                    'target_audience' => $company['campaign_Target'],
+                ],
+            );
+
+            $categoryIds = Kategori::query()
+                ->whereIn('name', $company['categories'])
+                ->pluck('idKategori')
+                ->all();
+
+            $profile->categories()->sync($categoryIds);
 
             // Satu company demo diberi Premium aktif. Sumber kebenaran ada
             // di tabel `subscriptions` + `payments`, bukan kolom legacy.
-            if (! empty($c['premium'])) {
+            if (! empty($company['premium'])) {
                 $this->grantDemoPremium($user, 'sponsor');
             }
         }
     }
 
+    private function demoPassword(): string
+    {
+        // Dibaca dari config (bukan env langsung) supaya tetap tersedia
+        // setelah `php artisan config:cache` di staging.
+        $password = (string) config('demo.user_password', '');
+
+        if ($password === '') {
+            throw new RuntimeException(
+                'DEMO_USER_PASSWORD wajib diisi (lewat config/demo.php) untuk membuat '
+                .'akun contoh. Tidak ada password bawaan di kode.'
+            );
+        }
+
+        return $password;
+    }
+
+    /**
+     * @param  array<string, mixed>  $attributes
+     */
+    private function demoUser(string $email, array $attributes): User
+    {
+        /** @var User|null $user */
+        $user = User::query()->withTrashed()->where('email', $email)->first();
+
+        if ($user === null) {
+            $user = new User;
+        } elseif ($user->trashed()) {
+            $user->restore();
+        }
+
+        $user->forceFill($attributes + [
+            'email' => $email,
+            'data_origin' => 'dummy',
+        ])->save();
+
+        return $user;
+    }
+
     /**
      * Buat pasangan subscription + payment aktif untuk akun demo.
-     * external_id berawalan SEED- supaya mudah dibedakan dari transaksi
-     * gateway asli dan tidak tertukar saat peninjauan.
+     * external_id memakai awalan netral (bukan penanda demo) agar tidak
+     * bocor ke UI sebagai teks "seed"/"demo".
      */
     private function grantDemoPremium(User $user, string $role): void
     {
-        $subscription = app(SubscriptionService::class)->grant($user);
+        $subscriptions = app(SubscriptionService::class);
+
+        // Idempoten: jangan menumpuk langganan bila seeder dijalankan ulang.
+        if ($subscriptions->isPremium($user)) {
+            return;
+        }
+
+        $subscription = $subscriptions->grant($user);
 
         $payment = Payment::create([
             'user_id' => $user->id,
             'provider' => 'xendit',
-            'external_id' => 'SEED-'.strtoupper($role).'-'.$user->id,
+            'external_id' => 'INV-SUB-'.strtoupper($role).'-'.$user->id,
             'plan_key' => $subscription->plan_key,
             'role' => $role,
             'amount' => (int) config("subscription.plans.{$role}.price", 0),

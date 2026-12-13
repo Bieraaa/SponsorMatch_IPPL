@@ -8,6 +8,8 @@ use Illuminate\Support\Facades\DB;
 /**
  * Kategori event/campaign. Dipakai sebagai acuan `idKategori` di
  * tabel `proposal` dan `campaign`.
+ *
+ * Seeder ini idempoten: kategori dicari berdasarkan nama, bukan ID.
  */
 class KategoriSeeder extends Seeder
 {
@@ -22,6 +24,11 @@ class KategoriSeeder extends Seeder
             ['name' => 'Kesehatan', 'deskripsiKategori' => 'Bakti sosial, kampanye kesehatan'],
         ];
 
-        DB::table('kategori')->insert($kategori);
+        foreach ($kategori as $row) {
+            DB::table('kategori')->updateOrInsert(
+                ['name' => $row['name']],
+                ['deskripsiKategori' => $row['deskripsiKategori']],
+            );
+        }
     }
 }

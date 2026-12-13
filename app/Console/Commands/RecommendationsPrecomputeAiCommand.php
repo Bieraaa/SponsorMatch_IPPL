@@ -1,0 +1,220 @@
+<?php
+
+namespace App\Console\Commands;
+
+use App\Models\SponsorMatch;
+use App\Services\RecommendationAiService;
+use Illuminate\Console\Command;
+use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Support\Facades\Http;
+
+/**
+ * Hitung di muka analisis relevansi AI untuk baris `matches` yang sudah ada.
+ *
+ * PERHITUNGAN JADWAL
+ * ------------------
+ * Satu panggilan Gemini dapat memakan waktu sampai `timeout_seconds`
+ * (default 20 detik). Agar satu batch selesai sebelum cron berikutnya:
+ *
+ *     batas_aman = floor(interval_detik * 0.8 / timeout_detik)
+ *     limit      = min(limit_config, batas_aman)
+ *
+ * Contoh default: interval 10 menit = 600 detik, timeout 20 detik →
+ * floor(600 * 0.8 / 20) = 24, sehingga `limit` efektif 20 (batch config).
+ * Sisa 20% interval menjadi margin untuk I/O database dan refresh slot.
+ *
+ * Perintah ini TIDAK pernah memanggil Gemini sungguhan saat `--stub` dipakai,
+ * dan selalu memasang `Http::preventStrayRequests()`. Tanpa `--stub`, hanya
+ * jalur `RecommendationAiService` yang boleh mengirim request, dan hanya bila
+ * policy + feature flag mengizinkannya.
+ */
+class RecommendationsPrecomputeAiCommand extends Command
+{
+    protected $signature = 'recommendations:precompute-ai
+        {--dry-run : Hitung kandidat dan perkiraan durasi, tanpa menulis apa pun}
+        {--stub : Pakai balasan sintetis di dalam proses; tanpa jaringan}
+        {--direction=all : Batasi arah: all|eo_to_company|company_to_eo}
+        {--limit= : Jumlah baris maksimum; default dihitung dari konfigurasi jadwal}
+        {--force : Abaikan cache TTL dan jadwal retry}';
+
+    protected $description = 'Hitung analisis relevansi AI di muka untuk baris matches (default tanpa jaringan)';
+
+    public function handle(RecommendationAiService $service): int
+    {
+        Http::preventStrayRequests();
+
+        $directionOption = $this->option('direction');
+        $direction = is_string($directionOption) && $directionOption !== '' ? $directionOption : 'all';
+
+        if (! in_array($direction, ['all', SponsorMatch::DIRECTION_EO_TO_COMPANY, SponsorMatch::DIRECTION_COMPANY_TO_EO], true)) {
+            $this->error('Nilai --direction tidak dikenal. Gunakan all, eo_to_company, atau company_to_eo.');
+
+            return self::FAILURE;
+        }
+
+        $policy = $service->policy();
+        $timeout = max(5, (int) config('recommendation_ai.timeout_seconds', 20));
+        $intervalMinutes = max(5, (int) config('recommendation_ai.schedule.interval_minutes', 10));
+        $intervalSeconds = $intervalMinutes * 60;
+        $safeLimit = max(1, (int) floor(($intervalSeconds * 0.8) / $timeout));
+        $configuredBatch = max(1, (int) config('recommendation_ai.limits.batch', 20));
+        $requested = $this->option('limit');
+        $limit = is_numeric($requested) ? max(1, (int) $requested) : min($configuredBatch, $safeLimit);
+
+        if ($limit > $safeLimit) {
+            $this->warn("--limit {$limit} melebihi batas aman {$safeLimit}; dipakai {$safeLimit} agar batch selesai sebelum interval.");
+            $limit = $safeLimit;
+        }
+
+        $this->table(
+            ['Pengaturan', 'Nilai'],
+            [
+                ['Policy data', $policy],
+                ['Fitur AI aktif', $service->enabled() ? 'ya' : 'tidak'],
+                ['Interval jadwal', $intervalMinutes.' menit ('.$intervalSeconds.' detik)'],
+                ['Timeout per panggilan', $timeout.' detik'],
+                ['Batas aman per batch', (string) $safeLimit],
+                ['Limit dipakai', (string) $limit],
+                ['Perkiraan durasi maksimum', ($limit * $timeout).' detik'],
+            ],
+        );
+
+        if ($policy === 'off') {
+            $this->warn('GEMINI_DATA_POLICY=off: tidak ada baris AI yang dihitung. Hasil lama tetap dipakai sampai TTL.');
+
+            return self::SUCCESS;
+        }
+
+        $query = $this->candidateQuery($service, $direction, (bool) $this->option('force'));
+        $total = (clone $query)->count();
+
+        if ($this->option('dry-run')) {
+            $this->info("Mode DRY-RUN: {$total} baris memenuhi syarat; tidak ada baris yang ditulis.");
+            $this->line('Perkiraan panggilan Gemini: '.min($total, $limit).' (maksimum '.$limit.' per jalan).');
+
+            if ($this->option('stub')) {
+                $this->line('Mode stub: tidak ada request jaringan pada eksekusi sebenarnya.');
+            }
+
+            return self::SUCCESS;
+        }
+
+        if ($total === 0) {
+            $this->info('Tidak ada baris yang perlu dihitung ulang.');
+
+            return self::SUCCESS;
+        }
+
+        $rows = $query->orderBy('idMatches')->limit($limit)->get();
+        $counts = [];
+        $owners = [];
+
+        $this->withProgressBar($rows, function (SponsorMatch $match) use ($service, &$counts, &$owners): void {
+            $result = $service->precompute(
+                $match,
+                (bool) $this->option('force'),
+                $this->option('stub') ? $this->stubResponse($match) : null,
+            );
+
+            $status = $result['status'];
+            $counts[$status] = ($counts[$status] ?? 0) + 1;
+
+            $ownerId = $result['owner_id'] ?? null;
+            $resultDirection = $result['direction'] ?? null;
+
+            if (is_int($ownerId) && is_string($resultDirection)) {
+                $owners[$resultDirection.':'.$ownerId] = [$resultDirection, $ownerId];
+            }
+        });
+
+        $this->newLine(2);
+
+        $summary = collect($counts)
+            ->map(fn (int $count, string $status): array => [$status, (string) $count])
+            ->values()
+            ->all();
+
+        if ($summary === []) {
+            $summary = [['tidak ada', '0']];
+        }
+
+        $this->table(['Status', 'Jumlah'], $summary);
+
+        $exploration = 0;
+
+        foreach ($owners as [$ownerDirection, $ownerId]) {
+            $exploration += $service->refreshExplorationSlots($ownerDirection, $ownerId);
+        }
+
+        $this->info('Selesai: '.$rows->count().' baris diproses, '.$exploration.' kandidat eksplorasi ditempatkan.');
+
+        if ($total > $rows->count()) {
+            $this->line('Masih ada '.($total - $rows->count()).' baris menunggu; jalankan lagi pada jadwal berikutnya.');
+        }
+
+        return self::SUCCESS;
+    }
+
+    /**
+     * @return Builder<SponsorMatch>
+     */
+    private function candidateQuery(RecommendationAiService $service, string $direction, bool $force)
+    {
+        $query = SponsorMatch::query();
+
+        if ($direction !== 'all') {
+            $query->where('direction', $direction);
+        }
+
+        // Hanya pasangan yang sudah jelas lolos gerbang wajib rule-based.
+        // Tanpa `matches` yang ada, AI tidak boleh membuat rekomendasi baru.
+        $query->whereNotNull('idProposal')
+            ->whereNotNull('company_user_id');
+
+        if ($service->policy() === 'dummy_only') {
+            $query->whereHas('proposal', fn (Builder $proposal) => $proposal->where('data_origin', 'dummy'))
+                ->whereHas('company', fn (Builder $company) => $company->where('data_origin', 'dummy'));
+        }
+
+        if ($force) {
+            return $query;
+        }
+
+        $ttl = max(1, (int) config('recommendation_ai.ttl_days', 14));
+
+        $query->where(function (Builder $query) use ($ttl): void {
+            $query->whereNull('ai_generated_at')
+                ->orWhere('ai_status', '!=', 'ok')
+                ->orWhere('ai_status', 'stale')
+                ->orWhere('ai_generated_at', '<', now()->subDays($ttl));
+        });
+
+        $query->where(function (Builder $query): void {
+            $query->whereNull('ai_next_retry_at')
+                ->orWhere('ai_next_retry_at', '<=', now());
+        });
+
+        return $query;
+    }
+
+    /**
+     * Balasan sintetis deterministik untuk mode `--stub`.
+     *
+     * @return array<string, mixed>
+     */
+    private function stubResponse(SponsorMatch $match): array
+    {
+        $seed = (int) sprintf('%u', crc32($match->idMatches.'|'.$match->idProposal.'|'.$match->company_user_id));
+
+        return [
+            'relevance' => 55 + ($seed % 41),
+            'confidence' => 0.7 + (($seed % 25) / 100),
+            'reasons' => [
+                'Ada irisan tema dan audiens yang masuk akal.',
+            ],
+            'opportunities' => [
+                'Kolaborasi konten bersama komunitas lokal.',
+            ],
+        ];
+    }
+}

@@ -1137,7 +1137,7 @@ async function extractFromPdf(): Promise<void> {
                             @input="onBudgetInput('budgetMin', $event)"
                         />
                         <p class="mt-0.5 text-[10px] text-gray-400">
-                            Pemisah ribuan otomatis, contoh 25.000.000
+                            Pemisah ribuan otomatis, misalnya 25.000.000
                         </p>
                         <InputError :message="errors.budgetMin" class="mt-1" />
                     </div>

@@ -5,7 +5,6 @@ namespace Database\Seeders;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
-use RuntimeException;
 
 /**
  * Seeder utama.
@@ -17,11 +16,14 @@ use RuntimeException;
  *   matches → trackingpipeline → offer → riviews →
  *   subscription → transaksi → data pendukung
  *
- * Sebelum mengisi, semua tabel domain DIKOSONGKAN lebih dulu supaya hasil
- * seed bersifat idempoten (dijalankan dua kali tidak menumpuk data).
+ * Sebelum mengisi, tabel domain dikosongkan HANYA bila belum ada data
+ * nyata (`data_origin=real`). Bila data nyata sudah ada, seeder menolak
+ * berjalan kecuali `--force` diberikan; dengan `--force`, yang dibersihkan
+ * hanya baris demo eksplisit (`data_origin=dummy`) dan data nyata tetap utuh.
  * Pengosongan dilakukan dengan urutan terbalik + FOREIGN_KEY_CHECKS
  * dimatikan selama proses, sehingga tidak terhalang aturan RESTRICT.
- * Pengosongan hanya terjadi bila APP_ENV=local/testing DAN ALLOW_DEMO_SEED=true.
+ * Environment yang diizinkan: local, testing, staging, dengan
+ * ALLOW_DEMO_SEED=true. Production selalu ditolak.
  */
 class DatabaseSeeder extends Seeder
 {
@@ -51,20 +53,17 @@ class DatabaseSeeder extends Seeder
 
     public function run(): void
     {
-        $environment = (string) config('app.env');
-        $allowDemoSeed = filter_var(getenv('ALLOW_DEMO_SEED') ?: false, FILTER_VALIDATE_BOOL);
+        $guard = new DemoSeedGuard;
+        $guard->assertEnvironment();
 
-        if (! in_array($environment, ['local', 'testing'], true) || ! $allowDemoSeed) {
-            throw new RuntimeException(
-                'DatabaseSeeder menolak dijalankan. Data contoh hanya boleh di-seed bila '
-                .'APP_ENV=local atau APP_ENV=testing DAN ALLOW_DEMO_SEED=true. '
-                ."Environment saat ini: {$environment}. Jangan pernah menjalankan "
-                .'`php artisan db:seed` tanpa `--class` pada database produksi/asli: '
-                .'perintah itu mengosongkan tabel domain sebelum mengisi data contoh.'
-            );
+        $force = $guard->forceRequested($this->command);
+
+        if ($guard->hasRealData()) {
+            $guard->assertSafeToSeed($force);
+            $guard->purgeDemoData();
+        } else {
+            $this->clearDomainTables();
         }
-
-        $this->clearDomainTables();
 
         $this->call([
             KategoriSeeder::class,
