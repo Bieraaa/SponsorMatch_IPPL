@@ -15,19 +15,29 @@ class RecommendationAiRateLimiter
 {
     public function assertAllowed(int $accountId): void
     {
-        $this->assertGlobalDaily();
-
-        $limit = max(1, (int) config('recommendation_ai.rate_limit.per_account_daily', 50));
-        $key = 'ai-recommendation:account:'.$accountId.':'.now()->toDateString();
+        $globalLimit = max(1, (int) config('recommendation_ai.rate_limit.global_daily', 500));
+        $accountLimit = max(1, (int) config('recommendation_ai.rate_limit.per_account_daily', 50));
+        $today = now()->toDateString();
         $ttl = $this->secondsUntilEndOfDay();
 
-        Cache::add($key, 0, $ttl);
+        $globalKey = 'ai-recommendation:global:'.$today;
+        $accountKey = 'ai-recommendation:account:'.$accountId.':'.$today;
 
-        if ((int) Cache::get($key, 0) >= $limit) {
+        Cache::add($globalKey, 0, $ttl);
+        Cache::add($accountKey, 0, $ttl);
+
+        if ((int) Cache::get($globalKey, 0) >= $globalLimit) {
+            throw new RuntimeException('RATE_LIMIT_GLOBAL');
+        }
+
+        if ((int) Cache::get($accountKey, 0) >= $accountLimit) {
             throw new RuntimeException('RATE_LIMIT_ACCOUNT');
         }
 
-        Cache::increment($key);
+        // Kedua batas lolos — baru catat pemakaian agar penolakan per-akun tidak
+        // ikut memotong kuota global harian.
+        Cache::increment($globalKey);
+        Cache::increment($accountKey);
     }
 
     public function remainingForAccount(int $accountId): int
@@ -38,19 +48,12 @@ class RecommendationAiRateLimiter
         return max(0, $limit - $used);
     }
 
-    private function assertGlobalDaily(): void
+    public function remainingGlobal(): int
     {
         $limit = max(1, (int) config('recommendation_ai.rate_limit.global_daily', 500));
-        $key = 'ai-recommendation:global:'.now()->toDateString();
-        $ttl = $this->secondsUntilEndOfDay();
+        $used = (int) Cache::get('ai-recommendation:global:'.now()->toDateString(), 0);
 
-        Cache::add($key, 0, $ttl);
-
-        if ((int) Cache::get($key, 0) >= $limit) {
-            throw new RuntimeException('RATE_LIMIT_GLOBAL');
-        }
-
-        Cache::increment($key);
+        return max(0, $limit - $used);
     }
 
     private function secondsUntilEndOfDay(): int

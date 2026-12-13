@@ -252,6 +252,27 @@ Anggap kualitas penilaian **belum membedakan kandidat** bila salah satu terjadi 
 
 ---
 
+## 8b. Profil Free Tier (Batas Harian Gemini)
+
+Pada proyek Google AI Studio tingkat gratis (_Free Tier_), `gemini-3.8-flash` teramati memiliki batas **20 request per hari** (`generate_content_free_tier_requests`). Untuk mencegah habisnya kuota dalam satu kali eksekusi batch:
+
+```powershell
+$env:GEMINI_RECOMMENDATION_TIMEOUT = '35'
+$env:AI_RECOMMENDATION_THINKING_LEVEL = 'low'
+$env:AI_RECOMMENDATION_BATCH = '5'
+$env:AI_RECOMMENDATION_SCHEDULE_MINUTES = '30'
+$env:AI_RECOMMENDATION_GLOBAL_DAILY = '18'
+```
+
+Hal penting yang perlu diperhatikan pada Profil Free Tier:
+
+- **Batas aman jadwal**: dengan `SCHEDULE_MINUTES=30` (`1.800` detik) dan `TIMEOUT=35` detik, batas aman adalah `floor(1800 * 0.8 / 35) = 41` baris/batch (`BATCH=5` jauh di bawah batas aman).
+- **Timeout ikut dihitung kuota**: request yang gagal `TIMEOUT` (`cURL error 28`) di sisi klien tetap bisa diterima dan dihitung oleh server Google terhadap kuota harian.
+- **Reset harian**: kuota Free Tier direset harian; waktu reset pastinya (zona waktu/jam persis) **perlu verifikasi langsung di dashboard Google AI Studio** (`https://ai.dev/rate-limit`).
+- **Rem lokal harian**: `AI_RECOMMENDATION_GLOBAL_DAILY=18` menahan panggilan dari sisi aplikasi sebelum menyentuh batas keras 20/hari di Google, dan _circuit-breaker_ batch akan langsung menghentikan loop bila Google tetap mengembalikan `429 QUOTA` atau `403 AUTH`.
+
+---
+
 ## 9. Yang Harus Dikirim Balik ke Reviewer
 
 Kirim ringkasan berikut (tanpa API key, tanpa isi `.env`, dan tanpa data pribadi apa pun):

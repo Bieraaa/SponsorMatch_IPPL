@@ -136,7 +136,57 @@ class RecommendationAiField
             return null;
         }
 
-        return mb_substr($text, 0, max(1, $maxChars));
+        return mb_substr($text, 0, max(1, $maxChars), 'UTF-8');
+    }
+
+    /**
+     * Potong teks panjang pada batas kalimat atau batas kata dengan elipsis "…"
+     * agar tidak terpotong di tengah kata. Teks yang sudah memenuhi batas tidak
+     * diubah, dan operasi aman untuk karakter multibyte UTF-8.
+     */
+    public function truncateText(string $text, int $maxChars): string
+    {
+        $maxChars = max(1, $maxChars);
+
+        if (mb_strlen($text, 'UTF-8') <= $maxChars) {
+            return $text;
+        }
+
+        if ($maxChars === 1) {
+            return '…';
+        }
+
+        $budget = $maxChars - 1;
+        $candidate = mb_substr($text, 0, $budget, 'UTF-8');
+        $nextChar = mb_substr($text, $budget, 1, 'UTF-8');
+
+        // Jika karakter persis setelah batas adalah spasi, potongan sudah berada
+        // tepat di akhir kata utuh.
+        if (preg_match('/^\s$/u', $nextChar) === 1) {
+            $trimmed = rtrim($candidate, " \t\n\r\0\x0B,;:-");
+
+            return ($trimmed !== '' ? $trimmed : rtrim($candidate)).'…';
+        }
+
+        // Utamakan akhir kalimat utuh bila berada pada paruh akhir jendela teks.
+        $minSentenceLen = (int) floor($budget * 0.6);
+        if (preg_match('/^(.*[.!?])(?:\s+|$)/us', $candidate, $sentenceMatch) === 1) {
+            $sentencePart = rtrim($sentenceMatch[1]);
+            if (mb_strlen($sentencePart, 'UTF-8') >= $minSentenceLen) {
+                return $sentencePart.'…';
+            }
+        }
+
+        // Mundur ke batas spasi terakhir agar tidak memotong di tengah kata.
+        if (preg_match('/^(.*)\s+\S*$/us', $candidate, $wordMatch) === 1) {
+            $wordPart = rtrim($wordMatch[1], " \t\n\r\0\x0B,;:-");
+            if ($wordPart !== '') {
+                return $wordPart.'…';
+            }
+        }
+
+        // Fallback aman untuk satu kata/token tanpa spasi sama sekali.
+        return rtrim($candidate).'…';
     }
 
     /**
@@ -202,9 +252,15 @@ class RecommendationAiField
                 continue;
             }
 
-            $clean = $this->text($item, $maxChars);
+            $clean = $this->text($item, max($maxChars * 4, 2000));
 
-            if ($clean === null || in_array($clean, $items, true)) {
+            if ($clean === null) {
+                continue;
+            }
+
+            $clean = $this->truncateText($clean, $maxChars);
+
+            if (in_array($clean, $items, true)) {
                 continue;
             }
 

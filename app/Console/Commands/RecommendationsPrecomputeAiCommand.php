@@ -7,6 +7,7 @@ use App\Services\RecommendationAiService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 
 /**
@@ -15,13 +16,13 @@ use InvalidArgumentException;
  * PERHITUNGAN JADWAL
  * ------------------
  * Satu panggilan Gemini dapat memakan waktu sampai `timeout_seconds`
- * (default 20 detik). Agar satu batch selesai sebelum cron berikutnya:
+ * (default 35 detik). Agar satu batch selesai sebelum cron berikutnya:
  *
  *     batas_aman = floor(interval_detik * 0.8 / timeout_detik)
  *     limit      = min(limit_config, batas_aman)
  *
- * Contoh default: interval 10 menit = 600 detik, timeout 20 detik →
- * floor(600 * 0.8 / 20) = 24, sehingga `limit` efektif 20 (batch config).
+ * Contoh default: interval 10 menit = 600 detik, timeout 35 detik →
+ * floor(600 * 0.8 / 35) = 13, sehingga `limit` efektif 10 (batch config).
  * Sisa 20% interval menjadi margin untuk I/O database dan refresh slot.
  *
  * Perintah ini memasang `Http::preventStrayRequests()` HANYA bila `--stub`
@@ -74,11 +75,11 @@ class RecommendationsPrecomputeAiCommand extends Command
         }
 
         $policy = $service->policy();
-        $timeout = max(5, (int) config('recommendation_ai.timeout_seconds', 20));
+        $timeout = max(5, (int) config('recommendation_ai.timeout_seconds', 35));
         $intervalMinutes = max(5, (int) config('recommendation_ai.schedule.interval_minutes', 10));
         $intervalSeconds = $intervalMinutes * 60;
         $safeLimit = max(1, (int) floor(($intervalSeconds * 0.8) / $timeout));
-        $configuredBatch = max(1, (int) config('recommendation_ai.limits.batch', 20));
+        $configuredBatch = max(1, (int) config('recommendation_ai.limits.batch', 10));
         $requested = $this->option('limit');
         $limit = is_numeric($requested) ? max(1, (int) $requested) : min($configuredBatch, $safeLimit);
 
@@ -134,14 +135,20 @@ class RecommendationsPrecomputeAiCommand extends Command
         $rows = $query->orderBy('idMatches')->limit($limit)->get();
         $counts = [];
         $owners = [];
+        $processed = 0;
+        $circuitBreakerCode = null;
 
-        $this->withProgressBar($rows, function (SponsorMatch $match) use ($service, &$counts, &$owners): void {
+        $bar = $this->output->createProgressBar($rows->count());
+        $bar->start();
+
+        foreach ($rows as $match) {
             $result = $service->precompute(
                 $match,
                 (bool) $this->option('force'),
-                $this->option('stub') ? $this->stubResponse($match) : null,
+                $isStub ? $this->stubResponse($match) : null,
             );
 
+            $processed++;
             $status = $result['status'];
             $counts[$status] = ($counts[$status] ?? 0) + 1;
 
@@ -151,9 +158,33 @@ class RecommendationsPrecomputeAiCommand extends Command
             if (is_int($ownerId) && is_string($resultDirection)) {
                 $owners[$resultDirection.':'.$ownerId] = [$resultDirection, $ownerId];
             }
-        });
 
+            $bar->advance();
+
+            // Circuit-breaker: hentikan batch segera saat QUOTA atau AUTH agar
+            // baris tersisa tidak ikut gagal/retry sia-sia. TIMEOUT tidak memicu henti.
+            $errorCode = $result['error'] ?? null;
+            if (is_string($errorCode) && in_array($errorCode, ['QUOTA', 'AUTH'], true)) {
+                $circuitBreakerCode = $errorCode;
+                break;
+            }
+        }
+
+        $bar->finish();
         $this->newLine(2);
+
+        if ($circuitBreakerCode !== null) {
+            $unprocessedInBatch = max(0, $rows->count() - $processed);
+            $warningMessage = "Circuit-breaker aktif ({$circuitBreakerCode}): batch dihentikan setelah {$processed} baris diproses; "
+                ."{$unprocessedInBatch} baris tersisa dalam batch dibiarkan apa adanya tanpa ditandai error.";
+
+            $this->warn($warningMessage);
+            Log::warning('Batch precompute AI dihentikan oleh circuit-breaker.', [
+                'error_code' => $circuitBreakerCode,
+                'processed' => $processed,
+                'unprocessed_in_batch' => $unprocessedInBatch,
+            ]);
+        }
 
         $summary = collect($counts)
             ->map(fn (int $count, string $status): array => [$status, (string) $count])
@@ -172,10 +203,10 @@ class RecommendationsPrecomputeAiCommand extends Command
             $exploration += $service->refreshExplorationSlots($ownerDirection, $ownerId);
         }
 
-        $this->info('Selesai: '.$rows->count().' baris diproses, '.$exploration.' kandidat eksplorasi ditempatkan.');
+        $this->info('Selesai: '.$processed.' baris diproses, '.$exploration.' kandidat eksplorasi ditempatkan.');
 
-        if ($total > $rows->count()) {
-            $this->line('Masih ada '.($total - $rows->count()).' baris menunggu; jalankan lagi pada jadwal berikutnya.');
+        if ($total > $processed) {
+            $this->line('Masih ada '.($total - $processed).' baris menunggu; jalankan lagi pada jadwal berikutnya.');
         }
 
         return self::SUCCESS;

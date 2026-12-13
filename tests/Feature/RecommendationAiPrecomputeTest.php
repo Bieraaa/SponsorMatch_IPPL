@@ -8,9 +8,11 @@ use App\Models\Proposal;
 use App\Models\SponsorMatch;
 use App\Models\User;
 use App\Services\GeminiClient;
+use App\Services\RecommendationAiField;
 use App\Services\RecommendationAiRateLimiter;
 use App\Services\RecommendationAiService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -996,6 +998,284 @@ class RecommendationAiPrecomputeTest extends TestCase
         $this->assertStringContainsString('[REDACTED]', $logged['context']['google_message']);
         $this->assertStringNotContainsString($secretKey, $logged['context']['google_message']);
         $this->assertStringNotContainsString($secretKey, json_encode($logged));
+    }
+
+    public function test_circuit_breaker_stops_batch_immediately_on_quota_and_leaves_remaining_rows_untouched(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-dummy-key-not-real',
+            'services.gemini.endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'services.gemini.verify_ssl' => true,
+            'recommendation_ai.model' => 'gemini-3.8-flash',
+            'recommendation_ai.thinking_level' => 'low',
+        ]);
+
+        [$p1, $c1] = $this->dummyPair();
+        [$p2, $c2] = $this->dummyPair();
+        [$p3, $c3] = $this->dummyPair();
+        $m1 = $this->matchFor($p1, $c1, 80);
+        $m2 = $this->matchFor($p2, $c2, 75);
+        $m3 = $this->matchFor($p3, $c3, 70);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent' => Http::response([
+                'error' => [
+                    'code' => 429,
+                    'status' => 'RESOURCE_EXHAUSTED',
+                    'message' => 'Daily free tier limit reached.',
+                ],
+            ], 429),
+        ]);
+
+        $breakerLogged = false;
+        Log::shouldReceive('warning')
+            ->atLeast()->once()
+            ->withArgs(function (string $message, array $context = []) use (&$breakerLogged): bool {
+                if (str_contains($message, 'circuit-breaker') && ($context['error_code'] ?? null) === 'QUOTA') {
+                    $breakerLogged = true;
+                }
+
+                return true;
+            });
+
+        $exit = Artisan::call('recommendations:precompute-ai', ['--limit' => 3]);
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit);
+        Http::assertSentCount(1);
+        $this->assertTrue($breakerLogged);
+        $this->assertStringContainsString('Circuit-breaker aktif (QUOTA)', $output);
+
+        $m1->refresh();
+        $m2->refresh();
+        $m3->refresh();
+
+        $this->assertSame('error', $m1->ai_status);
+        $this->assertSame('QUOTA', $m1->ai_error);
+        $this->assertSame('pending', $m2->ai_status);
+        $this->assertNull($m2->ai_error);
+        $this->assertNull($m2->ai_next_retry_at);
+        $this->assertSame('pending', $m3->ai_status);
+        $this->assertNull($m3->ai_error);
+        $this->assertNull($m3->ai_next_retry_at);
+    }
+
+    public function test_circuit_breaker_stops_batch_immediately_on_auth_and_leaves_remaining_rows_untouched(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-dummy-key-not-real',
+            'services.gemini.endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'services.gemini.verify_ssl' => true,
+            'recommendation_ai.model' => 'gemini-3.8-flash',
+            'recommendation_ai.thinking_level' => 'low',
+        ]);
+
+        [$p1, $c1] = $this->dummyPair();
+        [$p2, $c2] = $this->dummyPair();
+        [$p3, $c3] = $this->dummyPair();
+        $m1 = $this->matchFor($p1, $c1, 80);
+        $m2 = $this->matchFor($p2, $c2, 75);
+        $m3 = $this->matchFor($p3, $c3, 70);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent' => Http::response([
+                'error' => [
+                    'code' => 403,
+                    'status' => 'PERMISSION_DENIED',
+                    'message' => 'Project unavailable.',
+                ],
+            ], 403),
+        ]);
+
+        $breakerLogged = false;
+        Log::shouldReceive('warning')
+            ->atLeast()->once()
+            ->withArgs(function (string $message, array $context = []) use (&$breakerLogged): bool {
+                if (str_contains($message, 'circuit-breaker') && ($context['error_code'] ?? null) === 'AUTH') {
+                    $breakerLogged = true;
+                }
+
+                return true;
+            });
+
+        $exit = Artisan::call('recommendations:precompute-ai', ['--limit' => 3]);
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit);
+        Http::assertSentCount(1);
+        $this->assertTrue($breakerLogged);
+        $this->assertStringContainsString('Circuit-breaker aktif (AUTH)', $output);
+
+        $m1->refresh();
+        $m2->refresh();
+        $m3->refresh();
+
+        $this->assertSame('error', $m1->ai_status);
+        $this->assertSame('AUTH', $m1->ai_error);
+        $this->assertSame('pending', $m2->ai_status);
+        $this->assertNull($m2->ai_error);
+        $this->assertNull($m2->ai_next_retry_at);
+        $this->assertSame('pending', $m3->ai_status);
+        $this->assertNull($m3->ai_error);
+        $this->assertNull($m3->ai_next_retry_at);
+    }
+
+    public function test_timeout_does_not_trigger_circuit_breaker_and_continues_remaining_rows(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-dummy-key-not-real',
+            'services.gemini.endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'services.gemini.verify_ssl' => true,
+            'recommendation_ai.model' => 'gemini-3.8-flash',
+            'recommendation_ai.thinking_level' => 'low',
+        ]);
+
+        [$p1, $c1] = $this->dummyPair();
+        [$p2, $c2] = $this->dummyPair();
+        [$p3, $c3] = $this->dummyPair();
+        $m1 = $this->matchFor($p1, $c1, 80);
+        $m2 = $this->matchFor($p2, $c2, 75);
+        $m3 = $this->matchFor($p3, $c3, 70);
+
+        $attempt = 0;
+        Http::fake(function () use (&$attempt) {
+            $attempt++;
+
+            if ($attempt === 1) {
+                throw new ConnectionException('cURL error 28: Operation timed out');
+            }
+
+            return Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [['text' => json_encode($this->validResponse())]]],
+                ]],
+                'modelVersion' => 'gemini-3.8-flash',
+            ], 200);
+        });
+
+        $exit = Artisan::call('recommendations:precompute-ai', ['--limit' => 3]);
+        $output = Artisan::output();
+
+        $this->assertSame(0, $exit);
+        // Percobaan 1 melempar ConnectionException (tidak tercatat sebagai respons selesai),
+        // percobaan 2 dan 3 tetap dijalankan dan selesai 200 OK.
+        $this->assertSame(3, $attempt);
+        Http::assertSentCount(2);
+        $this->assertStringNotContainsString('Circuit-breaker aktif', $output);
+
+        $m1->refresh();
+        $m2->refresh();
+        $m3->refresh();
+
+        $this->assertSame('error', $m1->ai_status);
+        $this->assertSame('TIMEOUT', $m1->ai_error);
+        $this->assertSame('ok', $m2->ai_status);
+        $this->assertSame('ok', $m3->ai_status);
+    }
+
+    public function test_reason_truncation_respects_word_boundaries_preserves_short_text_and_handles_multibyte(): void
+    {
+        $fields = new RecommendationAiField;
+
+        // 1. Teks pendek tidak berubah dan tidak diberi elipsis.
+        $short = 'Tema acara selaras dengan target pasar sponsor.';
+        $this->assertSame($short, $fields->truncateText($short, 200));
+
+        // 2. Teks panjang dipotong pada batas kata dengan elipsis "…", bukan di tengah kata.
+        $long = 'Meskipun perusahaan menyertakan Musik & Konser dalam kategori minat, keterkaitan fungsional produk beton pracetak dengan festival musik sangat rendah sekali.';
+        $truncated = $fields->truncateText($long, 90);
+        $this->assertLessThanOrEqual(90, mb_strlen($truncated, 'UTF-8'));
+        $this->assertStringEndsWith('…', $truncated);
+        $withoutEllipsis = mb_substr($truncated, 0, -1, 'UTF-8');
+        $this->assertStringStartsWith($withoutEllipsis.' ', $long);
+
+        // 3. Teks multibyte UTF-8 (kutipan tipografi, aksen, emoji) tetap valid dan tidak memotong karakter/kata.
+        $multi = 'Kolaborasi “Kafé Nusantara” — sinergi ékosistem kreatif & komunitas 🎉 untuk memperluas jangkauan generasi muda secara berkelanjutan.';
+        $multiTrunc = $fields->truncateText($multi, 75);
+        $this->assertTrue(mb_check_encoding($multiTrunc, 'UTF-8'));
+        $this->assertLessThanOrEqual(75, mb_strlen($multiTrunc, 'UTF-8'));
+        $this->assertStringEndsWith('…', $multiTrunc);
+        $multiPrefix = mb_substr($multiTrunc, 0, -1, 'UTF-8');
+        $this->assertStringStartsWith($multiPrefix.' ', $multi);
+
+        // 4. Prompt mencantumkan batas panjang tiap alasan dan default max_reason_chars = 200.
+        $this->assertSame(200, (int) config('recommendation_ai.limits.max_reason_chars'));
+        [$proposal, $company] = $this->dummyPair();
+        $match = $this->matchFor($proposal, $company, 75);
+        $preview = app(RecommendationAiService::class)->previewPayloadAndPrompt($match);
+        $this->assertIsArray($preview);
+        $this->assertStringContainsString('180 karakter', $preview['prompt']);
+        $this->assertStringContainsString('200 karakter', $preview['prompt']);
+    }
+
+    public function test_global_daily_rate_limit_blocks_real_http_calls_across_accounts(): void
+    {
+        Cache::flush();
+
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-dummy-key-not-real',
+            'services.gemini.endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'services.gemini.verify_ssl' => true,
+            'recommendation_ai.model' => 'gemini-3.8-flash',
+            'recommendation_ai.thinking_level' => 'low',
+            'recommendation_ai.rate_limit.per_account_daily' => 10,
+            'recommendation_ai.rate_limit.global_daily' => 2,
+        ]);
+
+        [$p1, $c1] = $this->dummyPair();
+        [$p2, $c2] = $this->dummyPair();
+        [$p3, $c3] = $this->dummyPair();
+        $m1 = $this->matchFor($p1, $c1, 80);
+        $m2 = $this->matchFor($p2, $c2, 75);
+        $m3 = $this->matchFor($p3, $c3, 70);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [['text' => json_encode($this->validResponse())]]],
+                ]],
+                'modelVersion' => 'gemini-3.8-flash',
+            ], 200),
+        ]);
+
+        $exit = Artisan::call('recommendations:precompute-ai', ['--limit' => 5]);
+        $this->assertSame(0, $exit);
+
+        // Hanya 2 panggilan HTTP nyata yang dikirim sesuai AI_RECOMMENDATION_GLOBAL_DAILY=2.
+        Http::assertSentCount(2);
+
+        $m1->refresh();
+        $m2->refresh();
+        $m3->refresh();
+
+        $this->assertSame('ok', $m1->ai_status);
+        $this->assertSame('ok', $m2->ai_status);
+        $this->assertSame('error', $m3->ai_status);
+        $this->assertSame('RATE_LIMIT_GLOBAL', $m3->ai_error);
+        $this->assertSame(0, app(RecommendationAiRateLimiter::class)->remainingGlobal());
+
+        // Penolakan per-akun tidak boleh mengurangi sisa kuota global harian.
+        Cache::flush();
+        config([
+            'recommendation_ai.rate_limit.per_account_daily' => 1,
+            'recommendation_ai.rate_limit.global_daily' => 5,
+        ]);
+        $limiter = app(RecommendationAiRateLimiter::class);
+        $limiter->assertAllowed(99);
+        $this->assertSame(4, $limiter->remainingGlobal());
+
+        try {
+            $limiter->assertAllowed(99);
+            $this->fail('Seharusnya ditolak oleh RATE_LIMIT_ACCOUNT.');
+        } catch (RuntimeException $exception) {
+            $this->assertSame('RATE_LIMIT_ACCOUNT', $exception->getMessage());
+        }
+
+        $this->assertSame(4, $limiter->remainingGlobal());
     }
 
     /**

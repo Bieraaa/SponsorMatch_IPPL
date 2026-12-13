@@ -58,7 +58,9 @@ return [
     'thinking_level' => $thinkingLevel === '' ? null : $thinkingLevel,
 
     // Skor semantik tidak boleh menggantung halaman/cron terlalu lama.
-    'timeout_seconds' => max(5, (int) env('GEMINI_RECOMMENDATION_TIMEOUT', 20)),
+    // Disesuaikan dari data latensi C4 (thinkingLevel=low): 35s memberi margin
+    // di atas ekor > 20s dengan batas aman floor(600 * 0.8 / 35) = 13.
+    'timeout_seconds' => max(5, (int) env('GEMINI_RECOMMENDATION_TIMEOUT', 35)),
 
     // Bonus dihitung dari (relevance - 50) / 50 * max_bonus.
     // Nilai 15 berarti rentang -15..+15, bukan bobot 50:50.
@@ -73,11 +75,11 @@ return [
     'prompt_version' => (string) env('AI_RECOMMENDATION_PROMPT_VERSION', '1.0'),
 
     'limits' => [
-        'batch' => max(1, (int) env('AI_RECOMMENDATION_BATCH', 20)),
+        'batch' => max(1, (int) env('AI_RECOMMENDATION_BATCH', 10)),
         'max_input_chars' => max(500, (int) env('AI_RECOMMENDATION_MAX_INPUT_CHARS', 6000)),
         'max_reasons' => 3,
         'max_opportunities' => 3,
-        'max_reason_chars' => 140,
+        'max_reason_chars' => 200,
         'max_opportunity_chars' => 160,
     ],
 

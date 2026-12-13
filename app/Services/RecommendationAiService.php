@@ -187,7 +187,7 @@ class RecommendationAiService
             'ai_final_score' => $finalScore,
             'ai_reason' => $validated['reasons'] === []
                 ? null
-                : mb_substr(implode(' ', $validated['reasons']), 0, 500),
+                : $this->fields->truncateText(implode(' ', $validated['reasons']), 500),
             'ai_opportunities' => $validated['opportunities'],
             'ai_model' => $recordedModel,
             'ai_prompt_version' => (string) config('recommendation_ai.prompt_version', '1.0'),
@@ -417,7 +417,7 @@ class RecommendationAiService
 
         $maxReasons = max(0, (int) config('recommendation_ai.limits.max_reasons', 3));
         $maxOpportunities = max(0, (int) config('recommendation_ai.limits.max_opportunities', 3));
-        $maxReasonChars = max(1, (int) config('recommendation_ai.limits.max_reason_chars', 140));
+        $maxReasonChars = max(1, (int) config('recommendation_ai.limits.max_reason_chars', 200));
         $maxOpportunityChars = max(1, (int) config('recommendation_ai.limits.max_opportunity_chars', 160));
 
         return [
@@ -605,6 +605,9 @@ class RecommendationAiService
             $json,
         );
 
+        $maxReasonChars = max(1, (int) config('recommendation_ai.limits.max_reason_chars', 200));
+        $targetReasonChars = max(80, $maxReasonChars - 20);
+
         return <<<PROMPT
 Nilai relevansi semantik antara proposal event dan perusahaan sponsor berikut.
 
@@ -617,7 +620,7 @@ ATURAN WAJIB:
 - Jangan menyimpulkan atau menyebut data pribadi. Jangan mengarang fakta.
 - relevance: bilangan bulat 0..100. 50 = netral, 100 = sangat relevan.
 - confidence: bilangan 0..1.
-- reasons: maksimal 3 kalimat singkat berbahasa Indonesia.
+- reasons: maksimal 3 kalimat singkat berbahasa Indonesia, masing-masing utuh dan maksimal {$targetReasonChars} karakter (batas keras {$maxReasonChars} karakter).
 - opportunities: maksimal 3 peluang kolaborasi non-obvious dan konkret.
 - Balas JSON saja sesuai skema. Jangan menambahkan field lain.
 
