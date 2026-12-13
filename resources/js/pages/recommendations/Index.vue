@@ -3,6 +3,7 @@ import { Head, Link, router } from '@inertiajs/vue3';
 import {
     AlertCircle,
     CheckCircle2,
+    Crown,
     FileText,
     Loader2,
     RefreshCw,
@@ -19,6 +20,7 @@ import { index as recommendationsIndex } from '@/routes/recommendations';
 import { refresh as refreshRecommendationsRoute } from '@/routes/recommendations';
 import type {
     ProposalOption,
+    RecommendationScope,
     RecommendationStatus,
     RecommendationItem,
     RecommendationPagination,
@@ -39,6 +41,7 @@ const props = defineProps<{
     proposals: ProposalOption[];
     selectedProposalId: number | null;
     recommendations: RecommendationPagination;
+    recommendation_scope?: RecommendationScope;
     recommendation_status: RecommendationStatus;
 }>();
 
@@ -481,6 +484,37 @@ function openBulkSend(): void {
                         :to="recommendations.to"
                         @change="changePage"
                     />
+
+                    <div
+                        v-if="recommendation_scope?.has_more_for_premium"
+                        class="mt-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <div class="min-w-0">
+                            <p
+                                class="flex items-center gap-1.5 text-sm font-semibold text-amber-950"
+                            >
+                                <Crown class="size-4 shrink-0 text-amber-600" />
+                                Tampilkan lebih banyak dengan Premium
+                            </p>
+                            <p
+                                class="mt-1 text-xs leading-relaxed text-amber-900/80"
+                            >
+                                Paket Reguler menampilkan
+                                {{ recommendations.total }} rekomendasi teratas
+                                dari
+                                {{ recommendation_scope.total_available }}
+                                perusahaan cocok yang tersedia. Upgrade ke
+                                Premium untuk membuka seluruh rekomendasi.
+                            </p>
+                        </div>
+                        <Link
+                            href="/billing"
+                            class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-sm-navy px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-sm-card"
+                        >
+                            <Crown class="size-3.5 text-sm-amber" />
+                            Upgrade ke Premium
+                        </Link>
+                    </div>
                 </template>
 
                 <!-- Banner premium: paling bawah, setelah rekomendasi -->

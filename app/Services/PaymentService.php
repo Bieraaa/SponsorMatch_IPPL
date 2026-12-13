@@ -169,7 +169,15 @@ class PaymentService
 
         $this->midtrans->assertConfigured();
 
-        $status = $this->midtrans->getStatus((string) $payment->external_id);
+        try {
+            $status = $this->midtrans->getStatus((string) $payment->external_id);
+        } catch (MidtransRequestException $exception) {
+            $this->recordVerificationError($payment, $exception);
+
+            throw $exception;
+        }
+
+        $this->clearVerificationError($payment);
         $this->applyStatus($payment, $this->normalizeGatewayPayload($status), 'manual_check', $status);
 
         return $payment->fresh() ?? $payment;
@@ -196,7 +204,13 @@ class PaymentService
         // sengaja diabaikan (bukan kegagalan sementara), agar Midtrans tidak
         // mengulang notifikasi yang tidak dapat dipercaya.
         if ((bool) config('subscription.midtrans.verify_with_status_api', true)) {
-            $status = $this->midtrans->getStatus($orderId);
+            try {
+                $status = $this->midtrans->getStatus($orderId);
+            } catch (MidtransRequestException $exception) {
+                $this->recordVerificationError($payment, $exception);
+
+                throw $exception;
+            }
 
             if (! $this->statusApiConfirms($notification, $status)) {
                 Log::warning('Midtrans webhook diabaikan: status API tidak cocok.', [
@@ -205,6 +219,8 @@ class PaymentService
 
                 return null;
             }
+
+            $this->clearVerificationError($payment);
         }
 
         $this->applyStatus($payment, $notification, 'webhook', $payload);
@@ -320,6 +336,8 @@ class PaymentService
                 if ($locked->status !== 'failed') {
                     $locked->update([
                         'status' => 'failed',
+                        'verification_error_at' => null,
+                        'verification_error_code' => null,
                         'payload' => ['error' => 'amount_or_currency_mismatch'],
                     ]);
                     $this->notifyProblem($locked, expired: false);
@@ -370,6 +388,8 @@ class PaymentService
                 $locked->update([
                     'status' => 'paid',
                     'paid_at' => now(),
+                    'verification_error_at' => null,
+                    'verification_error_code' => null,
                     'subscription_id' => $subscription->id,
                     'midtrans_transaction_id' => $gateway['transaction_id'] ?? $locked->midtrans_transaction_id,
                     'payload' => ['paid_status' => $transactionStatus],
@@ -389,7 +409,11 @@ class PaymentService
                     return;
                 }
 
-                $locked->update(['status' => 'expired']);
+                $locked->update([
+                    'status' => 'expired',
+                    'verification_error_at' => null,
+                    'verification_error_code' => null,
+                ]);
                 $this->notifyProblem($locked, expired: true);
 
                 return;
@@ -400,10 +424,44 @@ class PaymentService
                     return;
                 }
 
-                $locked->update(['status' => 'failed']);
+                $locked->update([
+                    'status' => 'failed',
+                    'verification_error_at' => null,
+                    'verification_error_code' => null,
+                ]);
                 $this->notifyProblem($locked, expired: false);
             }
         });
+    }
+
+    /**
+     * Catat penanda aditif saat Status API Midtrans gagal (mis. HTTP 403/5xx).
+     * Hanya menyimpan timestamp + kode pendek, TIDAK pernah menyimpan respons
+     * mentah gateway dan TIDAK mengaktifkan Premium.
+     */
+    private function recordVerificationError(Payment $payment, MidtransRequestException $exception): void
+    {
+        Payment::query()
+            ->whereKey($payment->id)
+            ->where('status', 'pending')
+            ->update([
+                'verification_error_at' => now(),
+                'verification_error_code' => $exception->verificationErrorCode(),
+            ]);
+    }
+
+    /**
+     * Bersihkan penanda gagal verifikasi saat Status API berhasil merespons.
+     */
+    private function clearVerificationError(Payment $payment): void
+    {
+        Payment::query()
+            ->whereKey($payment->id)
+            ->whereNotNull('verification_error_at')
+            ->update([
+                'verification_error_at' => null,
+                'verification_error_code' => null,
+            ]);
     }
 
     /**

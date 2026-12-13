@@ -146,6 +146,21 @@ export type ProposalTimelineEntry = {
     at: string;
 };
 
+/** Satu entri perusahaan yang membuka proposal (khusus EO Premium, KF-5.3). */
+export type ProposalViewerItem = {
+    company_id: number;
+    name: string;
+    profile_url: string | null;
+    viewed_at: string | null;
+};
+
+/** Ringkasan perusahaan pembuka proposal. */
+export type ProposalViewersSummary = {
+    count: number;
+    locked: boolean;
+    items: ProposalViewerItem[];
+};
+
 /** Detail proposal lengkap untuk panel kanan. */
 export type ProposalDetail = {
     id: number;
@@ -191,6 +206,7 @@ export type ProposalDetail = {
         available: boolean;
     };
     timeline: ProposalTimelineEntry[];
+    viewers?: ProposalViewersSummary;
     /** Laporan realisation event sponsor (kalau sudah ada). */
     report: {
         description: string;

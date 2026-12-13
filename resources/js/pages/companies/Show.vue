@@ -12,6 +12,7 @@ import {
     Wallet,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
+import BookmarkButton from '@/components/bookmarks/BookmarkButton.vue';
 import CampaignCard from '@/components/company/CampaignCard.vue';
 import CampaignEmptyState from '@/components/company/CampaignEmptyState.vue';
 import CompanyProfileHeader from '@/components/company/CompanyProfileHeader.vue';
@@ -154,6 +155,13 @@ function openSendModal(): void {
 
             <div class="mt-4">
                 <CompanyProfileHeader :company="company" />
+            </div>
+
+            <div v-if="company.can_bookmark" class="mt-3 flex justify-end">
+                <BookmarkButton
+                    :target-user-id="company.id"
+                    :bookmarked="company.is_bookmarked"
+                />
             </div>
 
             <div

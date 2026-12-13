@@ -49,6 +49,7 @@ type Invoice = {
     provider: string;
     status: string;
     status_key: string;
+    verification_notice?: string | null;
     can_check: boolean;
     check_url: string;
     check_unavailable_message?: string | null;
@@ -473,8 +474,22 @@ function choosePlan(key: 'free' | 'premium'): void {
                                 <p class="text-xs font-semibold text-sm-navy">
                                     {{ rupiah(invoice.amount) }}
                                 </p>
-                                <p class="mt-0.5 text-[10px] text-sm-card/55">
+                                <p
+                                    class="mt-0.5 text-[10px]"
+                                    :class="
+                                        invoice.status_key ===
+                                        'awaiting_verification'
+                                            ? 'font-semibold text-amber-700'
+                                            : 'text-sm-card/55'
+                                    "
+                                >
                                     {{ invoice.status }}
+                                </p>
+                                <p
+                                    v-if="invoice.verification_notice"
+                                    class="mt-1 max-w-[240px] text-[10px] leading-relaxed text-amber-700/90"
+                                >
+                                    {{ invoice.verification_notice }}
                                 </p>
                                 <Link
                                     v-if="invoice.can_check"
@@ -483,7 +498,7 @@ function choosePlan(key: 'free' | 'premium'): void {
                                     as="button"
                                     class="mt-1 text-[10px] font-semibold text-sm-red hover:underline"
                                 >
-                                    Periksa status pembayaran
+                                    Cek status
                                 </Link>
                                 <p
                                     v-else-if="

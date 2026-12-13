@@ -12,6 +12,7 @@ use App\Models\User;
 use App\Services\CompanyMatchingService;
 use App\Services\RecommendationScoringService;
 use App\Services\SponsorMatchingService;
+use App\Services\SubscriptionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Tests\TestCase;
@@ -142,6 +143,7 @@ class RecommendationMatchingTest extends TestCase
         ]);
 
         $eo = User::factory()->create();
+        app(SubscriptionService::class)->grant($eo);
         $proposal = $this->makeProposal($eo);
 
         for ($i = 0; $i < 8; $i++) {

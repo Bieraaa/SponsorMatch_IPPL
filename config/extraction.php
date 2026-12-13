@@ -42,6 +42,11 @@ return [
 
     'rate_limit' => [
         'per_user' => (int) env('AI_EXTRACTION_PER_USER_PER_HOUR', 10),
+        // KF-2.1: akun Premium mendapat batas per pengguna lebih longgar
+        // (default 3x batas Reguler), bukan tanpa batas karena kuota global
+        // Gemini tetap terbatas dan berlaku untuk semua pengguna.
+        'premium_per_user_multiplier' => max(1, (int) env('AI_EXTRACTION_PREMIUM_MULTIPLIER', 3)),
+        'premium_per_user' => env('AI_EXTRACTION_PREMIUM_PER_USER_PER_HOUR'),
         'per_user_decay_seconds' => (int) env('AI_EXTRACTION_PER_USER_DECAY', 3600),
         'global_daily' => (int) env('AI_EXTRACTION_GLOBAL_DAILY', 200),
     ],

@@ -173,6 +173,8 @@ class BillingController extends Controller
      */
     private function freeFeatures(string $role): array
     {
+        $regularRecs = max(1, (int) config('subscription.recommendation_limits.regular', 5));
+
         if ($role === 'sponsor') {
             $offers = (int) config('subscription.free_limits.sponsor.offer_send', 3);
             $campaigns = (int) config('subscription.free_limits.sponsor.campaign_create', 3);
@@ -180,6 +182,7 @@ class BillingController extends Controller
             return [
                 'Profil perusahaan dan pencarian mitra',
                 $offers.' token penawaran dan '.$campaigns.' token campaign per minggu (terisi ulang setiap Senin)',
+                'Hingga '.$regularRecs.' rekomendasi event teratas',
                 'Terima/tolak penawaran tanpa batas',
                 'Riwayat kolaborasi dasar',
             ];
@@ -190,6 +193,7 @@ class BillingController extends Controller
         return [
             'Profil Event Organizer dan pencarian sponsor',
             $proposals.' token unggah proposal per minggu (terisi ulang setiap Senin)',
+            'Hingga '.$regularRecs.' rekomendasi sponsor teratas',
             'Terima/tolak penawaran tanpa batas',
             'Riwayat kolaborasi dasar',
         ];
@@ -200,10 +204,22 @@ class BillingController extends Controller
      */
     private function premiumFeatures(string $role): array
     {
+        $premiumRecs = max(
+            1,
+            (int) config(
+                'subscription.recommendation_limits.premium',
+                (int) config('recommendation.limits.max_candidates', 24),
+            ),
+        );
+        $extractionMultiplier = max(1, (int) config('extraction.rate_limit.premium_per_user_multiplier', 3));
+
         if ($role === 'sponsor') {
             return [
                 'Semua fitur Reguler',
                 'Penawaran dan campaign tanpa batas mingguan',
+                'Cakupan rekomendasi lebih luas (hingga '.$premiumRecs.' proposal)',
+                'Bookmark mitra potensial dengan catatan pribadi',
+                'Batas ekstraksi PDF lebih longgar ('.$extractionMultiplier.'x batas Reguler)',
                 'Badge Premium pada profil publik',
                 'Riwayat kolaborasi dan ulasan',
             ];
@@ -212,7 +228,11 @@ class BillingController extends Controller
         return [
             'Semua fitur Reguler',
             'Unggah proposal tanpa batas mingguan',
+            'Cakupan rekomendasi lebih luas (hingga '.$premiumRecs.' perusahaan)',
+            'Daftar perusahaan dan notifikasi saat proposal dibuka',
             'Negosiasi balik (counter offer)',
+            'Bookmark mitra potensial dengan catatan pribadi',
+            'Batas ekstraksi PDF lebih longgar ('.$extractionMultiplier.'x batas Reguler)',
             'Badge Premium pada profil publik',
             'Riwayat kolaborasi dan ulasan',
         ];
@@ -225,6 +245,7 @@ class BillingController extends Controller
     {
         $isMidtrans = $payment->provider === 'midtrans';
         $canCheck = $payment->status === 'pending' && $isMidtrans && filled($payment->external_id);
+        $awaitingVerification = $payment->isAwaitingVerification();
 
         return [
             'id' => $payment->id,
@@ -232,14 +253,19 @@ class BillingController extends Controller
             'date' => $payment->created_at?->format('d M Y') ?? '-',
             'amount' => (int) $payment->amount,
             'provider' => $payment->provider ?: 'xendit',
-            'status' => match ($payment->status) {
-                'paid' => 'Lunas',
-                'pending' => 'Menunggu pembayaran',
-                'expired' => 'Kedaluwarsa',
-                'failed' => 'Gagal',
-                default => ucfirst($payment->status),
-            },
-            'status_key' => $payment->status,
+            'status' => $awaitingVerification
+                ? 'Menunggu verifikasi pembayaran'
+                : match ($payment->status) {
+                    'paid' => 'Lunas',
+                    'pending' => 'Menunggu pembayaran',
+                    'expired' => 'Kedaluwarsa',
+                    'failed' => 'Gagal',
+                    default => ucfirst($payment->status),
+                },
+            'status_key' => $awaitingVerification ? 'awaiting_verification' : $payment->status,
+            'verification_notice' => $awaitingVerification
+                ? 'Verifikasi otomatis ke penyedia pembayaran belum berhasil. Klik "Cek status" beberapa saat lagi.'
+                : null,
             'can_check' => $canCheck,
             'check_url' => route('billing.payments.check', $payment),
             'check_unavailable_message' => $payment->status === 'pending' && ! $canCheck

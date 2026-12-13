@@ -23,9 +23,12 @@ const plans = [
         benefits: [
             'Semua fitur Reguler',
             'Unggah proposal tanpa batas mingguan',
+            'Cakupan rekomendasi sponsor lebih luas',
+            'Daftar perusahaan dan notifikasi saat proposal dibuka',
             'Negosiasi balik (counter offer)',
+            'Bookmark mitra potensial',
+            'Batas ekstraksi PDF lebih longgar',
             'Badge Premium pada profil publik',
-            'Riwayat kolaborasi dan ulasan',
         ],
     },
     {
@@ -37,6 +40,9 @@ const plans = [
         benefits: [
             'Semua fitur Reguler',
             'Penawaran dan campaign tanpa batas mingguan',
+            'Cakupan rekomendasi event lebih luas',
+            'Bookmark mitra potensial',
+            'Batas ekstraksi PDF lebih longgar',
             'Badge Premium pada profil publik',
             'Riwayat kolaborasi dan ulasan',
         ],

@@ -35,6 +35,8 @@ use Illuminate\Support\Carbon;
  * @property string|null $invoice_url
  * @property Carbon|null $expires_at
  * @property Carbon|null $paid_at
+ * @property Carbon|null $verification_error_at
+ * @property string|null $verification_error_code
  * @property array<string, mixed>|null $payload
  */
 #[Fillable([
@@ -56,6 +58,8 @@ use Illuminate\Support\Carbon;
     'invoice_url',
     'expires_at',
     'paid_at',
+    'verification_error_at',
+    'verification_error_code',
     'payload',
 ])]
 class Payment extends Model
@@ -71,8 +75,14 @@ class Payment extends Model
             'amount' => 'integer',
             'expires_at' => 'datetime',
             'paid_at' => 'datetime',
+            'verification_error_at' => 'datetime',
             'payload' => 'array',
         ];
+    }
+
+    public function isAwaitingVerification(): bool
+    {
+        return $this->status === 'pending' && $this->verification_error_at !== null;
     }
 
     /**

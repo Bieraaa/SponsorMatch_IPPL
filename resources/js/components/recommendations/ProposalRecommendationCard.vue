@@ -10,6 +10,7 @@ import {
     Megaphone,
 } from '@lucide/vue';
 import { computed } from 'vue';
+import BookmarkButton from '@/components/bookmarks/BookmarkButton.vue';
 import type { ProposalRecommendationItem } from '@/types/recommendation';
 
 /**
@@ -232,6 +233,12 @@ const budget = computed(() => {
         </div>
 
         <div class="mt-4 flex items-center gap-2">
+            <BookmarkButton
+                v-if="recommendation.eo_user_id"
+                :target-user-id="recommendation.eo_user_id"
+                :bookmarked="recommendation.is_bookmarked"
+                compact
+            />
             <button
                 type="button"
                 class="inline-flex h-9 flex-1 items-center justify-center gap-1.5 rounded-lg bg-sm-red px-3 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"

@@ -134,6 +134,26 @@ class SubscriptionService
     }
 
     /**
+     * Batas jumlah rekomendasi yang ditampilkan ke pengguna (KF-3.3).
+     * Diterapkan di backend setelah pemeringkatan dan penempatan slot
+     * eksplorasi AI agar posisi 4-5 tetap tampil untuk akun Reguler.
+     */
+    public function recommendationLimit(User $user): int
+    {
+        if ($this->isPremium($user)) {
+            return max(
+                1,
+                (int) config(
+                    'subscription.recommendation_limits.premium',
+                    (int) config('recommendation.limits.max_candidates', 24),
+                ),
+            );
+        }
+
+        return max(1, (int) config('subscription.recommendation_limits.regular', 5));
+    }
+
+    /**
      * Zona waktu acuan periode token mingguan (default Asia/Jakarta).
      */
     public function tokenPeriodTimezone(): string

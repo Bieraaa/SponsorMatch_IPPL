@@ -10,6 +10,7 @@ use App\Models\Campaign;
 use App\Models\CompanyProfile;
 use App\Models\IdentityNumber;
 use App\Models\Kategori;
+use App\Models\PartnerBookmark;
 use App\Models\Proposal;
 use App\Models\Review;
 use App\Models\TrackingPipeline;
@@ -100,6 +101,16 @@ class CompanyProfileController extends Controller
 
         $viewer = $request->user();
         $reviewTrackingId = $this->reviewableTrackingId($viewer, $companyUser);
+        $canBookmark = $viewer !== null
+            && ! $viewer->isAdmin()
+            && (int) $viewer->id !== (int) $companyUser->id
+            && ! $companyUser->trashed()
+            && $companyUser->hasActiveAccount()
+            && $companyUser->isVisibleAccount();
+        $isBookmarked = $viewer !== null && PartnerBookmark::query()
+            ->where('user_id', $viewer->id)
+            ->where('target_user_id', $companyUser->id)
+            ->exists();
 
         $companyName = $profile?->companyName ?? $companyUser->name;
 
@@ -115,6 +126,8 @@ class CompanyProfileController extends Controller
                 'name' => $companyName,
                 'company_name' => $companyName,
                 'is_premium' => app(SubscriptionService::class)->isPremium($companyUser),
+                'can_bookmark' => $canBookmark,
+                'is_bookmarked' => $isBookmarked,
                 'logo_url' => $profile?->logoUrl(),
                 'industry' => $profile?->industry,
                 'description' => $profile?->description,

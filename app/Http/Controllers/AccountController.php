@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreReportRequest;
+use App\Models\PartnerBookmark;
 use App\Models\Review;
 use App\Models\TrackingPipeline;
 use App\Models\User;
@@ -78,6 +79,16 @@ class AccountController extends Controller
 
         $viewer = $request->user();
         $reviewTrackingId = $this->reviewableTrackingId($viewer, $user);
+        $canBookmark = $viewer !== null
+            && ! $viewer->isAdmin()
+            && (int) $viewer->id !== (int) $user->id
+            && ! $user->trashed()
+            && $user->hasActiveAccount()
+            && $user->isVisibleAccount();
+        $isBookmarked = $viewer !== null && PartnerBookmark::query()
+            ->where('user_id', $viewer->id)
+            ->where('target_user_id', $user->id)
+            ->exists();
 
         return Inertia::render('accounts/Show', [
             'account' => [
@@ -86,6 +97,8 @@ class AccountController extends Controller
                 'person_name' => $user->name,
                 'role_label' => 'Event Organizer',
                 'is_premium' => app(SubscriptionService::class)->isPremium($user),
+                'can_bookmark' => $canBookmark,
+                'is_bookmarked' => $isBookmarked,
                 'field' => $profile?->eo_field,
                 'email' => $user->email,
                 'phone' => $user->nomor_telepon,

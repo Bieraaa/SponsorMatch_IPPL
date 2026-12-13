@@ -33,14 +33,14 @@ return [
         'eo' => [
             'key' => 'premium_eo',
             'name' => 'Premium Event Organizer',
-            'description' => 'Buka negosiasi balik, badge Premium di profil publik, dan unggah proposal tanpa batas kuota mingguan.',
+            'description' => 'Unggah proposal tanpa batas mingguan, cakupan rekomendasi lebih luas, daftar & notifikasi pembuka proposal, negosiasi balik, bookmark mitra, batas ekstraksi PDF lebih longgar, dan badge Premium.',
             'price' => (int) env('SUBSCRIPTION_PRICE_EO', 99_000),
             'duration_days' => 30,
         ],
         'sponsor' => [
             'key' => 'premium_company',
             'name' => 'Premium Perusahaan',
-            'description' => 'Kirim penawaran dan buat campaign tanpa batas kuota mingguan, dilengkapi badge Premium di profil publik.',
+            'description' => 'Penawaran dan campaign tanpa batas mingguan, cakupan rekomendasi lebih luas, bookmark mitra potensial, batas ekstraksi PDF lebih longgar, dan badge Premium di profil publik.',
             'price' => (int) env('SUBSCRIPTION_PRICE_COMPANY', 99_000),
             'duration_days' => 30,
         ],
@@ -74,6 +74,26 @@ return [
             'offer_send' => (int) env('FREE_COMPANY_OFFER_TOKENS', 3),
             'campaign_create' => (int) env('FREE_COMPANY_CAMPAIGN_TOKENS', 3),
         ],
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Cakupan rekomendasi per paket (KF-3.3)
+    |--------------------------------------------------------------------------
+    |
+    | Pemotongan dilakukan di backend setelah skor & posisi slot eksplorasi AI
+    | (posisi 4-5) disusun, sehingga slot eksplorasi tetap tampil untuk Reguler.
+    |
+    */
+    'recommendation_limits' => [
+        'regular' => max(1, (int) env('SUBSCRIPTION_REGULAR_RECOMMENDATION_LIMIT', 5)),
+        'premium' => max(
+            1,
+            (int) env(
+                'SUBSCRIPTION_PREMIUM_RECOMMENDATION_LIMIT',
+                (int) env('RECOMMENDATION_MAX_CANDIDATES', 24),
+            ),
+        ),
     ],
 
     /*

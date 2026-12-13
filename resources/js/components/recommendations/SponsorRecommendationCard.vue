@@ -2,6 +2,7 @@
 import { Link } from '@inertiajs/vue3';
 import { Building2, Check, Megaphone, Send } from '@lucide/vue';
 import { computed } from 'vue';
+import BookmarkButton from '@/components/bookmarks/BookmarkButton.vue';
 import type { RecommendationItem } from '@/types/recommendation';
 
 const props = defineProps<{
@@ -127,6 +128,12 @@ const description = computed(
         </div>
 
         <p
+            v-if="recommendation.ai_used && recommendation.ai_label"
+            class="mt-2 inline-flex w-fit rounded-full bg-amber-50 px-2.5 py-1 text-[10px] font-semibold text-amber-700"
+        >
+            {{ recommendation.ai_label }}
+        </p>
+        <p
             v-if="recommendation.slot_label"
             class="mt-2 inline-flex w-fit rounded-full bg-emerald-50 px-2.5 py-1 text-[10px] font-semibold text-emerald-700"
         >
@@ -231,6 +238,11 @@ const description = computed(
         </p>
 
         <div class="mt-4 flex items-center gap-2">
+            <BookmarkButton
+                :target-user-id="recommendation.company_id"
+                :bookmarked="recommendation.is_bookmarked"
+                compact
+            />
             <Link
                 :href="recommendation.company_url"
                 class="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-gray-200 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"

@@ -114,6 +114,7 @@ class ProposalController extends Controller
             $selectedProposal = $this->proposals->detail(
                 $selected,
                 $selected ? ($numbers[$selected->idProposal] ?? 0) : 0,
+                $this->subscriptions->isPremium($user),
             );
         }
 

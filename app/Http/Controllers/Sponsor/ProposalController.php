@@ -5,13 +5,13 @@ namespace App\Http\Controllers\Sponsor;
 use App\Http\Controllers\Controller;
 use App\Models\Offer;
 use App\Models\Proposal;
-use App\Models\ProposalViewLog;
 use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\FeatureGate;
 use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
+use App\Services\ProposalService;
 use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -105,18 +105,8 @@ class ProposalController extends Controller
         $support = $tracking->supportConfirmation;
         $proofConfig = config('sponsormatch.support_proof');
 
-        // Catat kunjungan sponsor (sekali per sponsor per proposal).
-        $alreadyViewed = ProposalViewLog::query()
-            ->where('idProposal', $tracking->idProposal)
-            ->where('idViewer', $user->id)
-            ->exists();
-
-        if (! $alreadyViewed) {
-            ProposalViewLog::create([
-                'idProposal' => $tracking->idProposal,
-                'idViewer' => $user->id,
-            ]);
-        }
+        // Catat kunjungan sponsor (KF-5.3) & kirim notifikasi EO Premium (KF-8.3).
+        app(ProposalService::class)->recordCompanyView($proposal, $user);
 
         if ($tracking->stage === 'sent') {
             $tracking->update(['stage' => 'viewed']);

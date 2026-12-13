@@ -60,6 +60,9 @@ export type RecommendationItem = {
     rating: string | number | null;
     score: number;
     level: string;
+    ai_used?: boolean;
+    ai_label?: string | null;
+    is_bookmarked?: boolean;
     data_less: string[];
     source: 'profile' | 'campaign';
     source_label: string;
@@ -99,6 +102,14 @@ export type ProposalOption = {
     budget_max: number;
 };
 
+export type RecommendationScope = {
+    is_limited: boolean;
+    limit: number;
+    total_available: number;
+    hidden_count: number;
+    has_more_for_premium: boolean;
+};
+
 export type RecommendationStatus = {
     generated: boolean;
     message: string | null;
@@ -136,7 +147,10 @@ export type ProposalRecommendationItem = {
     title: string;
     category: string | null;
     description: string | null;
+    eo_user_id?: number;
+    eo_url?: string;
     eo_name: string | null;
+    is_bookmarked?: boolean;
     location: string | null;
     start_date: string | null;
     end_date: string | null;

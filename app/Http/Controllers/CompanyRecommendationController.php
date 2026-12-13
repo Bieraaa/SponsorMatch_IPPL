@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Models\Campaign;
 use App\Models\Offer;
+use App\Models\PartnerBookmark;
 use App\Models\Proposal;
 use App\Models\SponsorMatch;
 use App\Models\SupportConfirmation;
@@ -14,6 +15,7 @@ use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
 use App\Services\RecommendationRankingService;
 use App\Services\RecommendationScoringService;
+use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -53,6 +55,7 @@ class CompanyRecommendationController extends Controller
         private readonly RecommendationRankingService $ranking,
         private readonly OfferEventService $offerEvents,
         private readonly InteractionGuard $interactions,
+        private readonly SubscriptionService $subscriptions,
     ) {}
 
     public function index(Request $request): Response
@@ -63,7 +66,12 @@ class CompanyRecommendationController extends Controller
 
         $recommendationStatus = $this->matching->ensure($company);
 
-        $items = $this->buildItems($company);
+        $allItems = $this->buildItems($company);
+        $isPremium = $this->subscriptions->isPremium($company);
+        $limit = $this->subscriptions->recommendationLimit($company);
+        $totalAvailable = $allItems->count();
+        // KF-3.3: potong di backend setelah ranking + slot eksplorasi AI (posisi 4-5).
+        $items = $allItems->take($limit)->values();
 
         $perPage = max(1, (int) config('sponsormatch.recommendations.per_page', 6));
         $page = max(1, (int) $request->query('page', 1));
@@ -89,6 +97,13 @@ class CompanyRecommendationController extends Controller
                 'total' => $paginator->total(),
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
+            ],
+            'recommendation_scope' => [
+                'is_limited' => ! $isPremium,
+                'limit' => $limit,
+                'total_available' => $totalAvailable,
+                'hidden_count' => max(0, $totalAvailable - $items->count()),
+                'has_more_for_premium' => ! $isPremium && $totalAvailable > $items->count(),
             ],
             'recommendation_status' => $recommendationStatus,
             // Alasan proposal yang disembunyikan karena exclusions campaign.
@@ -360,8 +375,16 @@ class CompanyRecommendationController extends Controller
             ->active()
             ->count();
 
+        $eoIds = $proposals->pluck('idUser')->filter()->unique()->values()->all();
+        $bookmarkedIds = PartnerBookmark::query()
+            ->where('user_id', $company->id)
+            ->whereIn('target_user_id', $eoIds)
+            ->pluck('target_user_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
         return $matches
-            ->map(function (SponsorMatch $match) use ($proposals, $campaigns, $trackings, $activeCampaignCount, $aiRanking): ?array {
+            ->map(function (SponsorMatch $match) use ($proposals, $campaigns, $trackings, $activeCampaignCount, $aiRanking, $bookmarkedIds): ?array {
                 /** @var Proposal|null $proposal */
                 $proposal = $proposals->get((int) $match->idProposal);
 
@@ -397,7 +420,10 @@ class CompanyRecommendationController extends Controller
                     'title' => $proposal->title,
                     'category' => $proposal->kategori?->name,
                     'description' => $proposal->desctiption,
+                    'eo_user_id' => (int) $proposal->idUser,
+                    'eo_url' => route('accounts.show', $proposal->idUser),
                     'eo_name' => $proposal->user?->eoProfile?->eo_name ?? $proposal->user?->name,
+                    'is_bookmarked' => in_array((int) $proposal->idUser, $bookmarkedIds, true),
                     'location' => $proposal->location,
                     'start_date' => $proposal->start_date?->toDateString(),
                     'end_date' => $proposal->end_date?->toDateString(),

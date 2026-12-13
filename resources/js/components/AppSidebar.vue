@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
 import {
+    Bookmark,
     CreditCard,
     FileText,
     Handshake,
@@ -83,6 +84,11 @@ const mainNavItems = computed<NavItem[]>(() => {
                 href: companyRecommendationsIndex(),
                 icon: Sparkles,
             },
+            {
+                title: 'Mitra Tersimpan',
+                href: '/bookmarks',
+                icon: Bookmark,
+            },
             proposalNavItem.value,
             { title: 'Penawaran', href: offersIndex(), icon: Handshake },
             {
@@ -101,6 +107,11 @@ const mainNavItems = computed<NavItem[]>(() => {
             title: 'Rekomendasi Sponsor',
             href: recommendationsIndex(),
             icon: Sparkles,
+        },
+        {
+            title: 'Mitra Tersimpan',
+            href: '/bookmarks',
+            icon: Bookmark,
         },
         proposalNavItem.value,
         { title: 'Penawaran', href: offersIndex(), icon: Handshake },

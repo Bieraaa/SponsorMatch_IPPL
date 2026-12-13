@@ -11,45 +11,64 @@ use RuntimeException;
  *
  * Dua lapis: per pengguna per jam dan global per hari. Penghitungan hanya
  * dipakai saat jalur AI benar-benar akan dipanggil.
+ *
+ * KF-2.1: akun Premium mendapat batas per pengguna lebih longgar (default 3x
+ * batas Reguler), BUKAN tanpa batas karena kuota global Gemini terbatas.
+ * Batas global harian tetap berlaku sama untuk semua akun.
  */
 class ExtractionRateLimiter
 {
-    public function assertAllowed(?User $user): void
+    public function perUserLimit(User $user): int
     {
-        $this->assertGlobalDaily();
+        $base = max(1, (int) config('extraction.rate_limit.per_user', 10));
 
-        if ($user === null) {
-            return;
+        if (! app(SubscriptionService::class)->isPremium($user)) {
+            return $base;
         }
 
-        $decay = max(1, (int) config('extraction.rate_limit.per_user_decay_seconds', 3600));
-        $limit = max(1, (int) config('extraction.rate_limit.per_user', 10));
-        $window = intdiv(now()->timestamp, $decay);
-        $key = 'ai-extraction:user:'.$user->id.':'.$window;
+        $explicit = config('extraction.rate_limit.premium_per_user');
 
-        Cache::add($key, 0, $decay);
-
-        $used = (int) Cache::get($key, 0);
-
-        if ($used >= $limit) {
-            throw new RuntimeException('RATE_LIMIT_USER');
+        if (is_numeric($explicit) && (int) $explicit > 0) {
+            return (int) $explicit;
         }
 
-        Cache::increment($key);
+        $multiplier = max(1, (int) config('extraction.rate_limit.premium_per_user_multiplier', 3));
+
+        return $base * $multiplier;
     }
 
-    private function assertGlobalDaily(): void
+    public function assertAllowed(?User $user): void
     {
-        $limit = max(1, (int) config('extraction.rate_limit.global_daily', 200));
-        $key = 'ai-extraction:global:'.now()->toDateString();
-        $ttl = max(60, (int) now()->endOfDay()->diffInSeconds(now()));
+        $globalKey = $this->globalKey();
+        $globalLimit = max(1, (int) config('extraction.rate_limit.global_daily', 200));
+        $globalTtl = max(60, (int) now()->endOfDay()->diffInSeconds(now()));
 
-        Cache::add($key, 0, $ttl);
+        Cache::add($globalKey, 0, $globalTtl);
 
-        if ((int) Cache::get($key, 0) >= $limit) {
+        if ((int) Cache::get($globalKey, 0) >= $globalLimit) {
             throw new RuntimeException('RATE_LIMIT_GLOBAL');
         }
 
-        Cache::increment($key);
+        if ($user !== null) {
+            $decay = max(1, (int) config('extraction.rate_limit.per_user_decay_seconds', 3600));
+            $limit = $this->perUserLimit($user);
+            $window = intdiv(now()->timestamp, $decay);
+            $userKey = 'ai-extraction:user:'.$user->id.':'.$window;
+
+            Cache::add($userKey, 0, $decay);
+
+            if ((int) Cache::get($userKey, 0) >= $limit) {
+                throw new RuntimeException('RATE_LIMIT_USER');
+            }
+
+            Cache::increment($userKey);
+        }
+
+        Cache::increment($globalKey);
+    }
+
+    private function globalKey(): string
+    {
+        return 'ai-extraction:global:'.now()->toDateString();
     }
 }

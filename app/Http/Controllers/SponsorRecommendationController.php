@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Models\Campaign;
+use App\Models\PartnerBookmark;
 use App\Models\Proposal;
 use App\Models\SponsorMatch;
 use App\Models\TrackingPipeline;
@@ -11,6 +12,7 @@ use App\Services\CompanyPresenter;
 use App\Services\RecommendationRankingService;
 use App\Services\RecommendationScoringService;
 use App\Services\SponsorMatchingService;
+use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Pagination\LengthAwarePaginator;
@@ -35,6 +37,7 @@ class SponsorRecommendationController extends Controller
         private readonly SponsorMatchingService $matching,
         private readonly RecommendationScoringService $scoring,
         private readonly RecommendationRankingService $ranking,
+        private readonly SubscriptionService $subscriptions,
     ) {}
 
     public function index(Request $request): Response
@@ -66,7 +69,13 @@ class SponsorRecommendationController extends Controller
             ? $this->matching->ensure($proposal)
             : ['generated' => false, 'message' => null];
 
-        $items = $proposal !== null ? $this->buildItems($proposal) : collect();
+        $allItems = $proposal !== null ? $this->buildItems($proposal, $user) : collect();
+        $isPremium = $this->subscriptions->isPremium($user);
+        $limit = $this->subscriptions->recommendationLimit($user);
+        $totalAvailable = $allItems->count();
+        // KF-3.3: pemotongan di backend setelah pemeringkatan & slot eksplorasi AI
+        // (posisi 4-5) ditempatkan agar slot eksplorasi tetap tampil untuk Reguler.
+        $items = $allItems->take($limit)->values();
 
         $perPage = max(1, (int) config('sponsormatch.recommendations.per_page', 6));
         $page = max(1, (int) $request->query('page', 1));
@@ -95,6 +104,13 @@ class SponsorRecommendationController extends Controller
                 'total' => $paginator->total(),
                 'from' => $paginator->firstItem(),
                 'to' => $paginator->lastItem(),
+            ],
+            'recommendation_scope' => [
+                'is_limited' => ! $isPremium,
+                'limit' => $limit,
+                'total_available' => $totalAvailable,
+                'hidden_count' => max(0, $totalAvailable - $items->count()),
+                'has_more_for_premium' => ! $isPremium && $totalAvailable > $items->count(),
             ],
             'recommendation_status' => $recommendationStatus,
         ]);
@@ -135,7 +151,7 @@ class SponsorRecommendationController extends Controller
      *
      * @return Collection<int, array<string, mixed>>
      */
-    private function buildItems(Proposal $proposal): Collection
+    private function buildItems(Proposal $proposal, User $eo): Collection
     {
         $matches = SponsorMatch::query()
             ->where('direction', SponsorMatch::DIRECTION_EO_TO_COMPANY)
@@ -146,17 +162,25 @@ class SponsorRecommendationController extends Controller
             return collect();
         }
 
+        $aiRanking = (bool) config('recommendation_ai.ranking.enabled', false);
+
         // Urutan dalam pita seri memakai benih stabil yang sama saat generate.
         $ordered = $this->ranking->rank($matches->map(fn (SponsorMatch $match): array => [
             'idMatches' => (int) $match->idMatches,
             'company_id' => (int) $match->company_user_id,
-            'score' => (int) $match->score,
+            'score' => $aiRanking && $match->hasUsableAiResult()
+                ? (int) $match->ai_final_score
+                : (int) $match->score,
         ])->all());
         $byId = $matches->keyBy('idMatches');
         $matches = collect(array_column($ordered, 'idMatches'))
             ->map(fn (int $id) => $byId->get($id))
             ->filter()
             ->values();
+
+        if ($aiRanking) {
+            $matches = $this->applyAiExplorationPositions($matches);
+        }
 
         $companies = User::query()
             ->visible()
@@ -180,8 +204,15 @@ class SponsorRecommendationController extends Controller
             ->map(fn ($id) => (int) $id)
             ->all();
 
+        $bookmarkedIds = PartnerBookmark::query()
+            ->where('user_id', $eo->id)
+            ->whereIn('target_user_id', $companies->keys()->all())
+            ->pluck('target_user_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
         return $matches
-            ->map(function (SponsorMatch $match) use ($proposal, $companies, $campaigns, $sentTo): ?array {
+            ->map(function (SponsorMatch $match) use ($proposal, $companies, $campaigns, $sentTo, $bookmarkedIds, $aiRanking): ?array {
                 $company = $companies->get((int) $match->company_user_id);
 
                 if (! $company || ! $company->companyProfile) {
@@ -228,6 +259,9 @@ class SponsorRecommendationController extends Controller
                     'rating' => $company->rating,
                     'score' => (int) $match->score,
                     'level' => $this->scoring->level((int) $match->score),
+                    'ai_used' => $aiRanking && $match->hasUsableAiResult(),
+                    'ai_label' => ($aiRanking && $match->hasUsableAiResult()) ? 'analisis AI, belum diverifikasi' : null,
+                    'is_bookmarked' => in_array((int) $company->id, $bookmarkedIds, true),
                     'data_less' => $explanation['data_less'],
                     'source' => $source,
                     'source_label' => $source === 'campaign'
@@ -263,5 +297,67 @@ class SponsorRecommendationController extends Controller
             })
             ->filter()
             ->values();
+    }
+
+    /**
+     * Tempatkan kandidat eksplorasi pada posisi 1-based yang dikonfigurasi
+     * (default posisi 4-5) sebelum pemotongan kuota Reguler agar slot
+     * eksplorasi tetap berfungsi untuk akun Reguler.
+     *
+     * @param  Collection<int, SponsorMatch>  $matches
+     * @return Collection<int, SponsorMatch>
+     */
+    private function applyAiExplorationPositions(Collection $matches): Collection
+    {
+        $positions = array_values(array_filter(
+            array_map(
+                static fn (mixed $position): int => (int) $position,
+                (array) config('recommendation_ai.exploration.positions', [4, 5]),
+            ),
+            static fn (int $position): bool => $position > 0,
+        ));
+
+        /** @var Collection<int, SponsorMatch> $exploration */
+        $exploration = $matches
+            ->filter(fn (SponsorMatch $match): bool => (bool) $match->ai_exploration && $match->hasUsableAiResult())
+            ->sortBy(fn (SponsorMatch $match): int => (int) ($match->ai_list_position ?? 0))
+            ->values();
+
+        if ($exploration->isEmpty()) {
+            return $matches;
+        }
+
+        $explorationIds = $exploration->pluck('idMatches')->all();
+        $rest = $matches
+            ->reject(fn (SponsorMatch $match): bool => in_array((int) $match->idMatches, $explorationIds, true))
+            ->values();
+
+        /** @var array<int, SponsorMatch> $result */
+        $result = [];
+        $cursor = 0;
+
+        foreach ($exploration as $index => $row) {
+            $position = $positions[$index] ?? (int) ($row->ai_list_position ?? 0);
+
+            while ($position > 1 && count($result) < $position - 1 && $cursor < $rest->count()) {
+                $next = $rest->get($cursor);
+                if ($next instanceof SponsorMatch) {
+                    $result[] = $next;
+                }
+                $cursor++;
+            }
+
+            $result[] = $row;
+        }
+
+        while ($cursor < $rest->count()) {
+            $next = $rest->get($cursor);
+            if ($next instanceof SponsorMatch) {
+                $result[] = $next;
+            }
+            $cursor++;
+        }
+
+        return collect($result);
     }
 }

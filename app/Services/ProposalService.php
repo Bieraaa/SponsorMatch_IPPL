@@ -6,9 +6,12 @@ use App\Enums\ProposalStatus;
 use App\Models\FollowUpLog;
 use App\Models\Offer;
 use App\Models\Proposal;
+use App\Models\ProposalViewLog;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Notifications\ProposalViewedNotification;
 use Illuminate\Database\Eloquent\Builder;
+use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
@@ -784,11 +787,92 @@ class ProposalService
     }
 
     /**
+     * Catat kunjungan perusahaan saat membuka proposal dan kirim notifikasi
+     * in-app (KF-8.3) bila EO pemilik proposal berlangganan Premium.
+     *
+     * Aturan:
+     *  - Pemilik proposal yang membuka sendiri tidak dicatat / tidak dinotifikasi.
+     *  - Satu baris `proposalviewlogs` per (proposal, viewer) diperbarui
+     *    waktu terakhir membukanya (`viewedAt`).
+     *  - EO Reguler tidak menerima notifikasi.
+     *  - Deduplikasi notifikasi: maks 1 per perusahaan per proposal per 24 jam.
+     *  - Akun `data_origin=dummy` tetap diizinkan (untuk kebutuhan demo).
+     */
+    public function recordCompanyView(Proposal $proposal, User $viewer): void
+    {
+        if ((int) $viewer->id === (int) $proposal->idUser) {
+            return;
+        }
+
+        $now = now();
+
+        $existingLog = ProposalViewLog::query()
+            ->where('idProposal', $proposal->idProposal)
+            ->where('idViewer', $viewer->id)
+            ->orderByDesc('viewedAt')
+            ->first();
+
+        if ($existingLog !== null) {
+            $existingLog->forceFill(['viewedAt' => $now])->save();
+        } else {
+            ProposalViewLog::create([
+                'idProposal' => $proposal->idProposal,
+                'idViewer' => $viewer->id,
+            ]);
+        }
+
+        $proposal->loadMissing('user');
+        $owner = $proposal->user;
+
+        if ($owner === null || ! app(SubscriptionService::class)->isPremium($owner)) {
+            return;
+        }
+
+        $cutoff = $now->copy()->subHours(24);
+        $recentNotifications = $owner->notifications()
+            ->where('type', ProposalViewedNotification::class)
+            ->where('created_at', '>=', $cutoff)
+            ->get();
+
+        $alreadyNotified = false;
+        foreach ($recentNotifications as $notification) {
+            if (! $notification instanceof DatabaseNotification) {
+                continue;
+            }
+
+            /** @var array<string, mixed> $data */
+            $data = $notification->data;
+
+            if (
+                (int) ($data['proposal_id'] ?? 0) === (int) $proposal->idProposal
+                && (int) ($data['viewer_id'] ?? 0) === (int) $viewer->id
+            ) {
+                $alreadyNotified = true;
+                break;
+            }
+        }
+
+        if ($alreadyNotified) {
+            return;
+        }
+
+        $viewer->loadMissing('companyProfile');
+        $companyName = $viewer->companyProfile?->companyName ?: $viewer->name;
+
+        $owner->notify(new ProposalViewedNotification(
+            proposalId: (int) $proposal->idProposal,
+            viewerId: (int) $viewer->id,
+            companyName: $companyName,
+            proposalTitle: (string) $proposal->title,
+        ));
+    }
+
+    /**
      * Payload panel detail proposal.
      *
      * @return array<string, mixed>|null
      */
-    public function detail(?Proposal $proposal, int $number = 1): ?array
+    public function detail(?Proposal $proposal, int $number = 1, bool $isPremium = false): ?array
     {
         if ($proposal === null) {
             return null;
@@ -801,7 +885,7 @@ class ProposalService
             'trackings.offers',
             'trackings.followUps',
             'trackings.report',
-            'viewLogs.viewer',
+            'viewLogs.viewer.companyProfile',
         ]);
 
         $status = $this->statusOf($proposal);
@@ -813,6 +897,38 @@ class ProposalService
 
         $documentPath = (string) $proposal->file_path;
         $documentExists = $documentPath !== '' && Storage::disk('local')->exists($documentPath);
+
+        $uniqueViewLogs = $proposal->viewLogs
+            ->filter(fn (ProposalViewLog $log): bool => (int) $log->idViewer !== (int) $proposal->idUser)
+            ->sortByDesc(fn (ProposalViewLog $log): int => $log->viewedAt->getTimestamp())
+            ->unique('idViewer')
+            ->values();
+
+        // KF-5.3: penguncian di backend. EO Reguler hanya menerima jumlah
+        // pembuka tanpa nama/ID perusahaan sama sekali.
+        $viewerItems = [];
+
+        if ($isPremium) {
+            foreach ($uniqueViewLogs as $log) {
+                $viewer = $log->viewer;
+                $companyName = $viewer !== null
+                    ? ($viewer->companyProfile?->companyName ?: $viewer->name)
+                    : 'Perusahaan sponsor';
+
+                $viewerItems[] = [
+                    'company_id' => (int) $log->idViewer,
+                    'name' => $companyName,
+                    'profile_url' => $viewer !== null ? route('companies.show', $viewer->id) : null,
+                    'viewed_at' => $log->viewedAt->toIso8601String(),
+                ];
+            }
+        }
+
+        $viewersPayload = [
+            'count' => $uniqueViewLogs->count(),
+            'locked' => ! $isPremium,
+            'items' => $viewerItems,
+        ];
 
         return [
             'id' => $proposal->idProposal,
@@ -857,7 +973,8 @@ class ProposalService
                 'uploadedAt' => $proposal->createdAt?->toIso8601String(),
                 'available' => $documentExists,
             ],
-            'timeline' => $this->timeline($proposal),
+            'timeline' => $this->timeline($proposal, $isPremium),
+            'viewers' => $viewersPayload,
             'report' => $tracking?->report
                 ? [
                     'description' => (string) ($tracking->report->decription ?? ''),
@@ -884,7 +1001,7 @@ class ProposalService
      *
      * @return array<int, array<string, mixed>>
      */
-    private function timeline(Proposal $proposal): array
+    private function timeline(Proposal $proposal, bool $isPremium = false): array
     {
         $events = [];
 
@@ -936,10 +1053,21 @@ class ProposalService
         }
 
         foreach ($proposal->viewLogs as $viewLog) {
+            if ((int) $viewLog->idViewer === (int) $proposal->idUser) {
+                continue;
+            }
+
+            $viewer = $viewLog->viewer;
+            $viewerName = $viewer !== null
+                ? ($viewer->companyProfile?->companyName ?: $viewer->name)
+                : 'sponsor';
+
             $events[] = [
                 'label' => 'Proposal dibuka',
-                'description' => 'Dibuka oleh '.($viewLog->viewer?->name ?? 'sponsor').'.',
-                'at' => $viewLog->viewedAt?->toIso8601String(),
+                'description' => $isPremium
+                    ? 'Dibuka oleh '.$viewerName.'.'
+                    : 'Dibuka oleh perusahaan sponsor.',
+                'at' => $viewLog->viewedAt->toIso8601String(),
             ];
         }
 

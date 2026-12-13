@@ -4,6 +4,7 @@ import {
     AlertCircle,
     Building2,
     CheckCircle2,
+    Crown,
     Loader2,
     Megaphone,
     RefreshCw,
@@ -22,6 +23,7 @@ import {
 import type {
     ProposalRecommendationItem,
     ProposalRecommendationPagination,
+    RecommendationScope,
     RecommendationStatus,
 } from '@/types/recommendation';
 
@@ -36,6 +38,7 @@ import type {
  */
 const props = defineProps<{
     recommendations: ProposalRecommendationPagination;
+    recommendation_scope?: RecommendationScope;
     recommendation_status: RecommendationStatus;
     excluded_notices?: Array<{
         proposal_id: number;
@@ -293,6 +296,37 @@ function refreshRecommendations(): void {
                         entity-label="proposal"
                         @change="changePage"
                     />
+
+                    <div
+                        v-if="recommendation_scope?.has_more_for_premium"
+                        class="mt-5 flex flex-col gap-3 rounded-2xl border border-amber-200 bg-amber-50/80 px-5 py-4 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <div class="min-w-0">
+                            <p
+                                class="flex items-center gap-1.5 text-sm font-semibold text-amber-950"
+                            >
+                                <Crown class="size-4 shrink-0 text-amber-600" />
+                                Tampilkan lebih banyak dengan Premium
+                            </p>
+                            <p
+                                class="mt-1 text-xs leading-relaxed text-amber-900/80"
+                            >
+                                Paket Reguler menampilkan
+                                {{ recommendations.total }} rekomendasi teratas
+                                dari
+                                {{ recommendation_scope.total_available }}
+                                proposal cocok yang tersedia. Upgrade ke Premium
+                                untuk membuka seluruh rekomendasi.
+                            </p>
+                        </div>
+                        <Link
+                            href="/billing"
+                            class="inline-flex shrink-0 items-center justify-center gap-1.5 rounded-lg bg-sm-navy px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-sm-card"
+                        >
+                            <Crown class="size-3.5 text-sm-amber" />
+                            Upgrade ke Premium
+                        </Link>
+                    </div>
                 </template>
 
                 <!-- Kondisi kosong -->

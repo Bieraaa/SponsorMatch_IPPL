@@ -1,12 +1,16 @@
 <script setup lang="ts">
+import { Link } from '@inertiajs/vue3';
 import {
     Building2,
     CalendarDays,
     ClipboardCheck,
+    Crown,
     Download,
+    Eye,
     FileText,
     History,
     ListChecks,
+    Lock,
     MapPin,
     Target,
     Trash2,
@@ -401,6 +405,90 @@ function formatBytes(size: number | null): string {
                     Unduh
                 </button>
             </div>
+        </section>
+
+        <!-- Perusahaan yang Membuka Proposal (KF-5.3) -->
+        <section
+            v-if="detail.viewers"
+            class="mt-5 border-t border-gray-100 pt-4"
+        >
+            <div class="flex items-center justify-between gap-2">
+                <h3
+                    class="flex items-center gap-1.5 text-[13px] font-semibold text-sm-navy"
+                >
+                    <Eye class="size-4 text-gray-400" />
+                    Perusahaan yang Membuka
+                </h3>
+                <span
+                    class="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-semibold text-sm-navy"
+                >
+                    {{ detail.viewers.count }} perusahaan
+                </span>
+            </div>
+
+            <p
+                v-if="detail.viewers.count === 0"
+                class="mt-2 text-[11px] text-gray-400"
+            >
+                Belum ada perusahaan yang membuka proposal ini.
+            </p>
+
+            <div
+                v-else-if="detail.viewers.locked"
+                class="mt-2.5 rounded-xl border border-amber-200 bg-amber-50/70 p-3"
+            >
+                <p
+                    class="flex items-center gap-1.5 text-[11px] font-semibold text-amber-900"
+                >
+                    <Lock class="size-3.5 shrink-0 text-amber-700" />
+                    Daftar nama perusahaan khusus Premium
+                </p>
+                <p class="mt-1 text-[11px] leading-relaxed text-amber-800/90">
+                    Proposal ini telah dibuka oleh
+                    {{ detail.viewers.count }} perusahaan. Upgrade ke Premium
+                    untuk melihat nama perusahaan dan waktu terakhir mereka
+                    membuka proposal.
+                </p>
+                <Link
+                    href="/billing"
+                    class="mt-2 inline-flex items-center gap-1 rounded-lg bg-sm-navy px-2.5 py-1.5 text-[11px] font-semibold text-white transition-colors hover:bg-sm-card"
+                >
+                    <Crown class="size-3 text-sm-amber" />
+                    Upgrade ke Premium
+                </Link>
+            </div>
+
+            <ul v-else class="mt-2.5 space-y-2">
+                <li
+                    v-for="viewer in detail.viewers.items"
+                    :key="viewer.company_id"
+                    class="flex items-center justify-between gap-2 rounded-lg border border-gray-100 bg-gray-50/70 px-3 py-2 text-[11px]"
+                >
+                    <div class="min-w-0">
+                        <Link
+                            v-if="viewer.profile_url"
+                            :href="viewer.profile_url"
+                            class="block truncate font-semibold text-sm-navy hover:text-sm-red"
+                        >
+                            {{ viewer.name }}
+                        </Link>
+                        <p v-else class="truncate font-semibold text-sm-navy">
+                            {{ viewer.name }}
+                        </p>
+                        <p class="text-[10px] text-gray-500">
+                            Terakhir dibuka
+                            {{ formatDateTime(viewer.viewed_at) }}
+                        </p>
+                    </div>
+                    <Link
+                        v-if="viewer.profile_url"
+                        :href="viewer.profile_url"
+                        class="shrink-0 text-[10px] font-semibold text-sm-red hover:underline"
+                    >
+                        Profil
+                    </Link>
+                </li>
+            </ul>
         </section>
 
         <!-- Riwayat Status -->
