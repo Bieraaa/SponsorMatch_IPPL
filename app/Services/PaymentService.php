@@ -14,6 +14,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
+use Throwable;
 
 /**
  * Pembuatan transaksi dan aktivasi langganan Midtrans (sandbox).
@@ -441,13 +442,20 @@ class PaymentService
      */
     private function recordVerificationError(Payment $payment, MidtransRequestException $exception): void
     {
-        Payment::query()
-            ->whereKey($payment->id)
-            ->where('status', 'pending')
-            ->update([
-                'verification_error_at' => now(),
+        try {
+            Payment::query()
+                ->whereKey($payment->id)
+                ->where('status', 'pending')
+                ->update([
+                    'verification_error_at' => now(),
+                    'verification_error_code' => $exception->verificationErrorCode(),
+                ]);
+        } catch (Throwable $e) {
+            Log::warning('Gagal menyimpan penanda verification_error pembayaran (pastikan migrasi terbaru sudah dijalankan): '.$e->getMessage(), [
+                'payment_id' => $payment->id,
                 'verification_error_code' => $exception->verificationErrorCode(),
             ]);
+        }
     }
 
     /**
@@ -455,13 +463,19 @@ class PaymentService
      */
     private function clearVerificationError(Payment $payment): void
     {
-        Payment::query()
-            ->whereKey($payment->id)
-            ->whereNotNull('verification_error_at')
-            ->update([
-                'verification_error_at' => null,
-                'verification_error_code' => null,
+        try {
+            Payment::query()
+                ->whereKey($payment->id)
+                ->whereNotNull('verification_error_at')
+                ->update([
+                    'verification_error_at' => null,
+                    'verification_error_code' => null,
+                ]);
+        } catch (Throwable $e) {
+            Log::warning('Gagal membersihkan penanda verification_error pembayaran: '.$e->getMessage(), [
+                'payment_id' => $payment->id,
             ]);
+        }
     }
 
     /**

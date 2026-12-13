@@ -131,25 +131,63 @@ class BillingController extends Controller
     public function checkPayment(Request $request, Payment $payment): RedirectResponse
     {
         try {
-            $this->payments->checkStatus($request->user(), $payment);
+            $updated = $this->payments->checkStatus($request->user(), $payment);
         } catch (MidtransConfigurationException|MidtransRequestException $exception) {
             return back()->withErrors(['billing' => $exception->getMessage()]);
         }
 
         Inertia::flash('toast', [
-            'type' => 'success',
-            'message' => 'Status pembayaran diperbarui.',
+            'type' => $updated->status === 'paid' ? 'success' : 'info',
+            'message' => match ($updated->status) {
+                'paid' => 'Pembayaran terverifikasi. Paket Premium sudah aktif.',
+                'expired' => 'Tagihan pembayaran telah kedaluwarsa.',
+                'failed' => 'Pembayaran gagal atau dibatalkan.',
+                default => 'Pembayaran masih berstatus menunggu di Midtrans.',
+            },
         ]);
 
         return back();
     }
 
     /**
-     * Tujuan redirect Midtrans. Sengaja TIDAK mengaktifkan Premium — hanya
-     * webhook atau pengecekan server-ke-server yang boleh mengaktifkan.
+     * Tujuan redirect Midtrans. TIDAK pernah mempercayai parameter status dari
+     * query string URL. Bila `order_id` milik user yang login berstatus pending,
+     * controller memicu verifikasi server-ke-server (Status API) agar pembayaran
+     * di lingkungan lokal tanpa tunnel tetap bisa terverifikasi otomatis.
      */
-    public function paymentCallback(): RedirectResponse
+    public function paymentCallback(Request $request): RedirectResponse
     {
+        $user = $request->user();
+        $orderId = trim((string) $request->query('order_id', ''));
+
+        if ($user !== null && $orderId !== '') {
+            $payment = Payment::query()
+                ->where('user_id', $user->id)
+                ->where('provider', 'midtrans')
+                ->where('external_id', $orderId)
+                ->where('status', 'pending')
+                ->first();
+
+            if ($payment !== null) {
+                try {
+                    $updated = $this->payments->checkStatus($user, $payment);
+
+                    if ($updated->status === 'paid') {
+                        Inertia::flash('toast', [
+                            'type' => 'success',
+                            'message' => 'Pembayaran terverifikasi. Paket Premium sudah aktif.',
+                        ]);
+
+                        return to_route('billing.index');
+                    }
+                } catch (MidtransConfigurationException|MidtransRequestException $exception) {
+                    return to_route('billing.index')->withErrors([
+                        'billing' => $exception->getMessage(),
+                    ]);
+                }
+            }
+        }
+
         Inertia::flash('toast', [
             'type' => 'info',
             'message' => 'Pembayaran sedang diproses. Status langganan akan diperbarui otomatis.',

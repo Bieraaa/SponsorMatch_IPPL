@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { Head, Link, router } from '@inertiajs/vue3';
+import { Head, Link, router, usePage } from '@inertiajs/vue3';
 import {
+    AlertCircle,
     ArrowRight,
     BadgeCheck,
     CalendarDays,
@@ -71,6 +72,13 @@ const props = defineProps<{
     payment_message?: string | null;
     can_purchase: boolean;
 }>();
+
+const page = usePage();
+const billingError = computed<string | null>(() => {
+    const errors = page.props.errors as Record<string, string> | undefined;
+
+    return errors?.billing ?? null;
+});
 
 const currentPlanEndsLabel = computed(() =>
     formatPlanEndDate(props.current_plan_ends_at),
@@ -193,6 +201,22 @@ function choosePlan(key: 'free' | 'premium'): void {
                 </Link>
             </template>
         </PageHeader>
+
+        <div
+            v-if="billingError"
+            class="mt-5 flex items-start gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs leading-relaxed text-red-900"
+            role="alert"
+        >
+            <AlertCircle class="mt-0.5 h-4 w-4 shrink-0 text-sm-red" />
+            <div class="min-w-0">
+                <p class="font-semibold text-red-950">
+                    Verifikasi pembayaran belum berhasil
+                </p>
+                <p class="mt-0.5 text-[11px] text-red-800">
+                    {{ billingError }}
+                </p>
+            </div>
+        </div>
 
         <div
             v-if="payment_ready"

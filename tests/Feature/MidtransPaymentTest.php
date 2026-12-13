@@ -437,6 +437,67 @@ class MidtransPaymentTest extends TestCase
             && $request->url() === 'https://api.sandbox.midtrans.com/v2/'.$payment->external_id.'/status');
     }
 
+    public function test_redirect_callback_with_order_id_verifies_via_status_api_and_never_trusts_query_params(): void
+    {
+        $user = User::factory()->create();
+        $payment = $this->createPendingPayment($user);
+
+        // Query string memalsukan settlement, tetapi Status API masih pending -> TIDAK boleh aktif.
+        $this->fakeStatus([
+            'order_id' => $payment->external_id,
+            'status_code' => '201',
+            'transaction_status' => 'pending',
+            'gross_amount' => '99000.00',
+            'currency' => 'IDR',
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('billing.payment.callback', [
+                'order_id' => $payment->external_id,
+                'status_code' => '200',
+                'transaction_status' => 'settlement',
+            ]))
+            ->assertRedirect(route('billing.index'));
+
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertFalse(app(SubscriptionService::class)->isPremium($user));
+
+        // Status API mengembalikan 403 -> redirect bersih dengan errors.billing, Premium tetap mati.
+        $payment403 = $this->createPendingPayment($user);
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/'.$payment403->external_id.'/status' => Http::response([
+                'status_code' => '403',
+                'status_message' => 'Access denied due to transaction status permission.',
+            ], 403),
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('billing.payment.callback', ['order_id' => $payment403->external_id]))
+            ->assertRedirect(route('billing.index'))
+            ->assertSessionHasErrors('billing');
+
+        $this->assertFalse(app(SubscriptionService::class)->isPremium($user));
+        $this->assertSame('HTTP_403', $payment403->fresh()->verification_error_code);
+
+        // Status API mengonfirmasi settlement -> langsung aktif Premium saat redirect kembali!
+        $paymentOk = $this->createPendingPayment($user);
+        Http::fake([
+            'https://api.sandbox.midtrans.com/v2/'.$paymentOk->external_id.'/status' => Http::response(
+                $this->successfulStatus($paymentOk),
+                200,
+            ),
+        ]);
+
+        $this->actingAs($user)
+            ->get(route('billing.payment.callback', ['order_id' => $paymentOk->external_id]))
+            ->assertRedirect(route('billing.index'))
+            ->assertSessionHasNoErrors();
+
+        app(SubscriptionService::class)->forget($user);
+        $this->assertSame('paid', $paymentOk->fresh()->status);
+        $this->assertTrue(app(SubscriptionService::class)->isPremium($user));
+    }
+
     public function test_renewal_stacks_from_the_last_active_ends_at(): void
     {
         $user = User::factory()->create();
