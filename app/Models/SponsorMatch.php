@@ -95,6 +95,9 @@ class SponsorMatch extends Model
     /** Arah rekomendasi: perusahaan → proposal EO. */
     public const DIRECTION_COMPANY_TO_EO = 'company_to_eo';
 
+    /** Penanda khusus pada `ai_model` untuk balasan sintetis `--stub`. */
+    public const STUB_MODEL = 'stub';
+
     public $timestamps = false;
 
     /**
@@ -130,6 +133,37 @@ class SponsorMatch extends Model
     public function isLegacy(): bool
     {
         return $this->recomputed_at === null;
+    }
+
+    /**
+     * Apakah baris AI ini dihasilkan dari mode `--stub` (bukan Gemini sungguhan).
+     */
+    public function isStubAi(): bool
+    {
+        return strtolower((string) $this->ai_model) === self::STUB_MODEL;
+    }
+
+    /**
+     * Apakah hasil AI pada baris ini layak dipakai untuk peringkat, slot
+     * eksplorasi, dan label UI pada environment saat ini.
+     *
+     * Baris `ai_model = 'stub'` TIDAK pernah dipakai di luar `APP_ENV=testing`.
+     */
+    public function hasUsableAiResult(): bool
+    {
+        if (! in_array((string) $this->ai_status, ['ok', 'stale'], true)) {
+            return false;
+        }
+
+        if ($this->ai_final_score === null) {
+            return false;
+        }
+
+        if ($this->isStubAi() && ! app()->environment('testing')) {
+            return false;
+        }
+
+        return true;
     }
 
     /**

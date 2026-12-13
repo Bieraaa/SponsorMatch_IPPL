@@ -318,7 +318,7 @@ class CompanyRecommendationController extends Controller
             'idMatches' => (int) $match->idMatches,
             'proposal_owner_id' => (int) ($owners[$match->idProposal] ?? 0),
             'proposal_id' => (int) $match->idProposal,
-            'score' => $aiRanking && $match->ai_final_score !== null
+            'score' => $aiRanking && $match->hasUsableAiResult()
                 ? (int) $match->ai_final_score
                 : (int) $match->score,
         ])->all(), 'proposal_owner_id');
@@ -376,9 +376,7 @@ class CompanyRecommendationController extends Controller
 
                 $source = $campaign !== null ? 'campaign' : 'profile';
                 $profileFallback = $source !== 'campaign' && $activeCampaignCount === 0;
-                $aiUsed = $aiRanking
-                    && (string) $match->ai_status === 'ok'
-                    && $match->ai_final_score !== null;
+                $aiUsed = $aiRanking && $match->hasUsableAiResult();
                 $legacy = $match->isLegacy();
                 $explanation = $legacy
                     ? $match->maskedExplanation()
@@ -522,7 +520,7 @@ class CompanyRecommendationController extends Controller
 
         /** @var Collection<int, SponsorMatch> $exploration */
         $exploration = $matches
-            ->filter(fn (SponsorMatch $match): bool => (bool) $match->ai_exploration)
+            ->filter(fn (SponsorMatch $match): bool => (bool) $match->ai_exploration && $match->hasUsableAiResult())
             ->sortBy(fn (SponsorMatch $match): int => (int) ($match->ai_list_position ?? 0))
             ->values();
 

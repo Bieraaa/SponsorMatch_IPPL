@@ -32,6 +32,7 @@ class RecommendationsPrecomputeAiCommand extends Command
 {
     protected $signature = 'recommendations:precompute-ai
         {--dry-run : Hitung kandidat dan perkiraan durasi, tanpa menulis apa pun}
+        {--show-payload : Cetak payload JSON dan prompt lengkap untuk kandidat pertama (hanya bersama --dry-run)}
         {--stub : Pakai balasan sintetis di dalam proses; tanpa jaringan}
         {--direction=all : Batasi arah: all|eo_to_company|company_to_eo}
         {--limit= : Jumlah baris maksimum; default dihitung dari konfigurasi jadwal}
@@ -48,6 +49,12 @@ class RecommendationsPrecomputeAiCommand extends Command
 
         if (! in_array($direction, ['all', SponsorMatch::DIRECTION_EO_TO_COMPANY, SponsorMatch::DIRECTION_COMPANY_TO_EO], true)) {
             $this->error('Nilai --direction tidak dikenal. Gunakan all, eo_to_company, atau company_to_eo.');
+
+            return self::FAILURE;
+        }
+
+        if ($this->option('show-payload') && ! $this->option('dry-run')) {
+            $this->error('Opsi --show-payload hanya berlaku bersama --dry-run.');
 
             return self::FAILURE;
         }
@@ -85,15 +92,20 @@ class RecommendationsPrecomputeAiCommand extends Command
             return self::SUCCESS;
         }
 
-        $query = $this->candidateQuery($service, $direction, (bool) $this->option('force'));
+        $isStub = (bool) $this->option('stub');
+        $query = $this->candidateQuery($service, $direction, (bool) $this->option('force'), $isStub);
         $total = (clone $query)->count();
 
         if ($this->option('dry-run')) {
             $this->info("Mode DRY-RUN: {$total} baris memenuhi syarat; tidak ada baris yang ditulis.");
             $this->line('Perkiraan panggilan Gemini: '.min($total, $limit).' (maksimum '.$limit.' per jalan).');
 
-            if ($this->option('stub')) {
+            if ($isStub) {
                 $this->line('Mode stub: tidak ada request jaringan pada eksekusi sebenarnya.');
+            }
+
+            if ($this->option('show-payload')) {
+                $this->renderDryRunPayload($service, $query, $policy);
             }
 
             return self::SUCCESS;
@@ -156,9 +168,53 @@ class RecommendationsPrecomputeAiCommand extends Command
     }
 
     /**
+     * Cetak payload JSON dan prompt lengkap hanya untuk kandidat pertama pada
+     * mode `--dry-run --show-payload`.
+     *
+     * @param  Builder<SponsorMatch>  $query
+     */
+    private function renderDryRunPayload(RecommendationAiService $service, Builder $query, string $policy): void
+    {
+        if ($policy !== 'dummy_only') {
+            $this->warn("PERINGATAN: GEMINI_DATA_POLICY={$policy} (bukan dummy_only); payload dapat berisi data bisnis akun nyata.");
+        }
+
+        $first = (clone $query)->orderBy('idMatches')->first();
+
+        if (! $first instanceof SponsorMatch) {
+            $this->line('Tidak ada kandidat untuk pratinjau payload.');
+
+            return;
+        }
+
+        $preview = $service->previewPayloadAndPrompt($first);
+
+        if ($preview === null) {
+            $this->warn("Kandidat pertama (idMatches={$first->idMatches}) tidak lengkap untuk disusun payload-nya.");
+
+            return;
+        }
+
+        $json = (string) json_encode(
+            $preview['payload'],
+            JSON_PRETTY_PRINT | JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES,
+        );
+
+        $this->newLine();
+        $this->info("=== PRATINJAU PAYLOAD KANDIDAT PERTAMA (idMatches={$first->idMatches}) ===");
+        $this->line($json);
+        $this->newLine();
+        $this->info('=== SYSTEM INSTRUCTION ===');
+        $this->line($preview['system_instruction']);
+        $this->newLine();
+        $this->info('=== PROMPT LENGKAP ===');
+        $this->line($preview['prompt']);
+    }
+
+    /**
      * @return Builder<SponsorMatch>
      */
-    private function candidateQuery(RecommendationAiService $service, string $direction, bool $force)
+    private function candidateQuery(RecommendationAiService $service, string $direction, bool $force, bool $isStub = false)
     {
         $query = SponsorMatch::query();
 
@@ -182,11 +238,16 @@ class RecommendationsPrecomputeAiCommand extends Command
 
         $ttl = max(1, (int) config('recommendation_ai.ttl_days', 14));
 
-        $query->where(function (Builder $query) use ($ttl): void {
+        $query->where(function (Builder $query) use ($ttl, $isStub): void {
             $query->whereNull('ai_generated_at')
                 ->orWhere('ai_status', '!=', 'ok')
                 ->orWhere('ai_status', 'stale')
                 ->orWhere('ai_generated_at', '<', now()->subDays($ttl));
+
+            // Precompute nyata (tanpa --stub) harus menimpa baris stub tanpa --force.
+            if (! $isStub) {
+                $query->orWhere('ai_model', SponsorMatch::STUB_MODEL);
+            }
         });
 
         $query->where(function (Builder $query): void {

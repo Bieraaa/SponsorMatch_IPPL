@@ -488,6 +488,7 @@ class RecommendationsEvaluateCommand extends Command
                     'ai_list_position' => $match->ai_list_position !== null ? (int) $match->ai_list_position : null,
                     'ai_exploration' => (bool) $match->ai_exploration,
                     'ai_status' => (string) ($match->ai_status ?? ''),
+                    'ai_model' => $match->ai_model !== null ? (string) $match->ai_model : null,
                 ])
                 ->all();
 
@@ -527,6 +528,7 @@ class RecommendationsEvaluateCommand extends Command
                 'ai_list_position' => $match->ai_list_position !== null ? (int) $match->ai_list_position : null,
                 'ai_exploration' => (bool) $match->ai_exploration,
                 'ai_status' => (string) ($match->ai_status ?? ''),
+                'ai_model' => $match->ai_model !== null ? (string) $match->ai_model : null,
             ];
         }
 
@@ -814,11 +816,33 @@ class RecommendationsEvaluateCommand extends Command
             return $rule;
         }
 
-        if ((string) ($row['ai_status'] ?? '') !== 'ok' || ($row['ai_final_score'] ?? null) === null) {
+        if (! $this->isUsableAiRow($row)) {
             return $rule;
         }
 
         return (int) $row['ai_final_score'];
+    }
+
+    /**
+     * Baris hasil AI hanya boleh dipakai pada varian hybrid/eksplorasi jika
+     * statusnya valid (`ok`/`stale`), punya `ai_final_score`, dan bukan baris
+     * `--stub` di luar `APP_ENV=testing`.
+     *
+     * @param  array<string, mixed>  $row
+     */
+    private function isUsableAiRow(array $row): bool
+    {
+        if (! in_array((string) ($row['ai_status'] ?? ''), ['ok', 'stale'], true)) {
+            return false;
+        }
+
+        if (($row['ai_final_score'] ?? null) === null) {
+            return false;
+        }
+
+        $isStub = strtolower((string) ($row['ai_model'] ?? '')) === SponsorMatch::STUB_MODEL;
+
+        return ! ($isStub && ! app()->environment('testing'));
     }
 
     private function relevance(string $label): int
@@ -874,7 +898,7 @@ class RecommendationsEvaluateCommand extends Command
 
         $exploration = array_values(array_filter(
             $ordered,
-            fn (array $row): bool => (bool) ($row['ai_exploration'] ?? false),
+            fn (array $row): bool => (bool) ($row['ai_exploration'] ?? false) && $this->isUsableAiRow($row),
         ));
 
         if ($exploration === []) {

@@ -11,6 +11,7 @@ use App\Services\GeminiClient;
 use App\Services\RecommendationAiRateLimiter;
 use App\Services\RecommendationAiService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Schema;
@@ -216,6 +217,7 @@ class RecommendationAiPrecomputeTest extends TestCase
         $match->refresh();
 
         $this->assertSame('ok', $match->ai_status);
+        $this->assertSame(SponsorMatch::STUB_MODEL, $match->ai_model);
         $this->assertSame('dummy_only', $match->ai_data_policy);
         $this->assertNotNull($match->ai_relevance);
         $this->assertNotNull($match->ai_confidence);
@@ -383,6 +385,191 @@ class RecommendationAiPrecomputeTest extends TestCase
 
         $this->assertSame(12, SponsorMatch::query()->whereNotNull('ai_generated_at')->count());
         $this->assertSame(8, SponsorMatch::query()->whereNull('ai_generated_at')->count());
+    }
+
+    public function test_real_precompute_overwrites_stub_rows_without_force(): void
+    {
+        [$proposal, $company] = $this->dummyPair();
+        $match = $this->matchFor($proposal, $company, 70);
+
+        $this->artisan('recommendations:precompute-ai', ['--stub' => true])
+            ->assertSuccessful();
+
+        $match->refresh();
+        $this->assertSame(SponsorMatch::STUB_MODEL, $match->ai_model);
+        $this->assertSame('ok', $match->ai_status);
+
+        // Precompute nyata (tanpa --stub dan tanpa --force) harus menimpa baris stub.
+        $client = new StubGeminiClient;
+        $client->response = [
+            'relevance' => 92,
+            'confidence' => 0.88,
+            'reasons' => ['Cocok secara semantik dari model utama.'],
+            'opportunities' => ['Aktivasi bersama audiens kampus.'],
+        ];
+        $this->app->instance(GeminiClient::class, $client);
+
+        $this->artisan('recommendations:precompute-ai')
+            ->assertSuccessful();
+
+        $match->refresh();
+        $this->assertCount(1, $client->calls);
+        $this->assertSame((string) config('recommendation_ai.model', 'gemini-3.8-flash'), $match->ai_model);
+        $this->assertSame('ok', $match->ai_status);
+        $this->assertSame(92, $match->ai_relevance);
+    }
+
+    public function test_failed_real_precompute_does_not_treat_stub_row_as_valid_last_fallback(): void
+    {
+        [$proposalA, $companyA] = $this->dummyPair();
+        $stubMatch = $this->matchFor($proposalA, $companyA, 70);
+
+        $this->artisan('recommendations:precompute-ai', ['--stub' => true])
+            ->assertSuccessful();
+        $stubMatch->refresh();
+        $this->assertSame(SponsorMatch::STUB_MODEL, $stubMatch->ai_model);
+
+        [$proposalB, $companyB] = $this->dummyPair();
+        $realMatch = $this->matchFor($proposalB, $companyB, 70);
+        $realMatch->update([
+            'ai_relevance' => 84,
+            'ai_confidence' => 0.9,
+            'ai_bonus' => 10,
+            'ai_final_score' => 80,
+            'ai_model' => 'gemini-3.8-flash',
+            'ai_status' => 'ok',
+            'ai_generated_at' => now()->subDays(20),
+            'ai_data_policy' => 'dummy_only',
+        ]);
+
+        // Simulasikan kegagalan panggilan Gemini nyata.
+        $failingClient = new StubGeminiClient;
+        $failingClient->response = null;
+        $failingClient->error = 'TIMEOUT';
+        $this->app->instance(GeminiClient::class, $failingClient);
+
+        $service = app(RecommendationAiService::class);
+        $service->precompute($stubMatch);
+        $service->precompute($realMatch);
+
+        $stubMatch->refresh();
+        $realMatch->refresh();
+
+        // Baris stub gagal -> `error` (TIDAK dianggap hasil AI valid terakhir).
+        $this->assertSame('error', $stubMatch->ai_status);
+        $this->assertFalse($stubMatch->hasUsableAiResult());
+
+        // Baris model nyata yang sudah kedaluwarsa gagal -> `stale` (fallback hasil valid terakhir).
+        $this->assertSame('stale', $realMatch->ai_status);
+        $this->assertTrue($realMatch->hasUsableAiResult());
+    }
+
+    public function test_exploration_slots_ignore_stub_rows_outside_testing_environment(): void
+    {
+        [$proposal, $company] = $this->dummyPair();
+
+        foreach ([90, 85, 80, 75, 70] as $index => $score) {
+            $this->aiReadyMatch($proposal, $company->id + 300 + $index, $score, 40, false);
+        }
+
+        $stubExplorationId = $this->aiReadyMatch($proposal, $company->id + 400, 55, 99, true);
+        SponsorMatch::query()->whereKey($stubExplorationId)->update([
+            'ai_model' => SponsorMatch::STUB_MODEL,
+        ]);
+
+        $this->app->detectEnvironment(static fn (): string => 'local');
+
+        try {
+            $placed = app(RecommendationAiService::class)->refreshExplorationSlots(
+                SponsorMatch::DIRECTION_EO_TO_COMPANY,
+                (int) $proposal->idProposal,
+            );
+
+            $this->assertSame(0, $placed);
+
+            $stubRow = SponsorMatch::query()->findOrFail($stubExplorationId);
+            $this->assertFalse((bool) $stubRow->ai_exploration);
+            $this->assertNull($stubRow->ai_list_position);
+        } finally {
+            $this->app->detectEnvironment(static fn (): string => 'testing');
+        }
+    }
+
+    public function test_dry_run_show_payload_prints_first_candidate_only_redacts_pii_and_warns_non_dummy_policy(): void
+    {
+        [$proposal1, $company1] = $this->dummyPair();
+        $company1->update([
+            'name' => 'Budi Kontak Rahasia',
+            'email' => 'kontak.pribadi@rahasia.test',
+            'nomor_telepon' => '0813-9876-5432',
+        ]);
+        $proposal1->update([
+            'title' => 'Festival Pertama Validasi Payload',
+            'desctiption' => 'Acara musik kampus. Hubungi panitia.secret@example.test atau 0812-1111-2222.',
+        ]);
+        $company1->companyProfile->update([
+            'companyName' => 'PT Nusantara Kreatif',
+            'website' => 'https://www.nusantarakreatif.example/internal/rahasiapath?key=secret99',
+            'npwp' => '98.765.432.1-098.000',
+            'nib' => '9876543210987',
+        ]);
+        $this->matchFor($proposal1, $company1, 75);
+
+        [$proposal2, $company2] = $this->dummyPair();
+        $proposal2->update(['title' => 'Festival Kedua Tidak Boleh Dicetak']);
+        $this->matchFor($proposal2, $company2, 70);
+
+        // --show-payload tanpa --dry-run harus ditolak.
+        $this->artisan('recommendations:precompute-ai', ['--show-payload' => true])
+            ->expectsOutputToContain('--dry-run')
+            ->assertFailed();
+
+        // Default --dry-run tanpa --show-payload tidak mencetak payload.
+        $this->artisan('recommendations:precompute-ai', ['--dry-run' => true, '--limit' => 2])
+            ->doesntExpectOutputToContain('PRATINJAU PAYLOAD')
+            ->doesntExpectOutputToContain('<DATA_PENGGUNA>')
+            ->assertSuccessful();
+
+        // --dry-run --show-payload mencetak payload + prompt kandidat pertama saja tanpa PII.
+        $exitCode = Artisan::call('recommendations:precompute-ai', [
+            '--dry-run' => true,
+            '--show-payload' => true,
+            '--limit' => 2,
+        ]);
+        $this->assertSame(0, $exitCode);
+        $output = Artisan::output();
+
+        $this->assertStringContainsString('PRATINJAU PAYLOAD KANDIDAT PERTAMA', $output);
+        $this->assertStringContainsString('PROMPT LENGKAP', $output);
+        $this->assertStringContainsString('Festival Pertama Validasi Payload', $output);
+        $this->assertStringContainsString('nusantarakreatif.example', $output);
+        $this->assertStringNotContainsString('Festival Kedua Tidak Boleh Dicetak', $output);
+
+        // Pastikan PII & path website tidak bocor.
+        foreach ([
+            'kontak.pribadi@rahasia.test',
+            'panitia.secret@example.test',
+            '0813-9876-5432',
+            '0812-1111-2222',
+            '98.765.432.1-098.000',
+            '9876543210987',
+            'Budi Kontak Rahasia',
+            '/internal/rahasiapath',
+            'key=secret99',
+        ] as $forbidden) {
+            $this->assertStringNotContainsString($forbidden, $output, 'Payload dry-run membocorkan data sensitif: '.$forbidden);
+        }
+
+        // Bila policy bukan dummy_only, peringatan wajib muncul.
+        config(['recommendation_ai.data_policy' => 'all_minimal']);
+
+        $this->artisan('recommendations:precompute-ai', [
+            '--dry-run' => true,
+            '--show-payload' => true,
+            '--limit' => 1,
+        ])
+            ->expectsOutputToContain('bukan dummy_only); payload dapat berisi data bisnis akun nyata')
+            ->assertSuccessful();
     }
 
     public function test_exploration_is_disabled_by_config(): void

@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Data contoh tabel pendukung: log tampilan, laporan event, follow-up,
@@ -81,24 +82,26 @@ class SupportingDataSeeder extends Seeder
             }
 
             DB::table('proposalviewlogs')->updateOrInsert(
-                ['idProposal' => $proposalId, 'idViewer' => $viewerId, 'viewedAt' => $viewedAt],
-                [],
+                ['idProposal' => $proposalId, 'idViewer' => $viewerId],
+                ['viewedAt' => $viewedAt],
             );
         }
 
-        foreach ([
-            [$campaignMusik, $budi, now()->subHours(6)],
-            [$campaignCsr, $rina, now()->subHours(4)],
-            [$campaignOlahraga, $agus, now()->subHour()],
-        ] as [$campaignId, $viewerId, $viewedAt]) {
-            if ($campaignId === null || $viewerId === null) {
-                continue;
-            }
+        if (Schema::hasTable('campaignviewlogs')) {
+            foreach ([
+                [$campaignMusik, $budi, now()->subHours(6)],
+                [$campaignCsr, $rina, now()->subHours(4)],
+                [$campaignOlahraga, $agus, now()->subHour()],
+            ] as [$campaignId, $viewerId, $viewedAt]) {
+                if ($campaignId === null || $viewerId === null) {
+                    continue;
+                }
 
-            DB::table('campaignviewlogs')->updateOrInsert(
-                ['idCampaign' => $campaignId, 'idViewer' => $viewerId, 'viewedAt' => $viewedAt],
-                [],
-            );
+                DB::table('campaignviewlogs')->updateOrInsert(
+                    ['idCampaign' => $campaignId, 'idViewer' => $viewerId],
+                    ['viewedAt' => $viewedAt],
+                );
+            }
         }
 
         // ---------- Laporan event & follow-up (milik pipeline 'deal') ----------
@@ -124,32 +127,36 @@ class SupportingDataSeeder extends Seeder
             );
         }
 
-        // ---------- Notifikasi ----------
-        foreach ([
-            [$budi, 'match', 'Proposal Anda cocok dengan kampanye "Kampanye Produk Baru Maju Jaya".', $festival !== null ? '/dashboard/proposal/'.$festival : '/dashboard', now()->subHours(8), null],
-            [$siti, 'offer', 'Ada penawaran balik untuk kolaborasi Festival Musik Nusantara.', $trackingFirst !== null ? '/dashboard/pipeline/'.$trackingFirst : '/dashboard', now()->subHours(6), now()->subHours(5)],
-            [$agus, 'deal', 'Selamat! Kolaborasi Maraton Kepedulian Sosial telah mencapai tahap deal.', $trackingThird !== null ? '/dashboard/pipeline/'.$trackingThird : '/dashboard', now()->subDays(2), null],
-        ] as [$userId, $type, $message, $link, $createdAt, $readAt]) {
-            if ($userId === null) {
-                continue;
-            }
+        // ---------- Notifikasi (tabel legacy ERD) ----------
+        if (Schema::hasTable('notification')) {
+            foreach ([
+                [$budi, 'match', 'Proposal Anda cocok dengan kampanye "Kampanye Produk Baru Maju Jaya".', $festival !== null ? '/dashboard/proposal/'.$festival : '/dashboard', now()->subHours(8), null],
+                [$siti, 'offer', 'Ada penawaran balik untuk kolaborasi Festival Musik Nusantara.', $trackingFirst !== null ? '/dashboard/pipeline/'.$trackingFirst : '/dashboard', now()->subHours(6), now()->subHours(5)],
+                [$agus, 'deal', 'Selamat! Kolaborasi Maraton Kepedulian Sosial telah mencapai tahap deal.', $trackingThird !== null ? '/dashboard/pipeline/'.$trackingThird : '/dashboard', now()->subDays(2), null],
+            ] as [$userId, $type, $message, $link, $createdAt, $readAt]) {
+                if ($userId === null) {
+                    continue;
+                }
 
-            DB::table('notification')->updateOrInsert(
-                ['idUser' => $userId, 'type' => $type, 'message' => $message],
-                ['link' => $link, 'createdAt' => $createdAt, 'readAt' => $readAt],
-            );
+                DB::table('notification')->updateOrInsert(
+                    ['idUser' => $userId, 'type' => $type, 'message' => $message],
+                    ['link' => $link, 'createdAt' => $createdAt, 'readAt' => $readAt],
+                );
+            }
         }
 
-        // ---------- Bookmark (perusahaan menyimpan user/proposal) ----------
-        foreach ([[$siti, $budi], [$dewi, $rina]] as [$userId, $savedUserId]) {
-            if ($userId === null || $savedUserId === null) {
-                continue;
-            }
+        // ---------- Bookmark (tabel legacy ERD) ----------
+        if (Schema::hasTable('bookmark')) {
+            foreach ([[$siti, $budi], [$dewi, $rina]] as [$userId, $savedUserId]) {
+                if ($userId === null || $savedUserId === null) {
+                    continue;
+                }
 
-            DB::table('bookmark')->updateOrInsert(
-                ['idUser' => $userId, 'saved_user_id' => $savedUserId],
-                [],
-            );
+                DB::table('bookmark')->updateOrInsert(
+                    ['idUser' => $userId, 'saved_user_id' => $savedUserId],
+                    [],
+                );
+            }
         }
 
         // ---------- Log percobaan login (audit keamanan) ----------
@@ -159,8 +166,8 @@ class SupportingDataSeeder extends Seeder
             [$siti, UserSeeder::COMPANY_EMAILS[0], 1, now()->subHours(2)],
         ] as [$userId, $email, $success, $attemptedAt]) {
             DB::table('loginattemp')->updateOrInsert(
-                ['email' => $email, 'succes' => $success, 'attemptedAt' => $attemptedAt],
-                ['idUser' => $userId, 'ip_adrress' => '127.0.0.1'],
+                ['email' => $email, 'succes' => $success],
+                ['idUser' => $userId, 'ip_adrress' => '127.0.0.1', 'attemptedAt' => $attemptedAt],
             );
         }
 
@@ -177,19 +184,21 @@ class SupportingDataSeeder extends Seeder
             );
         }
 
-        // ---------- Pemakaian AI ----------
-        foreach ([
-            [$budi, 'extract_proposal', 3],
-            [$siti, 'extract_campaign', 2],
-        ] as [$userId, $type, $used]) {
-            if ($userId === null) {
-                continue;
-            }
+        // ---------- Pemakaian AI (tabel legacy ERD) ----------
+        if (Schema::hasTable('usage_ai')) {
+            foreach ([
+                [$budi, 'extract_proposal', 3],
+                [$siti, 'extract_campaign', 2],
+            ] as [$userId, $type, $used]) {
+                if ($userId === null) {
+                    continue;
+                }
 
-            DB::table('usage_ai')->updateOrInsert(
-                ['idUser' => $userId, 'type' => $type, 'usage_date' => now()->toDateString()],
-                ['used' => $used],
-            );
+                DB::table('usage_ai')->updateOrInsert(
+                    ['idUser' => $userId, 'type' => $type, 'usage_date' => now()->toDateString()],
+                    ['used' => $used],
+                );
+            }
         }
     }
 }

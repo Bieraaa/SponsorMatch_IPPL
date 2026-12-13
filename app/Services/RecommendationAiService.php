@@ -23,6 +23,8 @@ use Throwable;
  */
 class RecommendationAiService
 {
+    public const STUB_MODEL = SponsorMatch::STUB_MODEL;
+
     public function __construct(
         private readonly GeminiClient $gemini,
         private readonly RecommendationAiField $fields,
@@ -101,14 +103,19 @@ class RecommendationAiService
             return $this->result('skipped_policy', $direction, $ownerId);
         }
 
-        $payload = $this->fields->payload($proposal, $company, $campaign);
-        $inputHash = $this->inputHash($payload, $policy);
+        $isStub = $stubResponse !== null;
+        $model = $isStub
+            ? self::STUB_MODEL
+            : (string) config('recommendation_ai.model', 'gemini-3.8-flash');
 
-        if (! $force && $this->isFresh($match, $inputHash)) {
+        $payload = $this->fields->payload($proposal, $company, $campaign);
+        $inputHash = $this->inputHash($payload, $policy, $model);
+
+        if (! $force && $this->isFresh($match, $inputHash, $isStub)) {
             return $this->result('skipped_fresh', $direction, $ownerId);
         }
 
-        if ($stubResponse === null && ! $this->enabled()) {
+        if (! $isStub && ! $this->enabled()) {
             $this->markError($match, 'AI_DISABLED');
 
             return $this->result('error', $direction, $ownerId, 'AI_DISABLED');
@@ -167,7 +174,7 @@ class RecommendationAiService
                 ? null
                 : mb_substr(implode(' ', $validated['reasons']), 0, 500),
             'ai_opportunities' => $validated['opportunities'],
-            'ai_model' => (string) config('recommendation_ai.model', 'gemini-3.8-flash'),
+            'ai_model' => $model,
             'ai_prompt_version' => (string) config('recommendation_ai.prompt_version', '1.0'),
             'ai_input_hash' => $inputHash,
             'ai_status' => 'ok',
@@ -199,6 +206,14 @@ class RecommendationAiService
             ->where('direction', $direction)
             ->whereIn('ai_status', ['ok', 'stale'])
             ->whereNotNull('ai_final_score');
+
+        // Di luar `APP_ENV=testing`, baris `--stub` tidak boleh masuk slot eksplorasi.
+        if (! app()->environment('testing')) {
+            $query->where(function ($subQuery): void {
+                $subQuery->whereNull('ai_model')
+                    ->orWhere('ai_model', '!=', self::STUB_MODEL);
+            });
+        }
 
         if ($direction === SponsorMatch::DIRECTION_EO_TO_COMPANY) {
             $query->where('idProposal', $ownerId);
@@ -300,20 +315,58 @@ class RecommendationAiService
     }
 
     /**
+     * Susun pratinjau payload JSON, instruksi sistem, dan prompt lengkap untuk
+     * mode `--dry-run --show-payload` tanpa menulis ke DB atau memanggil HTTP.
+     *
+     * @return array{payload: array<string, mixed>, system_instruction: string, prompt: string}|null
+     */
+    public function previewPayloadAndPrompt(SponsorMatch $match): ?array
+    {
+        $proposal = Proposal::query()
+            ->with(['kategori', 'events', 'user'])
+            ->find($match->idProposal);
+
+        $company = User::query()
+            ->with(['companyProfile.categories', 'campaigns.kategori'])
+            ->find($match->company_user_id);
+
+        if (! $proposal instanceof Proposal || ! $company instanceof User || ! $company->companyProfile instanceof CompanyProfile) {
+            return null;
+        }
+
+        $campaign = $match->idCampaign !== null
+            ? Campaign::query()->with('kategori')->find($match->idCampaign)
+            : null;
+
+        $payload = $this->fields->payload($proposal, $company, $campaign);
+
+        return [
+            'payload' => $payload,
+            'system_instruction' => $this->systemInstruction(),
+            'prompt' => $this->prompt($payload),
+        ];
+    }
+
+    /**
      * @param  array<string, mixed>  $payload
      */
-    private function inputHash(array $payload, string $policy): string
+    private function inputHash(array $payload, string $policy, string $model): string
     {
         return hash('sha256', (string) json_encode([
-            'model' => (string) config('recommendation_ai.model', 'gemini-3.8-flash'),
+            'model' => $model,
             'prompt_version' => (string) config('recommendation_ai.prompt_version', '1.0'),
             'policy' => $policy,
             'payload' => $payload,
         ], JSON_UNESCAPED_UNICODE | JSON_UNESCAPED_SLASHES));
     }
 
-    private function isFresh(SponsorMatch $match, string $inputHash): bool
+    private function isFresh(SponsorMatch $match, string $inputHash, bool $isStub = false): bool
     {
+        // Precompute nyata (tanpa --stub) harus selalu menimpa baris stub tanpa --force.
+        if (! $isStub && $match->isStubAi()) {
+            return false;
+        }
+
         if ($match->ai_status !== 'ok'
             || $match->ai_input_hash !== $inputHash
             || $match->ai_generated_at === null) {
@@ -476,7 +529,7 @@ class RecommendationAiService
 
     private function markSkipped(SponsorMatch $match, string $policy): void
     {
-        if ($match->ai_status === 'ok') {
+        if ($match->ai_status === 'ok' && ! $match->isStubAi()) {
             return;
         }
 
@@ -491,9 +544,12 @@ class RecommendationAiService
     private function markError(SponsorMatch $match, string $code, mixed $retryAt = null): void
     {
         // Kegagalan baru tidak boleh menghapus hasil valid terakhir. Bila
-        // sudah pernah ada hasil, status menjadi `stale`; UI memakai hasil
-        // lama itu, lalu jatuh ke rule-based hanya bila belum pernah ada.
-        $hasPrevious = $match->ai_generated_at !== null && $match->ai_final_score !== null;
+        // sudah pernah ada hasil AI nyata (bukan stub), status menjadi `stale`;
+        // UI memakai hasil lama itu, lalu jatuh ke rule-based hanya bila belum
+        // pernah ada. Baris stub TIDAK pernah dianggap hasil AI valid terakhir.
+        $hasPrevious = $match->ai_generated_at !== null
+            && $match->ai_final_score !== null
+            && ! $match->isStubAi();
 
         $match->update([
             'ai_status' => $hasPrevious ? 'stale' : 'error',

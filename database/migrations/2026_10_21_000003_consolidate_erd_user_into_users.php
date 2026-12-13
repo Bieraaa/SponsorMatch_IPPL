@@ -89,6 +89,14 @@ return new class extends Migration
                 continue;
             }
 
+            // Pada DB MySQL kosong yang dibuat dari nol, migrasi 000001 sudah
+            // membuat tabel profil/loginattemp dengan `bigint unsigned` dan FK
+            // menuju `users.id`. Lewati MODIFY & ADD CONSTRAINT agar tidak
+            // menabrak error 1826 (duplicate FK constraint name).
+            if ($this->hasForeignKeyTo($table, $column, 'users')) {
+                continue;
+            }
+
             // Hapus FK lama (kalau ada) — dicari lewat information_schema
             $this->dropForeignKeysOn($table, $column, 'user');
 
@@ -106,12 +114,18 @@ return new class extends Migration
 
         // ---------- 3a. eo_profiles: PK & UNIQUE ----------
         // PK lama idEventOrganizer int → bigint unsigned, agar seragam.
-        DB::statement('ALTER TABLE `eo_profiles` MODIFY `idEventOrganizer` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT');
-        $this->addUnique('eo_profiles', 'idUser', 'uq_eo_profiles_idUser');
+        // Guarded agar DB baru (sudah bigint unsigned + unique dari 000001) tidak
+        // menjalankan MODIFY yang tidak perlu atau membuat index UNIQUE ganda.
+        if (Schema::hasTable('eo_profiles')) {
+            $this->ensureBigIntAutoIncrement('eo_profiles', 'idEventOrganizer');
+            $this->addUnique('eo_profiles', 'idUser', 'uq_eo_profiles_idUser');
+        }
 
         // ---------- 3b. company_profiles: PK & UNIQUE ----------
-        DB::statement('ALTER TABLE `company_profiles` MODIFY `idCompany` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT');
-        $this->addUnique('company_profiles', 'idUser', 'uq_company_profiles_idUser');
+        if (Schema::hasTable('company_profiles')) {
+            $this->ensureBigIntAutoIncrement('company_profiles', 'idCompany');
+            $this->addUnique('company_profiles', 'idUser', 'uq_company_profiles_idUser');
+        }
 
         // ---------- 4. Hapus tabel `user` (ERD) ----------
         Schema::dropIfExists('user');
@@ -133,11 +147,51 @@ return new class extends Migration
     }
 
     /**
+     * Cek apakah kolom sudah memiliki FK yang menunjuk ke tabel acuan.
+     */
+    private function hasForeignKeyTo(string $table, string $column, string $referenced): bool
+    {
+        $db = DB::connection()->getDatabaseName();
+
+        $rows = DB::select(
+            'SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE '.
+            'WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ? '.
+            'AND REFERENCED_TABLE_NAME = ?',
+            [$db, $table, $column, $referenced]
+        );
+
+        return $rows !== [];
+    }
+
+    /**
+     * Ubah PK menjadi BIGINT UNSIGNED AUTO_INCREMENT hanya bila belum sesuai.
+     */
+    private function ensureBigIntAutoIncrement(string $table, string $column): void
+    {
+        if (! Schema::hasColumn($table, $column)) {
+            return;
+        }
+
+        $col = DB::selectOne("SHOW COLUMNS FROM `{$table}` LIKE '{$column}'");
+
+        if (
+            $col !== null
+            && str_contains(strtolower((string) $col->Type), 'bigint')
+            && str_contains(strtolower((string) $col->Type), 'unsigned')
+            && str_contains(strtolower((string) $col->Extra), 'auto_increment')
+        ) {
+            return;
+        }
+
+        DB::statement("ALTER TABLE `{$table}` MODIFY `{$column}` BIGINT UNSIGNED NOT NULL AUTO_INCREMENT");
+    }
+
+    /**
      * Hapus semua FK pada kolom tertentu yang menunjuk ke tabel acuan.
      */
     private function dropForeignKeysOn(string $table, string $column, string $referenced): void
     {
-        $db = config('database.connections.'.config('database.default').'.database');
+        $db = DB::connection()->getDatabaseName();
 
         $rows = DB::select(
             'SELECT CONSTRAINT_NAME FROM information_schema.KEY_COLUMN_USAGE '.
@@ -152,19 +206,30 @@ return new class extends Migration
     }
 
     /**
-     * Tambah UNIQUE constraint bila belum ada.
+     * Tambah UNIQUE constraint bila belum ada constraint dengan nama tersebut
+     * dan kolom belum memiliki UNIQUE index tunggal lainnya.
      */
     private function addUnique(string $table, string $column, string $name): void
     {
-        $db = config('database.connections.'.config('database.default').'.database');
+        $db = DB::connection()->getDatabaseName();
 
-        $exists = DB::select(
+        $existsByName = DB::select(
             'SELECT CONSTRAINT_NAME FROM information_schema.TABLE_CONSTRAINTS '.
             'WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND CONSTRAINT_NAME = ?',
             [$db, $table, $name]
         );
 
-        if ($exists === []) {
+        if ($existsByName !== []) {
+            return;
+        }
+
+        $existsOnColumn = DB::select(
+            'SELECT INDEX_NAME FROM information_schema.STATISTICS '.
+            'WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ? AND NON_UNIQUE = 0',
+            [$db, $table, $column]
+        );
+
+        if ($existsOnColumn === []) {
             DB::statement("ALTER TABLE `{$table}` ADD CONSTRAINT `{$name}` UNIQUE (`{$column}`)");
         }
     }

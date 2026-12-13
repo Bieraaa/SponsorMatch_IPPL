@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Enums\ReportStatus;
 use App\Enums\VerificationStatus;
+use App\Models\AccountSanction;
 use App\Models\Report;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -48,8 +49,12 @@ class AdminDashboardModerationStatsTest extends TestCase
         $this->dummy(User::factory()->create([
             'verification_status' => VerificationStatus::Revision->value,
         ]));
-        $this->dummy(User::factory()->suspended()->create());
+        $dummySuspended = $this->dummy(User::factory()->suspended()->create());
         $this->dummy(User::factory()->banned()->create());
+
+        // Sanksi terbaru: hanya sanksi akun nyata yang tampil; sanksi akun dummy dikecualikan.
+        $this->sanction($realSuspended, AccountSanction::TYPE_SUSPENSION, 'Pelanggaran syarat penggunaan.', $admin);
+        $this->sanction($dummySuspended, AccountSanction::TYPE_BAN, 'Sanksi akun internal contoh.', $admin);
 
         // Laporan aktif: hanya pasangan reporter & reported yang nyata.
         $this->report($realPending, $realSuspended, ReportStatus::Submitted);
@@ -67,6 +72,9 @@ class AdminDashboardModerationStatsTest extends TestCase
                 ->where('stats.suspended', 1)
                 ->where('stats.banned', 1)
                 ->where('stats.open_reports', 1)
+                ->has('latest_sanctions', 1)
+                ->where('latest_sanctions.0.user_name', $realSuspended->name)
+                ->where('latest_sanctions.0.reason', 'Pelanggaran syarat penggunaan.')
                 ->missing('business')
             );
     }
@@ -86,6 +94,7 @@ class AdminDashboardModerationStatsTest extends TestCase
 
         $this->report($dummyPending, $dummySuspended, ReportStatus::Submitted);
         $this->report($dummyRevision, $dummyPending, ReportStatus::UnderReview);
+        $this->sanction($dummySuspended, AccountSanction::TYPE_SUSPENSION, 'Sanksi akun dummy tidak boleh tampil.', $admin);
 
         $this->actingAs($admin)
             ->get(route('admin.dashboard'))
@@ -97,6 +106,7 @@ class AdminDashboardModerationStatsTest extends TestCase
                 ->where('stats.suspended', 0)
                 ->where('stats.banned', 0)
                 ->where('stats.open_reports', 0)
+                ->has('latest_sanctions', 0)
                 ->missing('business')
             );
     }
@@ -116,6 +126,19 @@ class AdminDashboardModerationStatsTest extends TestCase
             'category' => 'Spam',
             'chronology' => 'Laporan moderasi dashboard admin.',
             'status' => $status->value,
+        ]);
+    }
+
+    private function sanction(User $user, string $type, string $reason, User $admin): AccountSanction
+    {
+        return AccountSanction::create([
+            'user_id' => $user->id,
+            'type' => $type,
+            'reason_public' => $reason,
+            'starts_at' => now(),
+            'ends_at' => $type === AccountSanction::TYPE_SUSPENSION ? now()->addDays(7) : null,
+            'imposed_by' => $admin->id,
+            'source' => AccountSanction::SOURCE_ADMIN,
         ]);
     }
 }

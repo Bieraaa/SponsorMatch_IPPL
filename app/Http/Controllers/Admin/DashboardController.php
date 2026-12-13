@@ -48,6 +48,7 @@ class DashboardController extends Controller
 
         $latestSanctions = AccountSanction::query()
             ->with('user')
+            ->whereHas('user', fn (Builder $query) => $this->onlyReal($query))
             ->orderByDesc('id')
             ->limit(5)
             ->get()

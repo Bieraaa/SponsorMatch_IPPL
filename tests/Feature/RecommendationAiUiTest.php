@@ -130,6 +130,56 @@ class RecommendationAiUiTest extends TestCase
         }
     }
 
+    public function test_stub_rows_are_ignored_for_ranking_exploration_and_ai_label_outside_testing_env(): void
+    {
+        config([
+            'services.gemini.key' => null,
+            'recommendation_ai.ranking.enabled' => true,
+        ]);
+
+        [$company, $proposal] = $this->recommendationPair();
+
+        $this->actingAs($company)
+            ->get(route('company.recommendations.index'))
+            ->assertOk();
+
+        $match = SponsorMatch::query()
+            ->where('direction', SponsorMatch::DIRECTION_COMPANY_TO_EO)
+            ->where('company_user_id', $company->id)
+            ->where('idProposal', $proposal->idProposal)
+            ->firstOrFail();
+
+        $match->update([
+            'ai_status' => 'ok',
+            'ai_model' => SponsorMatch::STUB_MODEL,
+            'ai_relevance' => 98,
+            'ai_confidence' => 0.95,
+            'ai_bonus' => 15,
+            'ai_final_score' => 99,
+            'ai_exploration' => true,
+            'ai_list_position' => 1,
+            'ai_reason' => 'Balasan sintetis stub.',
+        ]);
+
+        $this->app->detectEnvironment(static fn (): string => 'local');
+
+        try {
+            $props = $this->actingAs($company)
+                ->get(route('company.recommendations.index'))
+                ->assertOk()
+                ->viewData('page')['props'];
+
+            $this->assertFalse($props['recommendations']['data'][0]['ai_used']);
+            $this->assertNull($props['recommendations']['data'][0]['ai_label']);
+            $this->assertStringNotContainsString(
+                'analisis AI, belum diverifikasi',
+                (string) json_encode($props),
+            );
+        } finally {
+            $this->app->detectEnvironment(static fn (): string => 'testing');
+        }
+    }
+
     /**
      * @return array{0: User, 1: Proposal}
      */

@@ -2,6 +2,7 @@
 
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Schema\Blueprint;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 
 /**
@@ -21,10 +22,18 @@ return new class extends Migration
     public function up(): void
     {
         if (! Schema::hasTable('offer_events')) {
-            Schema::create('offer_events', function (Blueprint $table): void {
+            $unsignedOffer = $this->isParentColumnUnsigned('offer', 'idOffer');
+
+            Schema::create('offer_events', function (Blueprint $table) use ($unsignedOffer): void {
                 $table->increments('id');
-                // `offer.idOffer` adalah INT signed di skema ERD lama.
-                $table->integer('offer_id');
+                // Samakan signed/unsigned dengan `offer.idOffer` aktual:
+                // DB impor ERD memakai INT signed, sedangkan DB baru dari migrasi
+                // 2026_10_22_000002 memakai INT UNSIGNED (`increments`).
+                if ($unsignedOffer) {
+                    $table->unsignedInteger('offer_id');
+                } else {
+                    $table->integer('offer_id');
+                }
                 $table->unsignedInteger('event_id');
                 $table->timestamp('createdAt')->useCurrent();
 
@@ -50,5 +59,16 @@ return new class extends Migration
         }
 
         Schema::dropIfExists('offer_events');
+    }
+
+    private function isParentColumnUnsigned(string $table, string $column): bool
+    {
+        if (! in_array(DB::connection()->getDriverName(), ['mysql', 'mariadb'], true)) {
+            return false;
+        }
+
+        $col = DB::selectOne("SHOW COLUMNS FROM `{$table}` LIKE '{$column}'");
+
+        return $col !== null && str_contains(strtolower((string) $col->Type), 'unsigned');
     }
 };

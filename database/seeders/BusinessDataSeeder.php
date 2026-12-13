@@ -4,6 +4,7 @@ namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Data contoh untuk alur bisnis inti: proposal → campaign → kecocokan →
@@ -351,68 +352,76 @@ class BusinessDataSeeder extends Seeder
             ]);
         }
 
-        // ---------- 6. SUBSCRIPTION PLANS & SUBSCRIPTION ----------
-        $plans = [
-            ['name' => 'Gratis', 'price' => 0, 'targetRole' => 'Event Organizer', 'durationDays' => 30, 'isActive' => 1],
-            ['name' => 'Premium EO', 'price' => 149_000, 'targetRole' => 'Event Organizer', 'durationDays' => 30, 'isActive' => 1],
-            ['name' => 'Gratis', 'price' => 0, 'targetRole' => 'Perusahaan', 'durationDays' => 30, 'isActive' => 1],
-            ['name' => 'Premium Perusahaan', 'price' => 299_000, 'targetRole' => 'Perusahaan', 'durationDays' => 30, 'isActive' => 1],
-        ];
+        // ---------- 6. SUBSCRIPTION PLANS & SUBSCRIPTION (tabel legacy ERD) ----------
+        // Guarded `Schema::hasTable`: pada DB MySQL baru tanpa impor ERD, tabel
+        // legacy ini tidak ada (aplikasi memakai `subscriptions` & `payments`).
+        if (Schema::hasTable('subscriptionplans')) {
+            $plans = [
+                ['name' => 'Gratis', 'price' => 0, 'targetRole' => 'Event Organizer', 'durationDays' => 30, 'isActive' => 1],
+                ['name' => 'Premium EO', 'price' => 149_000, 'targetRole' => 'Event Organizer', 'durationDays' => 30, 'isActive' => 1],
+                ['name' => 'Gratis', 'price' => 0, 'targetRole' => 'Perusahaan', 'durationDays' => 30, 'isActive' => 1],
+                ['name' => 'Premium Perusahaan', 'price' => 299_000, 'targetRole' => 'Perusahaan', 'durationDays' => 30, 'isActive' => 1],
+            ];
 
-        foreach ($plans as $plan) {
-            DB::table('subscriptionplans')->updateOrInsert(
-                ['name' => $plan['name'], 'targetRole' => $plan['targetRole']],
-                $plan,
-            );
-        }
+            foreach ($plans as $plan) {
+                DB::table('subscriptionplans')->updateOrInsert(
+                    ['name' => $plan['name'], 'targetRole' => $plan['targetRole']],
+                    $plan,
+                );
+            }
 
-        $premiumCompanyPlanId = (int) DB::table('subscriptionplans')
-            ->where('name', 'Premium Perusahaan')
-            ->where('targetRole', 'Perusahaan')
-            ->value('idSubsPlans');
+            $premiumCompanyPlanId = (int) DB::table('subscriptionplans')
+                ->where('name', 'Premium Perusahaan')
+                ->where('targetRole', 'Perusahaan')
+                ->value('idSubsPlans');
 
-        $secondCompanyId = $userIds[UserSeeder::COMPANY_EMAILS[1]] ?? null;
+            $secondCompanyId = $userIds[UserSeeder::COMPANY_EMAILS[1]] ?? null;
 
-        if ($secondCompanyId !== null && $premiumCompanyPlanId > 0) {
-            DB::table('subscription')->updateOrInsert(
-                ['idUser' => $secondCompanyId, 'idSubsPlans' => $premiumCompanyPlanId],
-                [
-                    'starts' => now()->subDays(10), 'ends' => now()->addDays(20),
-                    'status' => 'active', 'createdAt' => now(), 'updateAt' => now(),
-                ],
-            );
-        }
+            if (Schema::hasTable('subscription')) {
+                if ($secondCompanyId !== null && $premiumCompanyPlanId > 0) {
+                    DB::table('subscription')->updateOrInsert(
+                        ['idUser' => $secondCompanyId, 'idSubsPlans' => $premiumCompanyPlanId],
+                        [
+                            'starts' => now()->subDays(10), 'ends' => now()->addDays(20),
+                            'status' => 'active', 'createdAt' => now(), 'updateAt' => now(),
+                        ],
+                    );
+                }
 
-        if ($thirdCompanyId !== null && $premiumCompanyPlanId > 0) {
-            DB::table('subscription')->updateOrInsert(
-                ['idUser' => $thirdCompanyId, 'idSubsPlans' => $premiumCompanyPlanId],
-                [
-                    'starts' => now()->subDays(40), 'ends' => now()->subDays(10),
-                    'status' => 'expired', 'createdAt' => now(), 'updateAt' => now(),
-                ],
-            );
-        }
+                if ($thirdCompanyId !== null && $premiumCompanyPlanId > 0) {
+                    DB::table('subscription')->updateOrInsert(
+                        ['idUser' => $thirdCompanyId, 'idSubsPlans' => $premiumCompanyPlanId],
+                        [
+                            'starts' => now()->subDays(40), 'ends' => now()->subDays(10),
+                            'status' => 'expired', 'createdAt' => now(), 'updateAt' => now(),
+                        ],
+                    );
+                }
 
-        // ---------- 7. TRANSAKSI (pembayaran langganan) ----------
-        $subscriptionRows = DB::table('subscription')
-            ->whereIn('idUser', array_filter([$secondCompanyId, $thirdCompanyId]))
-            ->orderBy('idSubscription')
-            ->get();
+                // ---------- 7. TRANSAKSI (pembayaran langganan legacy) ----------
+                if (Schema::hasTable('transaksi')) {
+                    $subscriptionRows = DB::table('subscription')
+                        ->whereIn('idUser', array_filter([$secondCompanyId, $thirdCompanyId]))
+                        ->orderBy('idSubscription')
+                        ->get();
 
-        foreach ($subscriptionRows as $index => $subscription) {
-            DB::table('transaksi')->updateOrInsert(
-                ['idOrder' => 'ORD-SUB-'.str_pad((string) ($index + 1), 4, '0', STR_PAD_LEFT)],
-                [
-                    'idSubscription' => $subscription->idSubscription,
-                    'provider' => 'midtrans',
-                    'provider_ref' => 'MID-SUB-'.str_pad((string) ($index + 1), 4, '0', STR_PAD_LEFT),
-                    'amount' => 299_000,
-                    'status' => $subscription->status === 'active' ? 'paid' : 'expired',
-                    'paidAt' => now()->subDays($subscription->status === 'active' ? 10 : 40),
-                    'createdAt' => now(),
-                    'updateAt' => now(),
-                ],
-            );
+                    foreach ($subscriptionRows as $index => $subscription) {
+                        DB::table('transaksi')->updateOrInsert(
+                            ['idOrder' => 'ORD-SUB-'.str_pad((string) ($index + 1), 4, '0', STR_PAD_LEFT)],
+                            [
+                                'idSubscription' => $subscription->idSubscription,
+                                'provider' => 'midtrans',
+                                'provider_ref' => 'MID-SUB-'.str_pad((string) ($index + 1), 4, '0', STR_PAD_LEFT),
+                                'amount' => 299_000,
+                                'status' => $subscription->status === 'active' ? 'paid' : 'expired',
+                                'paidAt' => now()->subDays($subscription->status === 'active' ? 10 : 40),
+                                'createdAt' => now(),
+                                'updateAt' => now(),
+                            ],
+                        );
+                    }
+                }
+            }
         }
     }
 

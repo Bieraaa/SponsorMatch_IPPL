@@ -210,6 +210,51 @@ class RecommendationsEvaluateAiMetricsTest extends TestCase
         }
     }
 
+    public function test_evaluate_hybrid_and_exploration_ignore_stub_rows_outside_testing_env(): void
+    {
+        $rows = [
+            [...$this->row(1, 'Perusahaan A', 90, 40), 'ai_model' => SponsorMatch::STUB_MODEL],
+            [...$this->row(2, 'Perusahaan B', 80, 95), 'ai_model' => SponsorMatch::STUB_MODEL],
+            [...$this->row(3, 'Perusahaan C', 70, 35), 'ai_model' => SponsorMatch::STUB_MODEL],
+            [...$this->row(4, 'Perusahaan D', 60, 30), 'ai_model' => SponsorMatch::STUB_MODEL],
+            [...$this->row(5, 'Perusahaan E', 50, 85), 'ai_model' => SponsorMatch::STUB_MODEL],
+            [...$this->row(6, 'Perusahaan F', 40, 25, true, 5), 'ai_model' => SponsorMatch::STUB_MODEL],
+        ];
+
+        $labels = [
+            'Festival Uji' => [
+                'Perusahaan A' => 'tidak',
+                'Perusahaan B' => 'cocok',
+                'Perusahaan C' => 'ragu',
+                'Perusahaan D' => 'tidak',
+                'Perusahaan E' => 'cocok',
+                'Perusahaan F' => 'cocok',
+            ],
+        ];
+
+        $method = new ReflectionMethod(RecommendationsEvaluateCommand::class, 'ndcgVariants');
+        $method->setAccessible(true);
+
+        $this->app->detectEnvironment(static fn (): string => 'local');
+
+        try {
+            /** @var array<string, mixed> $result */
+            $result = $method->invoke(
+                new RecommendationsEvaluateCommand,
+                ['Festival Uji' => $rows],
+                app(RecommendationRankingService::class),
+                $labels,
+            );
+
+            $this->assertSame($result['ndcg_at_5_rule'], $result['ndcg_at_5_hybrid']);
+            $this->assertSame($result['ndcg_at_5_rule'], $result['ndcg_at_5_hybrid_exploration']);
+            $this->assertSame('0', $result['top5_changed_hybrid_rate']);
+            $this->assertSame('0', $result['top5_changed_exploration_rate']);
+        } finally {
+            $this->app->detectEnvironment(static fn (): string => 'testing');
+        }
+    }
+
     /**
      * Fixture 1 proposal + 6 perusahaan dengan skor rule dan AI yang
      * berlawanan, supaya urutan tiap varian berbeda.
