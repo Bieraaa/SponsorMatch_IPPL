@@ -22,6 +22,7 @@ class KategoriSeeder extends Seeder
             ['name' => 'Pendidikan', 'deskripsiKategori' => 'Workshop, pelatihan, seminar edukasi'],
             ['name' => 'Seni & Budaya', 'deskripsiKategori' => 'Pameran, teater, festival budaya'],
             ['name' => 'Kesehatan', 'deskripsiKategori' => 'Bakti sosial, kampanye kesehatan'],
+            ['name' => 'Lingkungan', 'deskripsiKategori' => 'Program penghijauan, daur ulang, dan kampanye lingkungan'],
         ];
 
         foreach ($kategori as $row) {

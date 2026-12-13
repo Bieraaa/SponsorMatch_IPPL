@@ -7,6 +7,7 @@ use App\Services\RecommendationAiService;
 use Illuminate\Console\Command;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Facades\Http;
+use InvalidArgumentException;
 
 /**
  * Hitung di muka analisis relevansi AI untuk baris `matches` yang sudah ada.
@@ -64,6 +65,14 @@ class RecommendationsPrecomputeAiCommand extends Command
             return self::FAILURE;
         }
 
+        try {
+            $thinkingLevel = $service->thinkingLevel();
+        } catch (InvalidArgumentException $exception) {
+            $this->error($exception->getMessage());
+
+            return self::FAILURE;
+        }
+
         $policy = $service->policy();
         $timeout = max(5, (int) config('recommendation_ai.timeout_seconds', 20));
         $intervalMinutes = max(5, (int) config('recommendation_ai.schedule.interval_minutes', 10));
@@ -83,6 +92,7 @@ class RecommendationsPrecomputeAiCommand extends Command
             [
                 ['Policy data', $policy],
                 ['Fitur AI aktif', $service->enabled() ? 'ya' : 'tidak'],
+                ['Thinking level', $thinkingLevel ?? 'default model'],
                 ['Interval jadwal', $intervalMinutes.' menit ('.$intervalSeconds.' detik)'],
                 ['Timeout per panggilan', $timeout.' detik'],
                 ['Batas aman per batch', (string) $safeLimit],

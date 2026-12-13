@@ -6,6 +6,7 @@ use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\App;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use RuntimeException;
 use Throwable;
 
@@ -25,11 +26,47 @@ use Throwable;
  */
 class GeminiClient
 {
+    /** @var array<int, string> */
+    public const ALLOWED_THINKING_LEVELS = ['low', 'medium', 'high'];
+
     /** Kode kegagalan terakhir, tanpa isi dokumen atau kredensial. */
     private ?string $lastError = null;
 
     /** Versi model aktual (`modelVersion`) dari respons Gemini terakhir. */
     private ?string $lastModelVersion = null;
+
+    /**
+     * Validasi nilai `thinkingLevel` untuk Gemini 3.x (`low`, `medium`, `high`,
+     * atau kosong/null untuk default model). Nilai `minimal` ditolak keras
+     * karena tidak didukung `gemini-3.8-flash`.
+     */
+    public static function validateThinkingLevel(mixed $value): ?string
+    {
+        if ($value === null) {
+            return null;
+        }
+
+        if (! is_string($value)) {
+            throw new InvalidArgumentException(
+                'AI_RECOMMENDATION_THINKING_LEVEL harus berupa string (low, medium, high) atau kosong.'
+            );
+        }
+
+        $normalized = strtolower(trim($value));
+
+        if ($normalized === '') {
+            return null;
+        }
+
+        if (! in_array($normalized, self::ALLOWED_THINKING_LEVELS, true)) {
+            throw new InvalidArgumentException(
+                "AI_RECOMMENDATION_THINKING_LEVEL tidak valid: '{$normalized}'. "
+                .'Gunakan low, medium, high, atau kosongkan untuk default model (minimal tidak didukung gemini-3.8-flash).'
+            );
+        }
+
+        return $normalized;
+    }
 
     /**
      * Kode kegagalan request terakhir: AUTH, MODEL_NOT_FOUND, QUOTA,
@@ -103,10 +140,15 @@ class GeminiClient
         ?string $systemInstruction = null,
         ?array $responseSchema = null,
         ?string $model = null,
+        ?string $thinkingLevel = null,
     ): ?array {
         $resolvedModel = filled($model)
             ? $model
             : (string) config('recommendation_ai.model', $this->model());
+
+        $resolvedThinkingLevel = self::validateThinkingLevel(
+            func_num_args() >= 5 ? $thinkingLevel : config('recommendation_ai.thinking_level'),
+        );
 
         return $this->request(
             [['text' => $prompt]],
@@ -114,6 +156,7 @@ class GeminiClient
             (int) config('recommendation_ai.timeout_seconds', 20),
             $responseSchema,
             $resolvedModel,
+            $resolvedThinkingLevel,
         );
     }
 
@@ -174,6 +217,7 @@ class GeminiClient
         int $timeout,
         ?array $responseSchema = null,
         ?string $model = null,
+        ?string $thinkingLevel = null,
     ): ?array {
         $this->lastError = null;
         $this->lastModelVersion = null;
@@ -205,6 +249,13 @@ class GeminiClient
             $payload['generationConfig']['responseSchema'] = $responseSchema;
         }
 
+        if ($thinkingLevel !== null) {
+            // Gemini 3.x memakai thinkingConfig.thinkingLevel (jangan kirim thinkingBudget bersamaan).
+            $payload['generationConfig']['thinkingConfig'] = [
+                'thinkingLevel' => $thinkingLevel,
+            ];
+        }
+
         if (filled($systemInstruction)) {
             $payload['systemInstruction'] = [
                 'parts' => [['text' => $systemInstruction]],
@@ -223,10 +274,31 @@ class GeminiClient
 
             if (! $response->successful()) {
                 $this->lastError = $this->errorCodeForStatus($response->status());
-                Log::warning('Gemini menolak permintaan.', [
+                $errorBody = $response->json();
+                $googleStatus = is_array($errorBody) && isset($errorBody['error']['status']) && is_string($errorBody['error']['status'])
+                    ? trim($errorBody['error']['status'])
+                    : null;
+                $rawMessage = is_array($errorBody) && isset($errorBody['error']['message']) && is_string($errorBody['error']['message'])
+                    ? trim($errorBody['error']['message'])
+                    : null;
+                $googleMessage = $rawMessage !== null && $rawMessage !== ''
+                    ? mb_substr($this->redact($rawMessage), 0, 500)
+                    : null;
+
+                $logContext = [
                     'status' => $response->status(),
                     'error_code' => $this->lastError,
-                ]);
+                ];
+
+                if ($googleStatus !== null && $googleStatus !== '') {
+                    $logContext['google_status'] = $googleStatus;
+                }
+
+                if ($googleMessage !== null) {
+                    $logContext['google_message'] = $googleMessage;
+                }
+
+                Log::warning('Gemini menolak permintaan.', $logContext);
 
                 return null;
             }

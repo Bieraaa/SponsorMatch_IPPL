@@ -11,10 +11,13 @@ use App\Services\GeminiClient;
 use App\Services\RecommendationAiRateLimiter;
 use App\Services\RecommendationAiService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Client\Request as HttpClientRequest;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
+use InvalidArgumentException;
 use RuntimeException;
 use Tests\Support\StubGeminiClient;
 use Tests\TestCase;
@@ -872,6 +875,127 @@ class RecommendationAiPrecomputeTest extends TestCase
         $this->assertSame('ok', $second['status']);
         $match->refresh();
         $this->assertSame('gemini-flash-latest', $match->ai_model);
+    }
+
+    public function test_recommendation_request_sends_thinking_level_low_and_omits_when_empty_while_pdf_never_sends_it(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-dummy-key-not-real',
+            'services.gemini.endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'services.gemini.model' => 'gemini-3.8-flash',
+            'services.gemini.verify_ssl' => true,
+            'recommendation_ai.model' => 'gemini-3.8-flash',
+            'recommendation_ai.thinking_level' => 'low',
+        ]);
+
+        /** @var array<int, array<string, mixed>> $captured */
+        $captured = [];
+
+        Http::fake(function (HttpClientRequest $request) use (&$captured) {
+            $captured[] = $request->data();
+
+            return Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [['text' => json_encode($this->validResponse())]]],
+                ]],
+                'modelVersion' => 'gemini-3.8-flash',
+            ], 200);
+        });
+
+        $client = new GeminiClient;
+
+        // 1. Default/low: kirim generationConfig.thinkingConfig.thinkingLevel = "low", tanpa thinkingBudget.
+        $this->assertIsArray($client->generateJsonForRecommendation('Nilai relevansi.'));
+        $gen1 = $captured[0]['generationConfig'] ?? [];
+        $this->assertSame(['thinkingLevel' => 'low'], $gen1['thinkingConfig'] ?? null);
+        $this->assertArrayNotHasKey('thinkingBudget', $gen1['thinkingConfig'] ?? []);
+
+        // 2. Kosong/null: tidak mengirim thinkingConfig (pakai default model).
+        config(['recommendation_ai.thinking_level' => null]);
+        $this->assertIsArray($client->generateJsonForRecommendation('Nilai relevansi.'));
+        $gen2 = $captured[1]['generationConfig'] ?? [];
+        $this->assertArrayNotHasKey('thinkingConfig', $gen2);
+
+        // 3. Jalur ekstraksi PDF: TIDAK pernah mengirim thinkingConfig meski config rekomendasi = "low".
+        config(['recommendation_ai.thinking_level' => 'low']);
+        $pdfPath = tempnam(sys_get_temp_dir(), 'gemini-pdf-thinking-');
+        $this->assertIsString($pdfPath);
+        file_put_contents($pdfPath, '%PDF-1.4 dummy pdf');
+
+        try {
+            $this->assertIsArray($client->generateJsonFromPdf($pdfPath, 'Ekstrak proposal.'));
+        } finally {
+            @unlink($pdfPath);
+        }
+
+        $gen3 = $captured[2]['generationConfig'] ?? [];
+        $this->assertArrayNotHasKey('thinkingConfig', $gen3);
+    }
+
+    public function test_minimal_or_invalid_thinking_level_is_rejected_before_any_http_request(): void
+    {
+        Http::fake();
+
+        config(['recommendation_ai.thinking_level' => 'minimal']);
+
+        $exit = Artisan::call('recommendations:precompute-ai', ['--dry-run' => true]);
+        $output = Artisan::output();
+        $this->assertSame(1, $exit);
+        $this->assertStringContainsString('minimal', $output);
+        $this->assertStringContainsString('low, medium, high', $output);
+        Http::assertNothingSent();
+
+        $this->expectException(InvalidArgumentException::class);
+        GeminiClient::validateThinkingLevel('minimal');
+    }
+
+    public function test_google_error_status_and_message_are_logged_redacted_and_truncated_without_api_key(): void
+    {
+        $secretKey = 'AIzaSyFakeSecretKeyForLogRedactionTest99';
+
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => $secretKey,
+            'services.gemini.endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'services.gemini.model' => 'gemini-3.8-flash',
+            'services.gemini.verify_ssl' => true,
+            'recommendation_ai.model' => 'gemini-3.8-flash',
+            'recommendation_ai.thinking_level' => 'low',
+        ]);
+
+        $longMessage = 'Rejected key '.$secretKey.' because project billing is inactive. '.str_repeat('detail ', 100);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent' => Http::response([
+                'error' => [
+                    'code' => 403,
+                    'status' => 'PERMISSION_DENIED',
+                    'message' => $longMessage,
+                ],
+            ], 403),
+        ]);
+
+        $logged = [];
+        Log::shouldReceive('warning')
+            ->once()
+            ->withArgs(function (string $message, array $context) use (&$logged): bool {
+                $logged = ['message' => $message, 'context' => $context];
+
+                return true;
+            });
+
+        $client = new GeminiClient;
+        $result = $client->generateJsonForRecommendation('Nilai relevansi.');
+
+        $this->assertNull($result);
+        $this->assertSame('AUTH', $client->lastError());
+        $this->assertSame('PERMISSION_DENIED', $logged['context']['google_status'] ?? null);
+        $this->assertIsString($logged['context']['google_message'] ?? null);
+        $this->assertLessThanOrEqual(500, mb_strlen($logged['context']['google_message']));
+        $this->assertStringContainsString('[REDACTED]', $logged['context']['google_message']);
+        $this->assertStringNotContainsString($secretKey, $logged['context']['google_message']);
+        $this->assertStringNotContainsString($secretKey, json_encode($logged));
     }
 
     /**

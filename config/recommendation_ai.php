@@ -17,6 +17,17 @@
 $policy = strtolower(trim((string) env('GEMINI_DATA_POLICY', 'dummy_only')));
 $allowedPolicies = ['off', 'dummy_only', 'all_minimal'];
 
+$rawThinkingLevel = env('AI_RECOMMENDATION_THINKING_LEVEL', 'low');
+$thinkingLevel = is_string($rawThinkingLevel) ? strtolower(trim($rawThinkingLevel)) : '';
+$allowedThinkingLevels = ['low', 'medium', 'high'];
+
+if ($thinkingLevel !== '' && ! in_array($thinkingLevel, $allowedThinkingLevels, true)) {
+    throw new InvalidArgumentException(
+        "AI_RECOMMENDATION_THINKING_LEVEL tidak valid: '{$thinkingLevel}'. "
+        .'Gunakan low, medium, high, atau kosongkan untuk default model (minimal tidak didukung gemini-3.8-flash).'
+    );
+}
+
 // Posisi 1-based, dipisah koma. Nilai kosong/nol dibuang oleh service.
 $explorationPositions = array_values(array_filter(
     array_map(
@@ -40,6 +51,11 @@ return [
     'data_policy' => in_array($policy, $allowedPolicies, true) ? $policy : 'off',
 
     'model' => (string) env('GEMINI_RECOMMENDATION_MODEL', env('GEMINI_MODEL', 'gemini-3.8-flash')),
+
+    // Kontrol thinking Gemini 3.x (`thinkingConfig.thinkingLevel`).
+    // Nilai valid: low | medium | high, atau null (kosong = default model).
+    // `minimal` tidak didukung gemini-3.8-flash dan ditolak sejak config/command.
+    'thinking_level' => $thinkingLevel === '' ? null : $thinkingLevel,
 
     // Skor semantik tidak boleh menggantung halaman/cron terlalu lama.
     'timeout_seconds' => max(5, (int) env('GEMINI_RECOMMENDATION_TIMEOUT', 20)),

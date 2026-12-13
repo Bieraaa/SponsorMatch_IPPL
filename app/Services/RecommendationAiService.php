@@ -43,6 +43,11 @@ class RecommendationAiService
     /**
      * Nilai yang tidak dikenal sengaja diperlakukan sebagai `off`.
      */
+    public function thinkingLevel(): ?string
+    {
+        return GeminiClient::validateThinkingLevel(config('recommendation_ai.thinking_level'));
+    }
+
     public function policy(): string
     {
         $policy = (string) config('recommendation_ai.data_policy', 'off');
@@ -104,6 +109,7 @@ class RecommendationAiService
         }
 
         $isStub = $stubResponse !== null;
+        $thinkingLevel = $this->thinkingLevel();
         $model = $isStub
             ? self::STUB_MODEL
             : (string) config('recommendation_ai.model', 'gemini-3.8-flash');
@@ -139,6 +145,7 @@ class RecommendationAiService
                     $this->systemInstruction(),
                     $this->responseSchema(),
                     $model,
+                    $thinkingLevel,
                 );
             } catch (Throwable) {
                 $this->markError($match, 'UNEXPECTED');

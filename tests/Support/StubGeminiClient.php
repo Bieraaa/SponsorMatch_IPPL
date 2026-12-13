@@ -67,6 +67,7 @@ class StubGeminiClient extends GeminiClient
         ?string $systemInstruction = null,
         ?array $responseSchema = null,
         ?string $model = null,
+        ?string $thinkingLevel = null,
     ): ?array {
         $this->calls[] = [
             'kind' => 'recommendation',
@@ -74,6 +75,7 @@ class StubGeminiClient extends GeminiClient
             'system' => $systemInstruction,
             'schema' => $responseSchema,
             'model' => $model,
+            'thinking_level' => $thinkingLevel,
         ];
 
         return $this->response;
