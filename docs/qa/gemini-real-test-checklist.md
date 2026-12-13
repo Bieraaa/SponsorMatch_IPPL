@@ -12,7 +12,10 @@ Panduan ini disusun untuk dijalankan **sendiri oleh pemilik proyek** di mesin lo
 
 ## 1. Cadangkan Database Utama (`SponsorMatch`)
 
-Jalankan `mysqldump` sebelum melakukan percobaan apa pun agar salinan pemulihan tersedia. Ganti `<user_mysql>` sesuai akun MySQL lokal Anda (password akan diminta secara interaktif agar tidak tercatat di riwayat shell):
+Jalankan `mysqldump` sebelum melakukan percobaan apa pun agar salinan pemulihan tersedia. Ganti `<user_mysql>` sesuai akun MySQL lokal Anda (password akan diminta secara interaktif agar tidak tercatat di riwayat shell).
+
+> [!NOTE]
+> Jika `mysqldump` atau `mysql` belum masuk `PATH` Windows, ganti perintah `mysqldump` dengan `& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysqldump.exe"` dan `mysql` dengan `& "C:\Program Files\MySQL\MySQL Server 8.0\bin\mysql.exe"`.
 
 ```powershell
 New-Item -ItemType Directory -Force -Path D:\SponsorMatch\storage\app\backups | Out-Null
@@ -53,9 +56,10 @@ Pastikan `SHOW TABLES` kosong (0 tabel).
 
 ## 3. Set Override Sesi PowerShell (Tanpa Mengubah `.env`)
 
-Masukkan kunci Gemini secara tersembunyi melalui `Read-Host -AsSecureString` (tidak muncul di layar dan tidak ditulis ke berkas mana pun):
+Jika `GEMINI_API_KEY` **belum** terisi di `.env` lokal, masukkan kunci secara tersembunyi melalui `Read-Host -AsSecureString` (tidak muncul di layar dan tidak ditulis ke berkas mana pun). Jika `GEMINI_API_KEY` sudah terisi di `.env`, blok `Read-Host` di bawah boleh dilewati agar Laravel membaca kunci langsung dari `.env`:
 
 ```powershell
+# Opsional: jalankan hanya bila GEMINI_API_KEY belum terisi di .env lokal
 $secureKey = Read-Host -Prompt "Masukkan GEMINI_API_KEY" -AsSecureString
 $bstr = [System.Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureKey)
 try {
@@ -73,13 +77,14 @@ $env:ALLOW_DEMO_SEED = 'true'
 $env:DEMO_USER_PASSWORD = [Guid]::NewGuid().ToString('N') + 'Aa1!'
 ```
 
-**Verifikasi target database sebelum setiap perintah tulis:**
+**Verifikasi target database dan model aktif sebelum setiap perintah tulis:**
 
 ```powershell
 php artisan config:show database.connections.mysql.database
+php artisan config:show recommendation_ai.model
 ```
 
-Output **wajib** menampilkan `sponsormatch_gemini_uji`. Jika bukan, **BERHENTI**.
+Output target database **wajib** menampilkan `sponsormatch_gemini_uji`. Jika bukan, **BERHENTI**. _(Perhatikan `recommendation_ai.model` mengikuti `GEMINI_RECOMMENDATION_MODEL`, atau fallback ke `GEMINI_MODEL` di `.env`, lalu `gemini-3.8-flash`.)_
 
 ---
 
@@ -96,7 +101,12 @@ php artisan config:show database.connections.mysql.database
 php artisan recommendations:recompute
 ```
 
-_(Catatan: seeder default menghasilkan 3 pasangan `matches` pada arah `eo_to_company`. Jika ingin menguji `--limit=6`, buka halaman rekomendasi sebagai akun contoh di DB uji atau pastikan minimal 6 baris `matches` ber-`data_origin='dummy'` sudah tersedia sebelum langkah `--limit=6`.)_
+_(Catatan: `recommendations:recompute` hanya menghitung ulang 3 baris `matches` bawaan seeder pada arah `eo_to_company`. Untuk mengisi seluruh pasangan rule-based pada kedua arah — 7 baris beragam — tanpa panggilan Gemini sebelum menjalankan `--limit=1` dan `--limit=6`, jalankan perintah rule-based berikut:)_
+
+```powershell
+php artisan config:show database.connections.mysql.database
+php artisan tinker --execute="App\Models\Proposal::where('data_origin','dummy')->where('status','published')->each(fn(\$p)=>app(App\Services\SponsorMatchingService::class)->ensure(\$p,true)); App\Models\User::where('role','sponsor')->where('data_origin','dummy')->each(fn(\$u)=>app(App\Services\CompanyMatchingService::class)->ensure(\$u,true)); echo App\Models\SponsorMatch::count();"
+```
 
 ---
 
@@ -141,9 +151,11 @@ LIMIT 5;
 Pastikan:
 
 - `ai_status = 'ok'`
-- `ai_model` bukan `'stub'` (mis. `gemini-3.8-flash`)
+- `ai_model` bukan `'stub'` (sesuai model Gemini aktif di `.env`, mis. `gemini-flash-latest` atau `gemini-3.8-flash`)
 - `ai_error` bernilai `NULL`
 - `ai_final_score` = `clamp(0, 100, score + ai_bonus)`
+
+_(Jika `ai_status = 'error'` dengan `ai_error = 'UNEXPECTED'`, periksa baris terakhir `storage/logs/laravel.log` sebelum lanjut ke `--limit=6`.)_
 
 ### 6.2 Batch lanjutan (`--limit=6`)
 
