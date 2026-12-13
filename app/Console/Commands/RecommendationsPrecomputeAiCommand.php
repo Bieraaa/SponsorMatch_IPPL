@@ -23,10 +23,10 @@ use Illuminate\Support\Facades\Http;
  * floor(600 * 0.8 / 20) = 24, sehingga `limit` efektif 20 (batch config).
  * Sisa 20% interval menjadi margin untuk I/O database dan refresh slot.
  *
- * Perintah ini TIDAK pernah memanggil Gemini sungguhan saat `--stub` dipakai,
- * dan selalu memasang `Http::preventStrayRequests()`. Tanpa `--stub`, hanya
- * jalur `RecommendationAiService` yang boleh mengirim request, dan hanya bila
- * policy + feature flag mengizinkannya.
+ * Perintah ini memasang `Http::preventStrayRequests()` HANYA bila `--stub`
+ * atau `--dry-run` dipakai sehingga tidak ada request jaringan keluar pada
+ * kedua mode tersebut. Tanpa `--stub` dan `--dry-run`, panggilan nyata dikirim
+ * lewat `RecommendationAiService` apabila policy dan feature flag mengizinkan.
  */
 class RecommendationsPrecomputeAiCommand extends Command
 {
@@ -42,7 +42,12 @@ class RecommendationsPrecomputeAiCommand extends Command
 
     public function handle(RecommendationAiService $service): int
     {
-        Http::preventStrayRequests();
+        $isStub = (bool) $this->option('stub');
+        $isDryRun = (bool) $this->option('dry-run');
+
+        if ($isStub || $isDryRun) {
+            Http::preventStrayRequests();
+        }
 
         $directionOption = $this->option('direction');
         $direction = is_string($directionOption) && $directionOption !== '' ? $directionOption : 'all';
@@ -92,11 +97,10 @@ class RecommendationsPrecomputeAiCommand extends Command
             return self::SUCCESS;
         }
 
-        $isStub = (bool) $this->option('stub');
         $query = $this->candidateQuery($service, $direction, (bool) $this->option('force'), $isStub);
         $total = (clone $query)->count();
 
-        if ($this->option('dry-run')) {
+        if ($isDryRun) {
             $this->info("Mode DRY-RUN: {$total} baris memenuhi syarat; tidak ada baris yang ditulis.");
             $this->line('Perkiraan panggilan Gemini: '.min($total, $limit).' (maksimum '.$limit.' per jalan).');
 

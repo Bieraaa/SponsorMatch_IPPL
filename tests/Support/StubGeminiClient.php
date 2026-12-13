@@ -17,9 +17,16 @@ class StubGeminiClient extends GeminiClient
 
     public bool $available = true;
 
+    public ?string $modelVersion = null;
+
     public function enabled(): bool
     {
         return $this->available;
+    }
+
+    public function lastModelVersion(): ?string
+    {
+        return $this->modelVersion;
     }
 
     public function generateJson(
@@ -59,12 +66,14 @@ class StubGeminiClient extends GeminiClient
         string $prompt,
         ?string $systemInstruction = null,
         ?array $responseSchema = null,
+        ?string $model = null,
     ): ?array {
         $this->calls[] = [
             'kind' => 'recommendation',
             'prompt' => $prompt,
             'system' => $systemInstruction,
             'schema' => $responseSchema,
+            'model' => $model,
         ];
 
         return $this->response;

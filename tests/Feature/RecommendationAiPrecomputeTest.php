@@ -751,6 +751,129 @@ class RecommendationAiPrecomputeTest extends TestCase
         return (int) $match->idMatches;
     }
 
+    public function test_command_only_enables_prevent_stray_requests_for_stub_and_dry_run(): void
+    {
+        $stub = new StubGeminiClient;
+        $stub->response = $this->validResponse();
+        $this->app->instance(GeminiClient::class, $stub);
+
+        [$proposal, $company] = $this->dummyPair();
+        $this->matchFor($proposal, $company, 75);
+
+        try {
+            // Tanpa --stub dan tanpa --dry-run: perintah TIDAK boleh mengunci stray requests.
+            Http::preventStrayRequests(false);
+            $exit = Artisan::call('recommendations:precompute-ai', ['--limit' => 1]);
+            $this->assertSame(0, $exit);
+            $this->assertFalse(Http::preventingStrayRequests());
+
+            // Dengan --stub: perintah wajib menyalakan preventStrayRequests.
+            Http::preventStrayRequests(false);
+            $exit = Artisan::call('recommendations:precompute-ai', ['--stub' => true, '--limit' => 1, '--force' => true]);
+            $this->assertSame(0, $exit);
+            $this->assertTrue(Http::preventingStrayRequests());
+
+            // Dengan --dry-run: perintah wajib menyalakan preventStrayRequests.
+            Http::preventStrayRequests(false);
+            $exit = Artisan::call('recommendations:precompute-ai', ['--dry-run' => true, '--limit' => 1, '--force' => true]);
+            $this->assertSame(0, $exit);
+            $this->assertTrue(Http::preventingStrayRequests());
+        } finally {
+            Http::preventStrayRequests();
+        }
+    }
+
+    public function test_gemini_client_uses_recommendation_model_while_pdf_extraction_keeps_services_model(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-dummy-key-not-real',
+            'services.gemini.endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'services.gemini.model' => 'gemini-pdf-model',
+            'services.gemini.verify_ssl' => true,
+            'recommendation_ai.model' => 'gemini-rec-model',
+        ]);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-rec-model:generateContent' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [['text' => json_encode($this->validResponse())]]],
+                ]],
+                'modelVersion' => 'gemini-rec-model-001',
+            ], 200),
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-pdf-model:generateContent' => Http::response([
+                'candidates' => [[
+                    'content' => ['parts' => [['text' => json_encode(['title' => 'Proposal Contoh'])]]],
+                ]],
+                'modelVersion' => 'gemini-pdf-model-001',
+            ], 200),
+        ]);
+
+        $client = new GeminiClient;
+
+        $rec = $client->generateJsonForRecommendation('Nilai relevansi.');
+        $this->assertIsArray($rec);
+        $this->assertSame('gemini-rec-model-001', $client->lastModelVersion());
+
+        $pdfPath = tempnam(sys_get_temp_dir(), 'gemini-pdf-test-');
+        $this->assertIsString($pdfPath);
+        file_put_contents($pdfPath, '%PDF-1.4 dummy content');
+
+        try {
+            $pdf = $client->generateJsonFromPdf($pdfPath, 'Ekstrak proposal.');
+            $this->assertIsArray($pdf);
+            $this->assertSame('gemini-pdf-model-001', $client->lastModelVersion());
+        } finally {
+            @unlink($pdfPath);
+        }
+
+        Http::assertSentCount(2);
+    }
+
+    public function test_precompute_records_actual_model_version_when_present_and_falls_back_to_requested_model(): void
+    {
+        config([
+            'services.gemini.enabled' => true,
+            'services.gemini.key' => 'test-dummy-key-not-real',
+            'services.gemini.endpoint' => 'https://generativelanguage.googleapis.com/v1beta',
+            'services.gemini.model' => 'gemini-pdf-model',
+            'services.gemini.verify_ssl' => true,
+            'recommendation_ai.model' => 'gemini-flash-latest',
+        ]);
+
+        [$proposal, $company] = $this->dummyPair();
+        $match = $this->matchFor($proposal, $company, 75);
+
+        Http::fake([
+            'https://generativelanguage.googleapis.com/v1beta/models/gemini-flash-latest:generateContent' => Http::sequence()
+                ->push([
+                    'candidates' => [[
+                        'content' => ['parts' => [['text' => json_encode($this->validResponse())]]],
+                    ]],
+                    'modelVersion' => 'gemini-2.5-flash-preview-05-20',
+                ], 200)
+                ->push([
+                    'candidates' => [[
+                        'content' => ['parts' => [['text' => json_encode($this->validResponse())]]],
+                    ]],
+                ], 200),
+        ]);
+
+        $service = app(RecommendationAiService::class);
+
+        // Respons 1: memuat `modelVersion` → kolom `ai_model` mencatat versi aktualnya.
+        $first = $service->precompute($match, true);
+        $this->assertSame('ok', $first['status']);
+        $match->refresh();
+        $this->assertSame('gemini-2.5-flash-preview-05-20', $match->ai_model);
+
+        // Respons 2: tanpa `modelVersion` → fallback ke nama model yang diminta.
+        $second = $service->precompute($match, true);
+        $this->assertSame('ok', $second['status']);
+        $match->refresh();
+        $this->assertSame('gemini-flash-latest', $match->ai_model);
+    }
+
     /**
      * @return array{relevance: int, confidence: float, reasons: array<int, string>, opportunities: array<int, string>}
      */

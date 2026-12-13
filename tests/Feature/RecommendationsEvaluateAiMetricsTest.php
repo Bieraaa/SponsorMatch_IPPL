@@ -104,10 +104,39 @@ class RecommendationsEvaluateAiMetricsTest extends TestCase
         );
 
         $this->assertSame('label belum tersedia', $result['status']);
+        $this->assertSame('label belum tersedia', $result['ndcg_at_5_rule']);
+        $this->assertSame('label belum tersedia', $result['ndcg_at_5_hybrid']);
+        $this->assertSame('label belum tersedia', $result['ndcg_at_5_hybrid_exploration']);
+        $this->assertSame('1', $result['top5_changed_hybrid_rate']);
+        $this->assertSame('1', $result['top5_changed_exploration_rate']);
         $this->assertCount(6, $result['pooled_candidates']);
         $this->assertSame(5, $result['unlabeled_top5']['rule']);
         $this->assertSame(5, $result['unlabeled_top5']['hybrid']);
         $this->assertSame(5, $result['unlabeled_top5']['hybrid_exploration']);
+    }
+
+    public function test_command_reports_top5_change_rates_without_labels_while_keeping_ndcg_unlabeled(): void
+    {
+        $this->createEvaluateFixture();
+
+        $poolingPath = tempnam(sys_get_temp_dir(), 'evaluate-pooling-nolabel-');
+        $this->assertIsString($poolingPath);
+
+        try {
+            $exitCode = Artisan::call('recommendations:evaluate', [
+                '--source' => 'database',
+                '--pooling' => $poolingPath,
+            ]);
+            $this->assertSame(0, $exitCode);
+
+            $output = Artisan::output();
+
+            $this->assertMatchesRegularExpression('/NDCG@5 rule-based\s*\|\s*-\s*\|\s*label belum tersedia/', $output);
+            $this->assertMatchesRegularExpression('/Top-5 berubah karena AI\s*\|\s*-\s*\|\s*1\b/', $output);
+            $this->assertMatchesRegularExpression('/Top-5 berubah karena AI \+ eksplorasi\s*\|\s*-\s*\|\s*1\b/', $output);
+        } finally {
+            @unlink($poolingPath);
+        }
     }
 
     public function test_command_reports_ndcg_rows_in_database_mode(): void

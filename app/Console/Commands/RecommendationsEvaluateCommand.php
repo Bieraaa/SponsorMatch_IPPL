@@ -686,6 +686,7 @@ class RecommendationsEvaluateCommand extends Command
         $pooled = [];
 
         $evaluated = 0;
+        $comparedProposals = 0;
         $changedHybrid = 0;
         $changedExploration = 0;
 
@@ -756,11 +757,9 @@ class RecommendationsEvaluateCommand extends Command
                 $counts[$variant]++;
             }
 
-            if ($expected === []) {
-                continue;
-            }
-
-            $evaluated++;
+            // Perubahan komposisi top-5 hanya membandingkan urutan rule vs hybrid
+            // sehingga tetap dihitung meski berkas --labels= belum diberikan.
+            $comparedProposals++;
 
             if ($this->topFiveIds($orders['rule']) !== $this->topFiveIds($orders['hybrid'])) {
                 $changedHybrid++;
@@ -769,6 +768,12 @@ class RecommendationsEvaluateCommand extends Command
             if ($this->topFiveIds($orders['rule']) !== $this->topFiveIds($orders['hybrid_exploration'])) {
                 $changedExploration++;
             }
+
+            if ($expected === []) {
+                continue;
+            }
+
+            $evaluated++;
         }
 
         ksort($pooled);
@@ -779,6 +784,13 @@ class RecommendationsEvaluateCommand extends Command
                 static fn (array $set): int => count($set),
                 $unlabeled,
             ),
+            'compared_proposals' => $comparedProposals,
+            'top5_changed_hybrid_rate' => $comparedProposals > 0
+                ? (string) round($changedHybrid / $comparedProposals, 4)
+                : '0',
+            'top5_changed_exploration_rate' => $comparedProposals > 0
+                ? (string) round($changedExploration / $comparedProposals, 4)
+                : '0',
         ];
 
         if ($evaluated === 0) {
@@ -798,9 +810,6 @@ class RecommendationsEvaluateCommand extends Command
                 ? 'label belum tersedia'
                 : (string) round($totals[$variant] / $counts[$variant], 4);
         }
-
-        $result['top5_changed_hybrid_rate'] = (string) round($changedHybrid / $evaluated, 4);
-        $result['top5_changed_exploration_rate'] = (string) round($changedExploration / $evaluated, 4);
 
         return $result;
     }

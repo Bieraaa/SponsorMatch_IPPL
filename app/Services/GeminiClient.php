@@ -28,6 +28,9 @@ class GeminiClient
     /** Kode kegagalan terakhir, tanpa isi dokumen atau kredensial. */
     private ?string $lastError = null;
 
+    /** Versi model aktual (`modelVersion`) dari respons Gemini terakhir. */
+    private ?string $lastModelVersion = null;
+
     /**
      * Kode kegagalan request terakhir: AUTH, MODEL_NOT_FOUND, QUOTA,
      * SERVER, REQUEST_REJECTED, INVALID_RESPONSE, INVALID_JSON, TIMEOUT,
@@ -36,6 +39,15 @@ class GeminiClient
     public function lastError(): ?string
     {
         return $this->lastError;
+    }
+
+    /**
+     * Versi model aktual (`modelVersion`) yang dilaporkan respons Gemini terakhir,
+     * atau null bila field tersebut tidak tersedia pada respons.
+     */
+    public function lastModelVersion(): ?string
+    {
+        return $this->lastModelVersion;
     }
 
     /**
@@ -90,12 +102,18 @@ class GeminiClient
         string $prompt,
         ?string $systemInstruction = null,
         ?array $responseSchema = null,
+        ?string $model = null,
     ): ?array {
+        $resolvedModel = filled($model)
+            ? $model
+            : (string) config('recommendation_ai.model', $this->model());
+
         return $this->request(
             [['text' => $prompt]],
             $systemInstruction,
             (int) config('recommendation_ai.timeout_seconds', 20),
             $responseSchema,
+            $resolvedModel,
         );
     }
 
@@ -155,8 +173,10 @@ class GeminiClient
         ?string $systemInstruction,
         int $timeout,
         ?array $responseSchema = null,
+        ?string $model = null,
     ): ?array {
         $this->lastError = null;
+        $this->lastModelVersion = null;
 
         if (! $this->enabled()) {
             return null;
@@ -165,7 +185,8 @@ class GeminiClient
         $this->assertSslVerification();
 
         $endpoint = rtrim((string) config('services.gemini.endpoint'), '/');
-        $url = $endpoint.'/models/'.$this->model().':generateContent';
+        $requestedModel = filled($model) ? $model : $this->model();
+        $url = $endpoint.'/models/'.$requestedModel.':generateContent';
 
         $payload = [
             'contents' => [
@@ -210,7 +231,8 @@ class GeminiClient
                 return null;
             }
 
-            $text = $this->extractText($response->json());
+            $body = $response->json();
+            $text = $this->extractText(is_array($body) ? $body : null);
 
             if ($text === null) {
                 $this->lastError = 'INVALID_RESPONSE';
@@ -231,6 +253,11 @@ class GeminiClient
 
                 return null;
             }
+
+            $reportedVersion = is_array($body) && isset($body['modelVersion']) && is_string($body['modelVersion'])
+                ? trim($body['modelVersion'])
+                : '';
+            $this->lastModelVersion = $reportedVersion !== '' ? $reportedVersion : null;
 
             return $decoded;
         } catch (ConnectionException $e) {

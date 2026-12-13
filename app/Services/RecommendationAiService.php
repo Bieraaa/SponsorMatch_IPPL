@@ -138,6 +138,7 @@ class RecommendationAiService
                     $this->prompt($payload),
                     $this->systemInstruction(),
                     $this->responseSchema(),
+                    $model,
                 );
             } catch (Throwable) {
                 $this->markError($match, 'UNEXPECTED');
@@ -165,6 +166,13 @@ class RecommendationAiService
         $finalScore = max(0, min(100, (int) $match->score + $bonus));
         $category = $this->categoryState($proposal, $company, $campaign);
 
+        // Bila respons Gemini menyertakan `modelVersion`, simpan versi aktualnya
+        // (bukan alias seperti `gemini-flash-latest`) agar audit model akurat.
+        $reportedModel = ! $isStub ? $this->gemini->lastModelVersion() : null;
+        $recordedModel = ($reportedModel !== null && $reportedModel !== '')
+            ? mb_substr($reportedModel, 0, 64)
+            : $model;
+
         $match->update([
             'ai_relevance' => $validated['relevance'],
             'ai_confidence' => $validated['confidence'],
@@ -174,7 +182,7 @@ class RecommendationAiService
                 ? null
                 : mb_substr(implode(' ', $validated['reasons']), 0, 500),
             'ai_opportunities' => $validated['opportunities'],
-            'ai_model' => $model,
+            'ai_model' => $recordedModel,
             'ai_prompt_version' => (string) config('recommendation_ai.prompt_version', '1.0'),
             'ai_input_hash' => $inputHash,
             'ai_status' => 'ok',
