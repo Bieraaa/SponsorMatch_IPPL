@@ -8,6 +8,7 @@ use App\Models\Campaign;
 use App\Models\Kategori;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Services\CampaignInsightService;
 use App\Services\CompanyPresenter;
 use App\Services\FeatureGate;
 use App\Services\PdfExtractionService;
@@ -36,6 +37,7 @@ class CompanyCampaignController extends Controller
     public function __construct(
         private readonly SubscriptionService $subscriptions,
         private readonly FeatureGate $gate,
+        private readonly CampaignInsightService $insights,
     ) {}
 
     public function index(Request $request): Response
@@ -103,6 +105,7 @@ class CompanyCampaignController extends Controller
             ],
             'pdfMaxKb' => (int) config('sponsormatch.pdf.max_kb', 30720),
             'usage' => $this->subscriptions->usage($user, 'campaign_create'),
+            'insights' => $this->insights->insightsForCompany($user, $this->subscriptions->isPremium($user)),
         ]);
     }
 

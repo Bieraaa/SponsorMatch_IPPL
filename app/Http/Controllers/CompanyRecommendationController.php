@@ -3,9 +3,11 @@
 namespace App\Http\Controllers;
 
 use App\Models\Campaign;
+use App\Models\Kategori;
 use App\Models\Offer;
 use App\Models\PartnerBookmark;
 use App\Models\Proposal;
+use App\Models\SavedFilter;
 use App\Models\SponsorMatch;
 use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
@@ -13,11 +15,14 @@ use App\Models\User;
 use App\Services\CompanyMatchingService;
 use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
+use App\Services\ProposalService;
 use App\Services\RecommendationRankingService;
 use App\Services\RecommendationScoringService;
+use App\Services\SavedFilterService;
 use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Pagination\LengthAwarePaginator;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
@@ -56,6 +61,7 @@ class CompanyRecommendationController extends Controller
         private readonly OfferEventService $offerEvents,
         private readonly InteractionGuard $interactions,
         private readonly SubscriptionService $subscriptions,
+        private readonly SavedFilterService $savedFilters,
     ) {}
 
     public function index(Request $request): Response
@@ -66,12 +72,43 @@ class CompanyRecommendationController extends Controller
 
         $recommendationStatus = $this->matching->ensure($company);
 
-        $allItems = $this->buildItems($company);
         $isPremium = $this->subscriptions->isPremium($company);
+        $savedFilterId = (int) $request->query('saved_filter', 0);
+        $activeFilters = [];
+        $activeSavedFilterId = null;
+
+        if ($savedFilterId > 0) {
+            abort_unless(
+                $isPremium,
+                403,
+                'Filter tersimpan hanya dapat digunakan oleh akun Premium.',
+            );
+
+            $preset = SavedFilter::query()
+                ->where('user_id', $company->id)
+                ->where('context', SavedFilter::CONTEXT_RECOMMENDATIONS_COMPANY)
+                ->findOrFail($savedFilterId);
+
+            $activeFilters = $this->savedFilters->sanitizeQuery(
+                SavedFilter::CONTEXT_RECOMMENDATIONS_COMPANY,
+                $preset->filters,
+            );
+            $activeSavedFilterId = (int) $preset->id;
+        } elseif ($isPremium) {
+            $activeFilters = $this->savedFilters->sanitizeQuery(
+                SavedFilter::CONTEXT_RECOMMENDATIONS_COMPANY,
+                $request->query(),
+            );
+        }
+
+        $allItems = $this->buildItems($company);
+        $filteredItems = $activeFilters !== []
+            ? $this->savedFilters->applyToCompanyRecommendations($allItems, $activeFilters)
+            : $allItems;
         $limit = $this->subscriptions->recommendationLimit($company);
-        $totalAvailable = $allItems->count();
+        $totalAvailable = $filteredItems->count();
         // KF-3.3: potong di backend setelah ranking + slot eksplorasi AI (posisi 4-5).
-        $items = $allItems->take($limit)->values();
+        $items = $filteredItems->take($limit)->values();
 
         $perPage = max(1, (int) config('sponsormatch.recommendations.per_page', 6));
         $page = max(1, (int) $request->query('page', 1));
@@ -83,6 +120,10 @@ class CompanyRecommendationController extends Controller
             $page,
             [
                 'path' => route('company.recommendations.index'),
+                'query' => array_filter([
+                    'saved_filter' => $activeSavedFilterId,
+                    ...$activeFilters,
+                ], static fn (mixed $v): bool => $v !== null && $v !== ''),
             ],
         );
 
@@ -106,6 +147,15 @@ class CompanyRecommendationController extends Controller
                 'has_more_for_premium' => ! $isPremium && $totalAvailable > $items->count(),
             ],
             'recommendation_status' => $recommendationStatus,
+            'saved_filters' => $this->savedFilters->listForUser($company, SavedFilter::CONTEXT_RECOMMENDATIONS_COMPANY),
+            'active_filters' => $activeFilters,
+            'active_saved_filter_id' => $activeSavedFilterId,
+            'advanced_filters_locked' => ! $isPremium,
+            'filter_categories' => Kategori::query()
+                ->orderBy('name')
+                ->get(['idKategori', 'name'])
+                ->map(fn (Kategori $k): array => ['id' => (int) $k->idKategori, 'name' => $k->name])
+                ->values(),
             // Alasan proposal yang disembunyikan karena exclusions campaign.
             'excluded_notices' => $this->matching->excludedNotices($company),
             'profile' => [
@@ -137,6 +187,28 @@ class CompanyRecommendationController extends Controller
     }
 
     /**
+     * P2b.0: Catat kunjungan perusahaan saat membuka dialog detail proposal
+     * pada halaman Rekomendasi Event melalui ProposalService::recordCompanyView().
+     */
+    public function recordView(Request $request, Proposal $proposal): HttpResponse
+    {
+        $company = $this->company($request);
+
+        $recommended = SponsorMatch::query()
+            ->where('direction', SponsorMatch::DIRECTION_COMPANY_TO_EO)
+            ->where('company_user_id', $company->id)
+            ->where('idProposal', $proposal->idProposal)
+            ->exists();
+
+        abort_unless($recommended, 403, 'Proposal ini bukan bagian dari rekomendasi Anda.');
+        abort_unless($proposal->status === 'published' && $proposal->deleteAt === null, 404);
+
+        app(ProposalService::class)->recordCompanyView($proposal, $company);
+
+        return response()->noContent();
+    }
+
+    /**
      * Konfirmasi bantuan atas proposal yang direkomendasikan.
      *
      * Selain menyiapkan `trackingpipeline`, endpoint ini mencatat bentuk
@@ -159,6 +231,9 @@ class CompanyRecommendationController extends Controller
 
         // Rekomendasi basi (dihitung sebelum event berakhir) tetap ditolak.
         abort_if($proposal->hasEnded(), 404, 'Event proposal ini sudah selesai.');
+
+        // P2b.0: pastikan kunjungan perusahaan tercatat melalui satu jalur terpadu.
+        app(ProposalService::class)->recordCompanyView($proposal, $company);
 
         // Pekerjaan 1: pembekuan kolaborasi bila EO pemilik proposal disanksi.
         $this->interactions->ensureCounterpartActive($proposal->user);
@@ -418,6 +493,7 @@ class CompanyRecommendationController extends Controller
                 return [
                     'proposal_id' => (int) $proposal->idProposal,
                     'title' => $proposal->title,
+                    'category_id' => (int) $proposal->idKategori,
                     'category' => $proposal->kategori?->name,
                     'description' => $proposal->desctiption,
                     'eo_user_id' => (int) $proposal->idUser,

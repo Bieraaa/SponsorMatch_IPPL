@@ -33,14 +33,14 @@ return [
         'eo' => [
             'key' => 'premium_eo',
             'name' => 'Premium Event Organizer',
-            'description' => 'Unggah proposal tanpa batas mingguan, cakupan rekomendasi lebih luas, daftar & notifikasi pembuka proposal, negosiasi balik, bookmark mitra, batas ekstraksi PDF lebih longgar, dan badge Premium.',
+            'description' => 'Unggah proposal tanpa batas mingguan, cakupan rekomendasi lebih luas, filter lanjutan tersimpan, daftar & notifikasi pembuka proposal, negosiasi balik, bookmark mitra, follow-up otomatis, ekstraksi PDF lebih longgar, dan badge Premium.',
             'price' => (int) env('SUBSCRIPTION_PRICE_EO', 99_000),
             'duration_days' => 30,
         ],
         'sponsor' => [
             'key' => 'premium_company',
             'name' => 'Premium Perusahaan',
-            'description' => 'Penawaran dan campaign tanpa batas mingguan, cakupan rekomendasi lebih luas, bookmark mitra potensial, batas ekstraksi PDF lebih longgar, dan badge Premium di profil publik.',
+            'description' => 'Penawaran dan campaign tanpa batas mingguan, cakupan rekomendasi lebih luas, filter lanjutan tersimpan, insight pembuka campaign & pengirim proposal, notifikasi proaktif match baru, bookmark mitra, ekstraksi PDF lebih longgar, dan badge Premium.',
             'price' => (int) env('SUBSCRIPTION_PRICE_COMPANY', 99_000),
             'duration_days' => 30,
         ],
@@ -94,6 +94,25 @@ return [
                 (int) env('RECOMMENDATION_MAX_CANDIDATES', 24),
             ),
         ),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Notifikasi proaktif match baru (KF-8.2, Perusahaan Premium)
+    |--------------------------------------------------------------------------
+    */
+    'proactive_match' => [
+        'min_score' => (int) env('SUBSCRIPTION_PROACTIVE_MATCH_MIN_SCORE', 80),
+        'max_per_day' => max(1, (int) env('SUBSCRIPTION_PROACTIVE_MATCH_MAX_PER_DAY', 5)),
+    ],
+
+    /*
+    |--------------------------------------------------------------------------
+    | Follow-up otomatis (KF-8.4, EO Premium)
+    |--------------------------------------------------------------------------
+    */
+    'auto_followup' => [
+        'interval_days' => max(1, (int) env('SUBSCRIPTION_AUTO_FOLLOWUP_INTERVAL_DAYS', 30)),
     ],
 
     /*

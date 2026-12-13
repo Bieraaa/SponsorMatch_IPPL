@@ -3,14 +3,17 @@
 namespace App\Http\Controllers;
 
 use App\Models\Campaign;
+use App\Models\Kategori;
 use App\Models\PartnerBookmark;
 use App\Models\Proposal;
+use App\Models\SavedFilter;
 use App\Models\SponsorMatch;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyPresenter;
 use App\Services\RecommendationRankingService;
 use App\Services\RecommendationScoringService;
+use App\Services\SavedFilterService;
 use App\Services\SponsorMatchingService;
 use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
@@ -38,6 +41,7 @@ class SponsorRecommendationController extends Controller
         private readonly RecommendationScoringService $scoring,
         private readonly RecommendationRankingService $ranking,
         private readonly SubscriptionService $subscriptions,
+        private readonly SavedFilterService $savedFilters,
     ) {}
 
     public function index(Request $request): Response
@@ -69,13 +73,44 @@ class SponsorRecommendationController extends Controller
             ? $this->matching->ensure($proposal)
             : ['generated' => false, 'message' => null];
 
-        $allItems = $proposal !== null ? $this->buildItems($proposal, $user) : collect();
         $isPremium = $this->subscriptions->isPremium($user);
+        $savedFilterId = (int) $request->query('saved_filter', 0);
+        $activeFilters = [];
+        $activeSavedFilterId = null;
+
+        if ($savedFilterId > 0) {
+            abort_unless(
+                $isPremium,
+                403,
+                'Filter tersimpan hanya dapat digunakan oleh akun Premium.',
+            );
+
+            $preset = SavedFilter::query()
+                ->where('user_id', $user->id)
+                ->where('context', SavedFilter::CONTEXT_RECOMMENDATIONS_EO)
+                ->findOrFail($savedFilterId);
+
+            $activeFilters = $this->savedFilters->sanitizeQuery(
+                SavedFilter::CONTEXT_RECOMMENDATIONS_EO,
+                $preset->filters,
+            );
+            $activeSavedFilterId = (int) $preset->id;
+        } elseif ($isPremium) {
+            $activeFilters = $this->savedFilters->sanitizeQuery(
+                SavedFilter::CONTEXT_RECOMMENDATIONS_EO,
+                $request->query(),
+            );
+        }
+
+        $allItems = $proposal !== null ? $this->buildItems($proposal, $user) : collect();
+        $filteredItems = $activeFilters !== []
+            ? $this->savedFilters->applyToEoRecommendations($allItems, $activeFilters)
+            : $allItems;
         $limit = $this->subscriptions->recommendationLimit($user);
-        $totalAvailable = $allItems->count();
+        $totalAvailable = $filteredItems->count();
         // KF-3.3: pemotongan di backend setelah pemeringkatan & slot eksplorasi AI
         // (posisi 4-5) ditempatkan agar slot eksplorasi tetap tampil untuk Reguler.
-        $items = $allItems->take($limit)->values();
+        $items = $filteredItems->take($limit)->values();
 
         $perPage = max(1, (int) config('sponsormatch.recommendations.per_page', 6));
         $page = max(1, (int) $request->query('page', 1));
@@ -89,7 +124,9 @@ class SponsorRecommendationController extends Controller
                 'path' => route('recommendations.index'),
                 'query' => array_filter([
                     'proposal' => $proposal?->idProposal,
-                ]),
+                    'saved_filter' => $activeSavedFilterId,
+                    ...$activeFilters,
+                ], static fn (mixed $v): bool => $v !== null && $v !== ''),
             ],
         );
 
@@ -113,6 +150,15 @@ class SponsorRecommendationController extends Controller
                 'has_more_for_premium' => ! $isPremium && $totalAvailable > $items->count(),
             ],
             'recommendation_status' => $recommendationStatus,
+            'saved_filters' => $this->savedFilters->listForUser($user, SavedFilter::CONTEXT_RECOMMENDATIONS_EO),
+            'active_filters' => $activeFilters,
+            'active_saved_filter_id' => $activeSavedFilterId,
+            'advanced_filters_locked' => ! $isPremium,
+            'filter_categories' => Kategori::query()
+                ->orderBy('name')
+                ->get(['idKategori', 'name'])
+                ->map(fn (Kategori $k): array => ['id' => (int) $k->idKategori, 'name' => $k->name])
+                ->values(),
         ]);
     }
 
@@ -255,6 +301,17 @@ class SponsorRecommendationController extends Controller
                     'company_url' => route('companies.show', $company->id),
                     'logo_url' => $profile->logoUrl(),
                     'industry' => $profile->industry,
+                    'target_audience' => $campaign !== null
+                        ? ($campaign->target_audience ?? $profile->target_audience)
+                        : $profile->target_audience,
+                    'category_ids' => $profile->categories
+                        ->pluck('idKategori')
+                        ->merge($campaign !== null ? [$campaign->idKategori] : [])
+                        ->filter()
+                        ->map(fn ($id): int => (int) $id)
+                        ->unique()
+                        ->values()
+                        ->all(),
                     'description' => $profile->description,
                     'rating' => $company->rating,
                     'score' => (int) $match->score,

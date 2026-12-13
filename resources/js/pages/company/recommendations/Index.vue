@@ -12,6 +12,7 @@ import {
 } from '@lucide/vue';
 import { computed, nextTick, ref } from 'vue';
 import UpgradeBanner from '@/components/layout/UpgradeBanner.vue';
+import AdvancedFilterBar from '@/components/recommendations/AdvancedFilterBar.vue';
 import ProposalRecommendationCard from '@/components/recommendations/ProposalRecommendationCard.vue';
 import ProposalRecommendationDetailDialog from '@/components/recommendations/ProposalRecommendationDetailDialog.vue';
 import SponsorPagination from '@/components/recommendations/SponsorPagination.vue';
@@ -25,6 +26,7 @@ import type {
     ProposalRecommendationPagination,
     RecommendationScope,
     RecommendationStatus,
+    SavedFilterEntry,
 } from '@/types/recommendation';
 
 /**
@@ -40,6 +42,11 @@ const props = defineProps<{
     recommendations: ProposalRecommendationPagination;
     recommendation_scope?: RecommendationScope;
     recommendation_status: RecommendationStatus;
+    saved_filters?: SavedFilterEntry[];
+    active_filters?: Record<string, string | number>;
+    active_saved_filter_id?: number | null;
+    advanced_filters_locked?: boolean;
+    filter_categories?: Array<{ id: number; name: string }>;
     excluded_notices?: Array<{
         proposal_id: number;
         title: string;
@@ -244,6 +251,16 @@ function refreshRecommendations(): void {
                         </p>
                     </div>
                 </div>
+
+                <AdvancedFilterBar
+                    context="recommendations_company"
+                    :base-url="companyRecommendationsIndex().url"
+                    :categories="filter_categories ?? []"
+                    :saved-filters="saved_filters ?? []"
+                    :active-filters="active_filters ?? {}"
+                    :active-saved-filter-id="active_saved_filter_id ?? null"
+                    :locked="Boolean(advanced_filters_locked)"
+                />
 
                 <template v-if="recommendations.total > 0">
                     <div class="mt-5 flex items-center justify-between gap-3">

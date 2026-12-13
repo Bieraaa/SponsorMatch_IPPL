@@ -11,6 +11,7 @@ use App\Http\Controllers\CompanyCampaignController;
 use App\Http\Controllers\CompanyProfileController;
 use App\Http\Controllers\CompanyRecommendationController;
 use App\Http\Controllers\DashboardController;
+use App\Http\Controllers\FollowUpMuteController;
 use App\Http\Controllers\HelpController;
 use App\Http\Controllers\MidtransWebhookController;
 use App\Http\Controllers\NotificationController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\ProposalController;
 use App\Http\Controllers\ProposalEventController;
 use App\Http\Controllers\ReportEvidenceController;
 use App\Http\Controllers\ReviewController;
+use App\Http\Controllers\SavedFilterController;
 use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SponsorRecommendationController;
 use App\Http\Controllers\VerificationController;
@@ -222,6 +224,28 @@ Route::middleware([
 
     /*
     |----------------------------------------------------------------------
+    | Filter Lanjutan Tersimpan (KF-3.4, Premium untuk simpan/pakai)
+    |----------------------------------------------------------------------
+    */
+    Route::get('saved-filters', [SavedFilterController::class, 'index'])
+        ->name('saved-filters.index');
+    Route::post('saved-filters', [SavedFilterController::class, 'store'])
+        ->name('saved-filters.store');
+    Route::delete('saved-filters/{savedFilter}', [SavedFilterController::class, 'destroy'])
+        ->name('saved-filters.destroy');
+
+    /*
+    |----------------------------------------------------------------------
+    | Kontrol Bisu Follow-up Otomatis (KF-8.5, semua perusahaan)
+    |----------------------------------------------------------------------
+    */
+    Route::post('followup-mutes/{eoUser}', [FollowUpMuteController::class, 'store'])
+        ->name('followup-mutes.store');
+    Route::delete('followup-mutes/{eoUser}', [FollowUpMuteController::class, 'destroy'])
+        ->name('followup-mutes.destroy');
+
+    /*
+    |----------------------------------------------------------------------
     | Profil akun publik
     |----------------------------------------------------------------------
     */
@@ -321,6 +345,8 @@ Route::middleware([
         ->name('companies.reviews.store');
     Route::post('companies/{company}/report', [CompanyProfileController::class, 'report'])
         ->name('companies.report');
+    Route::post('campaigns/{campaign}/view', [CompanyProfileController::class, 'recordCampaignView'])
+        ->name('campaigns.view');
 
     Route::prefix('company')->name('company.')->group(function () {
         Route::get('campaigns', [CompanyCampaignController::class, 'index'])
@@ -352,6 +378,9 @@ Route::middleware([
 
         Route::post('recommendations/refresh', [CompanyRecommendationController::class, 'refresh'])
             ->name('recommendations.refresh');
+
+        Route::post('recommendations/{proposal}/view', [CompanyRecommendationController::class, 'recordView'])
+            ->name('recommendations.view');
 
         Route::post('recommendations/{proposal}/interest', [CompanyRecommendationController::class, 'interest'])
             ->name('recommendations.interest');

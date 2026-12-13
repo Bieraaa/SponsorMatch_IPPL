@@ -162,6 +162,9 @@ class CompanyMatchingService
             'generateAt' => now(),
         ]);
 
+        // KF-8.2: notifikasi proaktif perusahaan Premium saat skor hasil recompute >= ambang.
+        app(ProactiveMatchNotificationService::class)->notifyForMatch($match, $company, $proposal);
+
         return true;
     }
 
@@ -467,9 +470,12 @@ class CompanyMatchingService
         try {
             $this->clear($company);
 
+            $isPremium = app(SubscriptionService::class)->isPremium($company);
+            $notifier = $isPremium ? app(ProactiveMatchNotificationService::class) : null;
+
             foreach ($results as $result) {
                 try {
-                    SponsorMatch::query()->create([
+                    $created = SponsorMatch::query()->create([
                         'idProposal' => $result['proposal_id'],
                         'idCampaign' => $result['campaign_id'],
                         'company_user_id' => $company->id,
@@ -486,6 +492,8 @@ class CompanyMatchingService
                         'generateAt' => now(),
                         'notifiedAt' => null,
                     ]);
+
+                    $notifier?->notifyForMatch($created, $company);
                 } catch (Throwable $e) {
                     Log::warning('Gagal menyimpan satu rekomendasi proposal: '.$e->getMessage());
                 }

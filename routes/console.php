@@ -32,3 +32,12 @@ Schedule::command('recommendations:precompute-ai')
     ->withoutOverlapping($aiOverlap)
     ->when(static fn (): bool => (bool) config('recommendation_ai.enabled', false))
     ->description('Precompute analisis relevansi AI (default mati)');
+
+/*
+ | Follow-up otomatis EO Premium ke perusahaan mitra selesai (KF-8.4).
+ | Membutuhkan cron `php artisan schedule:run` aktif di server.
+ */
+Schedule::command('followups:send-auto')
+    ->dailyAt('09:00')
+    ->withoutOverlapping(60)
+    ->description('Kirim follow-up otomatis in-app EO Premium (KF-8.4)');

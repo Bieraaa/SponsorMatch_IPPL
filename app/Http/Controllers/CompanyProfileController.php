@@ -15,11 +15,13 @@ use App\Models\Proposal;
 use App\Models\Review;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Services\CampaignInsightService;
 use App\Services\CompanyPresenter;
 use App\Services\ReportService;
 use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response as HttpResponse;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
@@ -54,12 +56,22 @@ class CompanyProfileController extends Controller
 
         $profile = $companyUser->companyProfile;
 
-        $campaigns = Campaign::query()
+        $activeCampaignModels = Campaign::query()
             ->where('idUser', $companyUser->id)
             ->active()
             ->with('kategori')
             ->orderByDesc('periodStart')
-            ->get()
+            ->get();
+
+        $viewerForCampaign = $request->user();
+        if ($viewerForCampaign !== null && $viewerForCampaign->isEventOrganizer()) {
+            $insightService = app(CampaignInsightService::class);
+            foreach ($activeCampaignModels as $activeCampaign) {
+                $insightService->recordView($activeCampaign, $viewerForCampaign);
+            }
+        }
+
+        $campaigns = $activeCampaignModels
             ->map(fn (Campaign $campaign) => CompanyPresenter::campaign($campaign))
             ->values();
 
@@ -354,6 +366,20 @@ class CompanyProfileController extends Controller
         ]);
 
         return back();
+    }
+
+    /**
+     * Catat kunjungan EO saat membuka detail campaign secara eksplisit (KF-5.4).
+     */
+    public function recordCampaignView(Request $request, Campaign $campaign): HttpResponse
+    {
+        $viewer = $request->user();
+        abort_unless($viewer !== null, 403);
+        abort_unless($campaign->isActive(), 404);
+
+        app(CampaignInsightService::class)->recordView($campaign, $viewer);
+
+        return response()->noContent();
     }
 
     private function reviewableTrackingId(?User $viewer, User $target): ?int

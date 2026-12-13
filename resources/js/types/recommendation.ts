@@ -110,6 +110,14 @@ export type RecommendationScope = {
     has_more_for_premium: boolean;
 };
 
+export type SavedFilterEntry = {
+    id: number;
+    name: string;
+    context: 'recommendations_eo' | 'recommendations_company' | 'search';
+    filters: Record<string, string | number>;
+    created_at: string | null;
+};
+
 export type RecommendationStatus = {
     generated: boolean;
     message: string | null;

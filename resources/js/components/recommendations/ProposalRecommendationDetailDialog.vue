@@ -51,14 +51,32 @@ const form = useForm({
     event_ids: [] as number[],
 });
 
+function xsrfToken(): string {
+    const match = document.cookie.match(/(?:^|;\s*)XSRF-TOKEN=([^;]+)/);
+
+    return match ? decodeURIComponent(match[1]) : '';
+}
+
 watch(
     () => [props.open, props.recommendation?.proposal_id] as const,
-    () => {
+    ([isOpen, proposalId]) => {
         form.reset();
         form.clearErrors();
         // Kartu "sponsoring sebagian" membawa saran rangkaian; form
         // langsung meniru saran tersebut, tetap bisa diubah pengguna.
         form.event_ids = [...(props.recommendation?.suggested_event_ids ?? [])];
+
+        if (isOpen && proposalId) {
+            void fetch(`/company/recommendations/${proposalId}/view`, {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: {
+                    'X-XSRF-TOKEN': xsrfToken(),
+                    'X-Requested-With': 'XMLHttpRequest',
+                    Accept: 'application/json',
+                },
+            });
+        }
     },
     { immediate: true },
 );

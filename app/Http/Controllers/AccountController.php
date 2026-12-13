@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Requests\StoreReportRequest;
+use App\Models\FollowUpMute;
 use App\Models\PartnerBookmark;
 use App\Models\Review;
 use App\Models\TrackingPipeline;
@@ -89,6 +90,13 @@ class AccountController extends Controller
             ->where('user_id', $viewer->id)
             ->where('target_user_id', $user->id)
             ->exists();
+        $canMuteFollowUp = $viewer !== null
+            && $viewer->isCompany()
+            && (int) $viewer->id !== (int) $user->id;
+        $isFollowUpMuted = $canMuteFollowUp && FollowUpMute::query()
+            ->where('company_user_id', $viewer->id)
+            ->where('eo_user_id', $user->id)
+            ->exists();
 
         return Inertia::render('accounts/Show', [
             'account' => [
@@ -99,6 +107,8 @@ class AccountController extends Controller
                 'is_premium' => app(SubscriptionService::class)->isPremium($user),
                 'can_bookmark' => $canBookmark,
                 'is_bookmarked' => $isBookmarked,
+                'can_mute_followup' => $canMuteFollowUp,
+                'followup_muted' => $isFollowUpMuted,
                 'field' => $profile?->eo_field,
                 'email' => $user->email,
                 'phone' => $user->nomor_telepon,

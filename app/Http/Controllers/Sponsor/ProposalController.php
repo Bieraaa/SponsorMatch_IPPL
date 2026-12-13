@@ -307,6 +307,9 @@ class ProposalController extends Controller
             abort(403);
         }
 
+        // P2b.0: unduh dokumen proposal oleh perusahaan juga dihitung sebagai kunjungan.
+        app(ProposalService::class)->recordCompanyView($proposal, $user);
+
         $path = (string) $proposal->file_path;
 
         if ($path === '') {

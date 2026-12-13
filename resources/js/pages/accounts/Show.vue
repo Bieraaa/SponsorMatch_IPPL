@@ -1,7 +1,9 @@
 <script setup lang="ts">
-import { Head, Link, useForm } from '@inertiajs/vue3';
+import { Head, Link, router, useForm } from '@inertiajs/vue3';
 import {
     ArrowLeft,
+    Bell,
+    BellOff,
     Building2,
     CalendarDays,
     Crown,
@@ -26,6 +28,8 @@ type Account = {
     is_premium?: boolean;
     can_bookmark?: boolean;
     is_bookmarked?: boolean;
+    can_mute_followup?: boolean;
+    followup_muted?: boolean;
     field: string | null;
     email: string;
     phone: string | null;
@@ -58,6 +62,22 @@ const props = defineProps<{
 }>();
 
 const reviewForm = useForm({ rating: 5, comment: '' });
+
+function toggleFollowUpMute(): void {
+    if (props.account.followup_muted) {
+        router.delete(`/followup-mutes/${props.account.id}`, {
+            preserveScroll: true,
+        });
+
+        return;
+    }
+
+    router.post(
+        `/followup-mutes/${props.account.id}`,
+        {},
+        { preserveScroll: true },
+    );
+}
 
 function submitReview(): void {
     reviewForm.post(`/accounts/${props.account.id}/reviews`, {
@@ -182,6 +202,30 @@ function formatDate(value: string | null): string {
                                 :target-user-id="account.id"
                                 :bookmarked="account.is_bookmarked"
                             />
+
+                            <button
+                                v-if="account.can_mute_followup"
+                                type="button"
+                                class="inline-flex items-center gap-1.5 rounded-lg border px-3 py-2 text-xs font-semibold transition-colors"
+                                :class="
+                                    account.followup_muted
+                                        ? 'border-amber-200 bg-amber-50 text-amber-800 hover:bg-amber-100'
+                                        : 'border-gray-200 bg-white text-sm-navy hover:bg-gray-50'
+                                "
+                                @click="toggleFollowUpMute"
+                            >
+                                <component
+                                    :is="
+                                        account.followup_muted ? Bell : BellOff
+                                    "
+                                    class="size-3.5"
+                                />
+                                {{
+                                    account.followup_muted
+                                        ? 'Aktifkan Follow-up'
+                                        : 'Bisukan Follow-up'
+                                }}
+                            </button>
 
                             <Link
                                 v-if="account.is_self"

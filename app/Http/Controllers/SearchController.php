@@ -2,7 +2,10 @@
 
 namespace App\Http\Controllers;
 
+use App\Models\SavedFilter;
 use App\Models\User;
+use App\Services\SavedFilterService;
+use App\Services\SubscriptionService;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -27,7 +30,31 @@ class SearchController extends Controller
 
     public function index(Request $request): JsonResponse
     {
-        $q = trim((string) $request->query('q', ''));
+        $viewer = $request->user();
+        $isPremium = $viewer !== null && app(SubscriptionService::class)->isPremium($viewer);
+        $filterService = app(SavedFilterService::class);
+        $savedFilterId = (int) $request->query('saved_filter', 0);
+        $advanced = [];
+
+        if ($savedFilterId > 0) {
+            abort_unless(
+                $isPremium,
+                403,
+                'Filter tersimpan hanya dapat digunakan oleh akun Premium.',
+            );
+
+            $preset = SavedFilter::query()
+                ->where('user_id', $viewer->id)
+                ->where('context', SavedFilter::CONTEXT_SEARCH)
+                ->findOrFail($savedFilterId);
+
+            $advanced = $filterService->sanitizeQuery(SavedFilter::CONTEXT_SEARCH, $preset->filters);
+        } elseif ($isPremium) {
+            $advanced = $filterService->sanitizeQuery(SavedFilter::CONTEXT_SEARCH, $request->query());
+        }
+
+        $qRaw = $advanced['q'] ?? $request->query('q', '');
+        $q = trim(is_scalar($qRaw) ? (string) $qRaw : '');
         $q = mb_substr($q, 0, 100);
         $limit = (int) $request->query('limit', self::DEFAULT_LIMIT);
         $limit = max(1, min($limit, self::MAX_LIMIT));
@@ -47,6 +74,24 @@ class SearchController extends Controller
                 'CASE WHEN name LIKE ? OR email LIKE ? THEN 0 ELSE 1 END',
                 [$q.'%', $q.'%'],
             );
+        }
+
+        if ($advanced !== []) {
+            if (isset($advanced['role'])) {
+                $query->where('role', (string) $advanced['role']);
+            }
+            if (isset($advanced['category_id'])) {
+                $catId = (int) $advanced['category_id'];
+                $query->whereHas('companyProfile.categories', fn (Builder $c) => $c->where('kategori.idKategori', $catId));
+            }
+            if (isset($advanced['industry'])) {
+                $like = '%'.(string) $advanced['industry'].'%';
+                $query->whereHas('companyProfile', fn (Builder $p) => $p->where('industry', 'like', $like));
+            }
+            if (isset($advanced['audience'])) {
+                $like = '%'.(string) $advanced['audience'].'%';
+                $query->whereHas('companyProfile', fn (Builder $p) => $p->where('target_audience', 'like', $like));
+            }
         }
 
         $results = $query

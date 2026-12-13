@@ -13,6 +13,7 @@ import {
 } from '@lucide/vue';
 import { computed, nextTick, ref, watch } from 'vue';
 import UpgradeBanner from '@/components/layout/UpgradeBanner.vue';
+import AdvancedFilterBar from '@/components/recommendations/AdvancedFilterBar.vue';
 import SendProposalModal from '@/components/recommendations/SendProposalModal.vue';
 import SponsorPagination from '@/components/recommendations/SponsorPagination.vue';
 import SponsorRecommendationCard from '@/components/recommendations/SponsorRecommendationCard.vue';
@@ -24,6 +25,7 @@ import type {
     RecommendationStatus,
     RecommendationItem,
     RecommendationPagination,
+    SavedFilterEntry,
     SendableCompany,
 } from '@/types/recommendation';
 
@@ -43,6 +45,11 @@ const props = defineProps<{
     recommendations: RecommendationPagination;
     recommendation_scope?: RecommendationScope;
     recommendation_status: RecommendationStatus;
+    saved_filters?: SavedFilterEntry[];
+    active_filters?: Record<string, string | number>;
+    active_saved_filter_id?: number | null;
+    advanced_filters_locked?: boolean;
+    filter_categories?: Array<{ id: number; name: string }>;
 }>();
 
 const loading = ref(false);
@@ -355,6 +362,18 @@ function openBulkSend(): void {
                 </div>
 
                 <template v-else>
+                    <AdvancedFilterBar
+                        v-if="selectedProposalId !== null"
+                        context="recommendations_eo"
+                        :base-url="recommendationsIndex().url"
+                        :extra-params="{ proposal: selectedProposalId }"
+                        :categories="filter_categories ?? []"
+                        :saved-filters="saved_filters ?? []"
+                        :active-filters="active_filters ?? {}"
+                        :active-saved-filter-id="active_saved_filter_id ?? null"
+                        :locked="Boolean(advanced_filters_locked)"
+                    />
+
                     <div class="mt-5 flex items-center justify-between gap-3">
                         <p class="text-[11px] font-medium text-sm-card/55">
                             {{ summary }}

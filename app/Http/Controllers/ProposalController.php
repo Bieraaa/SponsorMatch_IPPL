@@ -11,6 +11,7 @@ use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\FeatureGate;
 use App\Services\PdfExtractionService;
+use App\Services\ProactiveMatchNotificationService;
 use App\Services\ProposalEventService;
 use App\Services\ProposalService;
 use App\Services\SubscriptionService;
@@ -279,6 +280,9 @@ class ProposalController extends Controller
 
         $proposal->update(['status' => 'published']);
 
+        // KF-8.2: evaluasi notifikasi proaktif untuk perusahaan Premium (tanpa Gemini).
+        app(ProactiveMatchNotificationService::class)->notifyForPublishedProposal($proposal);
+
         Inertia::flash('toast', [
             'type' => 'success',
             'message' => 'Proposal berhasil diterbitkan. Kamu bisa mengirimnya ke sponsor.',
@@ -438,6 +442,8 @@ class ProposalController extends Controller
             ? trim((string) $validated['message'])
             : null;
 
+        $wasDraft = $proposal->status === 'draft';
+
         DB::transaction(function () use ($proposal, $sponsors, $campaign, $message) {
             if ($proposal->status === 'draft') {
                 $proposal->update(['status' => 'published']);
@@ -474,6 +480,10 @@ class ProposalController extends Controller
                 }
             }
         });
+
+        if ($wasDraft) {
+            app(ProactiveMatchNotificationService::class)->notifyForPublishedProposal($proposal->fresh() ?? $proposal);
+        }
 
         $targets = User::query()
             ->visible()
