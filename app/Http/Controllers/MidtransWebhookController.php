@@ -52,10 +52,12 @@ class MidtransWebhookController extends Controller
         try {
             $payments->handleNotification($payload);
         } catch (MidtransRequestException $exception) {
-            // Kegagalan sementara (mis. Status API tidak dapat dihubungi)
-            // dibalas 5xx agar Midtrans mencoba lagi.
-            Log::warning('Midtrans webhook gagal sementara: '.$exception->getMessage(), [
+            // Kegagalan sementara (mis. Status API tidak dapat dihubungi atau
+            // izin Core API Read 403 belum aktif) dibalas 5xx agar Midtrans
+            // mencoba lagi. Verifikasi Status API tidak pernah dimatikan diam-diam.
+            Log::warning('Midtrans webhook gagal verifikasi Status API: '.$exception->getMessage(), [
                 'order_id' => $orderId,
+                'verify_with_status_api' => (bool) config('subscription.midtrans.verify_with_status_api', true),
             ]);
 
             return response()->json(['message' => 'Coba lagi.'], 503);

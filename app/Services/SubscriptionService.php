@@ -6,7 +6,10 @@ use App\Models\Subscription;
 use App\Models\UsageToken;
 use App\Models\User;
 use App\Notifications\PremiumExpiredNotification;
+use Carbon\CarbonImmutable;
 use Carbon\CarbonInterface;
+use DateTimeZone;
+use Throwable;
 
 /**
  * Sumber kebenaran langganan Premium & kuota token.
@@ -130,22 +133,65 @@ class SubscriptionService
         return is_numeric($value) ? (int) $value : null;
     }
 
+    /**
+     * Zona waktu acuan periode token mingguan (default Asia/Jakarta).
+     */
+    public function tokenPeriodTimezone(): string
+    {
+        $configured = trim((string) config('subscription.token_period.timezone', 'Asia/Jakarta'));
+
+        if ($configured === '') {
+            return 'Asia/Jakarta';
+        }
+
+        try {
+            new DateTimeZone($configured);
+
+            return $configured;
+        } catch (Throwable) {
+            return 'Asia/Jakarta';
+        }
+    }
+
+    /**
+     * Batas periode minggu kalender berjalan (Senin 00:00 lokal s.d. Senin
+     * berikutnya 00:00 lokal) yang dikonversi ke UTC untuk kueri database.
+     *
+     * @return array{start: CarbonImmutable, end: CarbonImmutable}
+     */
+    public function currentTokenPeriodWindow(?CarbonInterface $at = null): array
+    {
+        $tz = $this->tokenPeriodTimezone();
+        $localNow = CarbonImmutable::instance($at ?? now())->setTimezone($tz);
+        $localStart = $localNow->startOfWeek(CarbonInterface::MONDAY);
+        $localEnd = $localStart->addWeek();
+
+        return [
+            'start' => $localStart->utc(),
+            'end' => $localEnd->utc(),
+        ];
+    }
+
     public function usedTokens(User $user, string $feature): int
     {
+        $window = $this->currentTokenPeriodWindow();
+
         return UsageToken::query()
             ->where('user_id', $user->id)
             ->where('feature', $feature)
+            ->where('consumed_at', '>=', $window['start'])
+            ->where('consumed_at', '<', $window['end'])
             ->count();
     }
 
     /**
-     * Sisa token. Null berarti tanpa batas.
+     * Sisa token minggu berjalan. Null berarti tanpa batas.
      */
     public function remainingTokens(User $user, string $feature): ?int
     {
-        // Premium tidak memakai kuota Gratis; sisa token dinyatakan tanpa
-        // batas. Setelah Premium berakhir, token yang sudah terpakai tidak
-        // berubah sehingga sisa token kembali ke batas Gratis semula.
+        // Premium tidak memakai kuota mingguan Reguler; sisa token dinyatakan
+        // tanpa batas. Setelah Premium berakhir, kuota kembali mengikuti
+        // pemakaian minggu kalender berjalan.
         if ($this->isPremium($user)) {
             return null;
         }
@@ -160,7 +206,7 @@ class SubscriptionService
     }
 
     /**
-     * Ringkasan kuota untuk props Inertia.
+     * Ringkasan kuota mingguan untuk props Inertia.
      *
      * @return array{
      *     feature: string,
@@ -168,7 +214,8 @@ class SubscriptionService
      *     limit: int|null,
      *     used: int,
      *     remaining: int|null,
-     *     unlimited: bool
+     *     unlimited: bool,
+     *     resets_at: string|null
      * }
      */
     public function usage(User $user, string $feature): array
@@ -176,6 +223,7 @@ class SubscriptionService
         $premium = $this->isPremium($user);
         $limit = $premium ? null : $this->freeLimit($user, $feature);
         $used = $this->usedTokens($user, $feature);
+        $window = $this->currentTokenPeriodWindow();
 
         return [
             'feature' => $feature,
@@ -184,6 +232,7 @@ class SubscriptionService
             'used' => $used,
             'remaining' => $limit === null ? null : max(0, $limit - $used),
             'unlimited' => $limit === null,
+            'resets_at' => $limit === null ? null : $window['end']->toIso8601String(),
         ];
     }
 

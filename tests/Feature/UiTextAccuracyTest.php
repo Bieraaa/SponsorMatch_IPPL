@@ -103,7 +103,7 @@ class UiTextAccuracyTest extends TestCase
         $this->assertSame((int) config('subscription.plans.sponsor.price'), $companyProps['plans'][1]['price']);
         $this->assertSame((int) config('subscription.plans.sponsor.duration_days'), $companyProps['plans'][1]['duration_days']);
         $this->assertContains(
-            '7 token penawaran dan 2 token campaign',
+            '7 token penawaran dan 2 token campaign per minggu (terisi ulang setiap Senin)',
             $companyProps['plans'][0]['features'],
         );
     }

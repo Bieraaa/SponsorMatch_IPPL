@@ -343,6 +343,7 @@ class PaymentService
                 // Perpanjangan bertumpuk dari ends_at langganan aktif terakhir.
                 $last = Subscription::query()
                     ->where('user_id', $locked->user_id)
+                    ->where('status', 'active')
                     ->whereNotNull('ends_at')
                     ->orderByDesc('ends_at')
                     ->first();

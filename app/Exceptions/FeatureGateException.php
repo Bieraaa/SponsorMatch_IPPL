@@ -38,8 +38,8 @@ class FeatureGateException extends Exception
 
         return new self(
             self::QUOTA_EXHAUSTED,
-            "Kuota {$label} akun Gratis sudah habis ({$limit} dari {$limit}). "
-                .'Perbarui ke Premium untuk melanjutkan.',
+            "Kuota mingguan {$label} akun Reguler sudah habis ({$limit} dari {$limit}). "
+                .'Kuota terisi ulang setiap Senin pukul 00.00 WIB, atau perbarui ke Premium untuk melanjutkan.',
             $feature,
         );
     }

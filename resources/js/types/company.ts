@@ -12,6 +12,7 @@ export type CompanyDetail = {
     id: number;
     name: string;
     company_name: string | null;
+    is_premium?: boolean;
     logo_url: string | null;
     industry: string | null;
     description: string | null;

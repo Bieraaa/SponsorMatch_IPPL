@@ -43,9 +43,15 @@ class HandleInertiaRequests extends Middleware
         // supaya serialisasi User lain tidak ikut memuat relasi profil.
         $user?->append('company_name');
 
-        $isPremium = $user !== null
-            ? app(SubscriptionService::class)->isPremium($user)
-            : false;
+        $isPremium = false;
+        $planEndsAt = null;
+        if ($user !== null) {
+            $subscriptions = app(SubscriptionService::class);
+            $isPremium = $subscriptions->isPremium($user);
+            $planEndsAt = $isPremium
+                ? $subscriptions->endsAt($user)?->toIso8601String()
+                : null;
+        }
 
         return [
             ...parent::share($request),
@@ -61,6 +67,7 @@ class HandleInertiaRequests extends Middleware
             'plan' => [
                 'is_premium' => $isPremium,
                 'label' => $isPremium ? 'Premium' : 'Reguler',
+                'ends_at' => $planEndsAt,
             ],
             'sidebarOpen' => ! $request->hasCookie('sidebar_state') || $request->cookie('sidebar_state') === 'true',
         ];

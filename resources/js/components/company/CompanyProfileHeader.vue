@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Globe, Mail, Phone, Star } from '@lucide/vue';
+import { Crown, Globe, Mail, Phone, Star } from '@lucide/vue';
 import { computed } from 'vue';
 import type { CompanyDetail } from '@/types/company';
 
@@ -64,6 +64,13 @@ const rating = computed(() => Number(props.company.rating ?? 0).toFixed(1));
                 </div>
 
                 <div class="flex flex-wrap items-center gap-2 pb-1">
+                    <span
+                        v-if="company.is_premium"
+                        class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-800"
+                    >
+                        <Crown class="h-3.5 w-3.5 text-amber-600" />
+                        Premium
+                    </span>
                     <span
                         class="inline-flex items-center gap-1 rounded-full bg-amber-50 px-3 py-1.5 text-xs font-semibold text-amber-700"
                     >

@@ -37,6 +37,7 @@ import type {
     ExtractionFieldResult,
     ExtractionSectionKey,
 } from '@/types/extraction';
+import { formatTokenReset, type TokenUsage } from '@/lib/subscription';
 import type { ProposalKategori } from '@/types/proposal';
 
 /**
@@ -64,13 +65,7 @@ const props = withDefaults(
         kategori: ProposalKategori[];
         open: boolean;
         pdfMaxKb?: number;
-        usage?: {
-            is_premium: boolean;
-            limit: number | null;
-            used: number;
-            remaining: number | null;
-            unlimited: boolean;
-        };
+        usage?: TokenUsage;
     }>(),
     {
         pdfMaxKb: 30720,
@@ -80,7 +75,7 @@ const props = withDefaults(
 const pdfMaxMb = computed(() => Math.max(1, Math.round(props.pdfMaxKb / 1024)));
 
 /**
- * Peringatan token sebelum submit. Akun Premium / tanpa batas tidak
+ * Peringatan token mingguan sebelum submit. Akun Premium / tanpa batas tidak
  * menampilkan apa pun.
  */
 const tokenWarning = computed<string | null>(() => {
@@ -90,11 +85,14 @@ const tokenWarning = computed<string | null>(() => {
         return null;
     }
 
+    const resetLabel = formatTokenReset(usage.resets_at);
+    const resetNote = resetLabel ? ` Terisi ulang ${resetLabel}.` : '';
+
     if ((usage.remaining ?? 0) <= 0) {
-        return 'Kuota token proposal habis. Perbarui ke Premium untuk membuat proposal baru.';
+        return `Kuota token proposal minggu ini habis.${resetNote} Perbarui ke Premium untuk unggah tanpa batas.`;
     }
 
-    return `Menyimpan proposal ini memakai 1 dari ${usage.remaining} token yang tersisa.`;
+    return `Menyimpan proposal ini memakai 1 dari ${usage.remaining} token mingguan yang tersisa.${resetNote}`;
 });
 
 const emit = defineEmits<{

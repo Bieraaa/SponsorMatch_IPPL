@@ -20,11 +20,13 @@ import {
     CircleCheck,
     Wallet,
     Clock,
+    Crown,
 } from '@lucide/vue';
 import DashboardHero from '@/components/dashboard/DashboardHero.vue';
 import StatCard from '@/components/dashboard/StatCard.vue';
 import PageShell from '@/components/layout/PageShell.vue';
 import UpgradeBanner from '@/components/layout/UpgradeBanner.vue';
+import { formatPlanEndDate, type SharedPlan } from '@/lib/subscription';
 import { index as sponsorProposalsIndex } from '@/routes/sponsor/proposals';
 import { index as proposalsIndex } from '@/routes/proposals';
 import { edit as profileEdit } from '@/routes/profile';
@@ -39,6 +41,14 @@ import { edit as profileEdit } from '@/routes/profile';
  */
 const page = usePage();
 const user = computed(() => page.props.auth.user);
+const sharedPlan = computed<SharedPlan | undefined>(
+    () => (page.props as { plan?: SharedPlan }).plan,
+);
+const isPremium = computed(() => Boolean(sharedPlan.value?.is_premium));
+const planLabel = computed(() => sharedPlan.value?.label ?? 'Reguler');
+const planEndsAtLabel = computed(() =>
+    formatPlanEndDate(sharedPlan.value?.ends_at),
+);
 const isEo = computed(() => user.value?.role !== 'sponsor');
 
 type DashboardEoData = {
@@ -334,7 +344,31 @@ const matchBadgeTint = (match: number) =>
                 :title="`Halo, ${user?.name ?? 'Pengguna'} 👋`"
                 subtitle="Berikut adalah ringkasan progres sponsorship event kamu."
                 description="Terus semangat! Kamu sudah selangkah lebih dekat untuk mewujudkan event yang lebih besar!"
-            />
+            >
+                <template #actions>
+                    <Link
+                        href="/billing"
+                        class="inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-opacity hover:opacity-90"
+                        :class="
+                            isPremium
+                                ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
+                                : 'border-white/25 bg-white/10 text-white'
+                        "
+                    >
+                        <Crown
+                            v-if="isPremium"
+                            class="h-3.5 w-3.5 text-sm-amber"
+                        />
+                        <span>{{ planLabel }}</span>
+                        <span
+                            v-if="isPremium && planEndsAtLabel"
+                            class="font-normal text-white/85"
+                        >
+                            · hingga {{ planEndsAtLabel }}
+                        </span>
+                    </Link>
+                </template>
+            </DashboardHero>
 
             <!-- 4 statistik EO -->
             <div
@@ -643,7 +677,31 @@ const matchBadgeTint = (match: number) =>
             <DashboardHero
                 :title="`Selamat datang, ${companyName} 👋`"
                 description="Temukan event yang sesuai dengan kebutuhan perusahaan anda. Dapatkan rekomendasi terbaik melalui pencocokan jelajahi campaign sponsor yang sedang berlangsung"
-            />
+            >
+                <template #actions>
+                    <Link
+                        href="/billing"
+                        class="inline-flex items-center gap-2 rounded-full border px-3.5 py-2 text-xs font-semibold transition-opacity hover:opacity-90"
+                        :class="
+                            isPremium
+                                ? 'border-amber-300/60 bg-amber-400/20 text-amber-100'
+                                : 'border-white/25 bg-white/10 text-white'
+                        "
+                    >
+                        <Crown
+                            v-if="isPremium"
+                            class="h-3.5 w-3.5 text-sm-amber"
+                        />
+                        <span>{{ planLabel }}</span>
+                        <span
+                            v-if="isPremium && planEndsAtLabel"
+                            class="font-normal text-white/85"
+                        >
+                            · hingga {{ planEndsAtLabel }}
+                        </span>
+                    </Link>
+                </template>
+            </DashboardHero>
 
             <!-- 4 statistik perusahaan -->
             <div

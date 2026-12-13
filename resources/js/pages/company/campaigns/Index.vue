@@ -6,6 +6,7 @@ import { toast } from 'vue-sonner';
 import CampaignCard from '@/components/company/CampaignCard.vue';
 import CampaignEmptyState from '@/components/company/CampaignEmptyState.vue';
 import CampaignFormModal from '@/components/company/CampaignFormModal.vue';
+import { formatTokenReset, type TokenUsage } from '@/lib/subscription';
 import { destroy, status as updateStatus } from '@/routes/company/campaigns';
 import type {
     CampaignCategoryOption,
@@ -31,7 +32,12 @@ const props = defineProps<{
     stats: CampaignStats;
     bannerConfig: UploadConfig;
     pdfMaxKb: number;
+    usage?: TokenUsage;
 }>();
+
+const campaignResetLabel = computed(() =>
+    formatTokenReset(props.usage?.resets_at),
+);
 
 const modalOpen = ref(false);
 const editing = ref<CompanyCampaign | null>(null);
@@ -171,6 +177,21 @@ onMounted(() => {
                     <p class="mt-2 max-w-2xl text-sm text-sm-card/70">
                         Campaign adalah peluang sponsorship yang kamu buka untuk
                         event organizer. Campaign bersifat opsional.
+                    </p>
+                    <p
+                        v-if="usage && !usage.is_premium && !usage.unlimited"
+                        class="mt-2 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs text-amber-900"
+                    >
+                        <span class="font-semibold">
+                            Sisa token campaign minggu ini:
+                            {{ usage.remaining ?? 0 }}/{{ usage.limit ?? 0 }}
+                        </span>
+                        <span
+                            v-if="campaignResetLabel"
+                            class="text-amber-800/80"
+                        >
+                            · Terisi ulang {{ campaignResetLabel }}
+                        </span>
                     </p>
                 </div>
 

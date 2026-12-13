@@ -33,14 +33,14 @@ return [
         'eo' => [
             'key' => 'premium_eo',
             'name' => 'Premium Event Organizer',
-            'description' => 'Buka negosiasi balik dan nikmati kuota proposal tanpa batas.',
+            'description' => 'Buka negosiasi balik, badge Premium di profil publik, dan unggah proposal tanpa batas kuota mingguan.',
             'price' => (int) env('SUBSCRIPTION_PRICE_EO', 99_000),
             'duration_days' => 30,
         ],
         'sponsor' => [
             'key' => 'premium_company',
             'name' => 'Premium Perusahaan',
-            'description' => 'Kirim penawaran dan campaign tanpa batas kuota Gratis.',
+            'description' => 'Kirim penawaran dan buat campaign tanpa batas kuota mingguan, dilengkapi badge Premium di profil publik.',
             'price' => (int) env('SUBSCRIPTION_PRICE_COMPANY', 99_000),
             'duration_days' => 30,
         ],
@@ -48,7 +48,7 @@ return [
 
     /*
     |--------------------------------------------------------------------------
-    | Batas token akun Gratis
+    | Batas token mingguan akun Reguler
     |--------------------------------------------------------------------------
     |
     | Satu token dipakai setiap kali data baru berhasil dibuat:
@@ -56,10 +56,16 @@ return [
     |   offer_send      → penawaran perusahaan (termasuk counter)
     |   campaign_create → campaign.store
     |
-    | Akun Premium tidak memakai token. Penghapusan data TIDAK mengembalikan
-    | token (ledger bersifat permanen).
+    | Kuota terisi ulang setiap minggu kalender (Senin 00:00 pada zona waktu
+    | `token_period.timezone`, dihitung dalam UTC tanpa scheduler). Ledger
+    | `usage_tokens` tetap permanen dan tidak dihapus.
     |
     */
+    'token_period' => [
+        'type' => 'weekly',
+        'timezone' => (string) env('SUBSCRIPTION_TOKEN_TIMEZONE', 'Asia/Jakarta'),
+    ],
+
     'free_limits' => [
         'eo' => [
             'proposal_upload' => (int) env('FREE_EO_PROPOSAL_TOKENS', 5),

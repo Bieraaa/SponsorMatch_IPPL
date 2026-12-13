@@ -22,8 +22,9 @@ const plans = [
         buttonClass: 'bg-[#384358] hover:bg-[#414C63]',
         benefits: [
             'Semua fitur Reguler',
-            'Unggah proposal tanpa batas token',
+            'Unggah proposal tanpa batas mingguan',
             'Negosiasi balik (counter offer)',
+            'Badge Premium pada profil publik',
             'Riwayat kolaborasi dan ulasan',
         ],
     },
@@ -35,7 +36,8 @@ const plans = [
         buttonClass: 'bg-sm-red hover:bg-[#9C1625]',
         benefits: [
             'Semua fitur Reguler',
-            'Penawaran dan campaign tanpa batas token',
+            'Penawaran dan campaign tanpa batas mingguan',
+            'Badge Premium pada profil publik',
             'Riwayat kolaborasi dan ulasan',
         ],
     },

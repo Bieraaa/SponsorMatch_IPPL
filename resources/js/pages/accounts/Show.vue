@@ -4,6 +4,7 @@ import {
     ArrowLeft,
     Building2,
     CalendarDays,
+    Crown,
     Mail,
     Phone,
     Star,
@@ -21,6 +22,7 @@ type Account = {
     name: string;
     person_name: string;
     role_label: string;
+    is_premium?: boolean;
     field: string | null;
     email: string;
     phone: string | null;
@@ -134,6 +136,13 @@ function formatDate(value: string | null): string {
                                         class="rounded-full bg-sm-navy/5 px-2.5 py-1 text-[11px] font-semibold text-sm-navy"
                                     >
                                         {{ account.role_label }}
+                                    </span>
+                                    <span
+                                        v-if="account.is_premium"
+                                        class="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-800"
+                                    >
+                                        <Crown class="size-3 text-amber-600" />
+                                        Premium
                                     </span>
                                     <span v-if="account.field">
                                         {{ account.field }}

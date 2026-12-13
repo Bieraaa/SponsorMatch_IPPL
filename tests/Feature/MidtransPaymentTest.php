@@ -4,9 +4,14 @@ namespace Tests\Feature;
 
 use App\Enums\AccountStatus;
 use App\Enums\VerificationStatus;
+use App\Models\CompanyProfile;
+use App\Models\Kategori;
+use App\Models\Offer;
 use App\Models\Payment;
 use App\Models\PaymentWebhookEvent;
+use App\Models\Proposal;
 use App\Models\Subscription;
+use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Notifications\PaymentProblemNotification;
 use App\Notifications\PaymentSuccessNotification;
@@ -14,6 +19,7 @@ use App\Services\SubscriptionService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Client\Factory;
 use Illuminate\Http\Client\Request;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -558,6 +564,217 @@ class MidtransPaymentTest extends TestCase
 
         $this->assertSame('paid', $payment->fresh()->status);
         $this->assertSame(1, Subscription::count());
+    }
+
+    public function test_end_to_end_settlement_activates_premium_on_dashboard_profile_tokens_counter_offer_and_reverts_after_expiry(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 15, 10, 0, 0, 'Asia/Jakarta')->utc());
+
+        try {
+            $eo = User::factory()->create();
+            $company = User::factory()->company()->create();
+            CompanyProfile::create([
+                'idUser' => $company->id,
+                'companyName' => 'PT Mitra Aktif',
+                'industry' => 'Teknologi',
+                'sponsorship_min' => 10_000_000,
+                'sponsorship_max' => 50_000_000,
+            ]);
+            $kategori = Kategori::create([
+                'name' => 'Teknologi',
+                'deskripsiKategori' => 'Kategori teknologi.',
+            ]);
+            $proposal = Proposal::create([
+                'idUser' => $eo->id,
+                'idKategori' => $kategori->idKategori,
+                'title' => 'Konferensi Pengembang',
+                'desctiption' => 'Konferensi tahunan.',
+                'target_audience' => 'Developer',
+                'location' => 'Jakarta',
+                'needType' => 'Dana',
+                'budgetMin' => 10_000_000,
+                'budgetMax' => 30_000_000,
+                'benefits' => 'Logo',
+                'file_path' => 'proposals/conf.pdf',
+                'status' => 'published',
+                'start_date' => now()->addMonth()->toDateString(),
+                'end_date' => now()->addMonth()->addDay()->toDateString(),
+            ]);
+            $tracking = TrackingPipeline::create([
+                'idProposal' => $proposal->idProposal,
+                'company_user_id' => $company->id,
+                'stage' => 'negotiating',
+                'initiatedBy' => 'Event_Organizer',
+            ]);
+            $offer = Offer::create([
+                'idTracking' => $tracking->idTracking,
+                'from_user_id' => $company->id,
+                'support_type' => 'Dana',
+                'amount' => 20_000_000,
+                'description' => 'Penawaran awal perusahaan.',
+                'status' => 'pending',
+            ]);
+
+            // Sebelum bayar: dashboard Reguler, profil publik belum Premium, counter offer ditolak.
+            $this->actingAs($eo)
+                ->get(route('dashboard'))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('plan.is_premium', false)
+                    ->where('plan.label', 'Reguler')
+                    ->where('plan.ends_at', null),
+                );
+
+            $this->actingAs($company)
+                ->get(route('accounts.show', $eo))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('account.is_premium', false));
+
+            $this->actingAs($eo)
+                ->post(route('offers.respond', $offer), [
+                    'action' => 'counter',
+                    'support_type' => 'Dana',
+                    'amount' => 25_000_000,
+                    'message' => 'Usulan balik.',
+                ])
+                ->assertRedirect(route('billing.index'));
+
+            // Simulasi webhook settlement bertanda tangan valid untuk EO.
+            $payment = $this->createPendingPayment($eo);
+            $this->webhook($payment, ['transaction_status' => 'settlement'])->assertOk();
+
+            app(SubscriptionService::class)->forget($eo);
+
+            // Langsung Premium di dashboard tanpa logout + tanggal berakhir + token tanpa batas + badge publik + counter offer terbuka!
+            $this->actingAs($eo)
+                ->get(route('dashboard'))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('plan.is_premium', true)
+                    ->where('plan.label', 'Premium')
+                    ->where('plan.ends_at', fn ($val) => is_string($val) && $val !== ''),
+                );
+
+            $this->actingAs($company)
+                ->get(route('accounts.show', $eo))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('account.is_premium', true));
+
+            $this->assertNull(app(SubscriptionService::class)->remainingTokens($eo, 'proposal_upload'));
+
+            $this->actingAs($eo)
+                ->from(route('offers.index'))
+                ->post(route('offers.respond', $offer), [
+                    'action' => 'counter',
+                    'support_type' => 'Dana',
+                    'amount' => 25_000_000,
+                    'message' => 'Usulan balik setelah Premium.',
+                ])
+                ->assertRedirect(route('offers.index'));
+
+            $this->assertTrue(
+                Offer::query()
+                    ->where('from_user_id', $eo->id)
+                    ->where('parent_offer_id', $offer->idOffer)
+                    ->where('amount', 25_000_000)
+                    ->exists(),
+            );
+
+            // Simulasi perusahaan juga upgrade -> dashboard Perusahaan & profil publik perusahaan menampilkan Premium.
+            $companyPayment = $this->createPendingPayment($company);
+            $this->webhook($companyPayment, ['transaction_status' => 'capture', 'fraud_status' => 'accept'])->assertOk();
+
+            app(SubscriptionService::class)->forget($company);
+
+            $this->actingAs($company)
+                ->get(route('dashboard'))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('plan.is_premium', true)
+                    ->where('plan.label', 'Premium')
+                    ->where('plan.ends_at', fn ($val) => is_string($val) && $val !== ''),
+                );
+
+            $this->actingAs($eo)
+                ->get(route('companies.show', $company->id))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('company.is_premium', true));
+
+            // Setelah ends_at lewat (31 hari kemudian): kembali ke Reguler secara otomatis (KF-10.5).
+            Carbon::setTestNow(Carbon::create(2026, 12, 15, 10, 0, 0, 'Asia/Jakarta')->utc()->addDays(31));
+            app(SubscriptionService::class)->forget($eo);
+            app(SubscriptionService::class)->forget($company);
+
+            $this->actingAs($eo)
+                ->get(route('dashboard'))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->where('plan.is_premium', false)
+                    ->where('plan.label', 'Reguler')
+                    ->where('plan.ends_at', null),
+                );
+
+            $this->actingAs($company)
+                ->get(route('accounts.show', $eo))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page->where('account.is_premium', false));
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_renewal_while_already_premium_extends_from_existing_ends_at_not_now(): void
+    {
+        Carbon::setTestNow(Carbon::create(2026, 12, 15, 10, 0, 0, 'Asia/Jakarta')->utc());
+
+        try {
+            $eo = User::factory()->create();
+            $firstEnd = now()->copy()->addDays(12);
+            Subscription::create([
+                'user_id' => $eo->id,
+                'plan_key' => 'premium_eo',
+                'role' => 'eo',
+                'status' => 'active',
+                'starts_at' => now()->copy()->subDays(18),
+                'ends_at' => $firstEnd,
+            ]);
+
+            $payment = $this->createPendingPayment($eo);
+            $this->webhook($payment, ['transaction_status' => 'settlement'])->assertOk();
+
+            app(SubscriptionService::class)->forget($eo);
+            $newEnd = app(SubscriptionService::class)->endsAt($eo);
+
+            $this->assertNotNull($newEnd);
+            // Perpanjangan = ends_at lama (+12 hari) + 30 hari = +42 hari dari sekarang.
+            $this->assertSame($firstEnd->copy()->addDays(30)->toIso8601String(), $newEnd->toIso8601String());
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
+    public function test_status_api_403_keeps_payment_pending_and_does_not_activate_premium(): void
+    {
+        $eo = User::factory()->create();
+        $payment = $this->createPendingPayment($eo);
+
+        $this->webhook(
+            $payment,
+            ['transaction_status' => 'settlement'],
+            ['status_message' => 'Access denied due to transaction status permission.'],
+            statusHttp: 403,
+        )->assertStatus(503);
+
+        $this->assertSame('pending', $payment->fresh()->status);
+        $this->assertFalse(app(SubscriptionService::class)->isPremium($eo));
+        $this->assertSame(0, Subscription::query()->where('user_id', $eo->id)->count());
+
+        // Klik tombol "Periksa status pembayaran" di Billing mengembalikan error bersih (bukan 500).
+        $this->fakeStatus(['status_message' => 'Access denied.'], 403);
+        $this->actingAs($eo)
+            ->post(route('billing.payments.check', $payment))
+            ->assertRedirect()
+            ->assertSessionHasErrors('billing');
     }
 
     /**

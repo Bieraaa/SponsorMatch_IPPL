@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Exceptions\MidtransConfigurationException;
+use App\Exceptions\MidtransRequestException;
 use App\Models\Payment;
 use App\Services\MidtransClient;
 use App\Services\PaymentService;
@@ -131,7 +132,7 @@ class BillingController extends Controller
     {
         try {
             $this->payments->checkStatus($request->user(), $payment);
-        } catch (MidtransConfigurationException $exception) {
+        } catch (MidtransConfigurationException|MidtransRequestException $exception) {
             return back()->withErrors(['billing' => $exception->getMessage()]);
         }
 
@@ -178,7 +179,7 @@ class BillingController extends Controller
 
             return [
                 'Profil perusahaan dan pencarian mitra',
-                $offers.' token penawaran dan '.$campaigns.' token campaign',
+                $offers.' token penawaran dan '.$campaigns.' token campaign per minggu (terisi ulang setiap Senin)',
                 'Terima/tolak penawaran tanpa batas',
                 'Riwayat kolaborasi dasar',
             ];
@@ -188,7 +189,7 @@ class BillingController extends Controller
 
         return [
             'Profil Event Organizer dan pencarian sponsor',
-            $proposals.' token unggah proposal',
+            $proposals.' token unggah proposal per minggu (terisi ulang setiap Senin)',
             'Terima/tolak penawaran tanpa batas',
             'Riwayat kolaborasi dasar',
         ];
@@ -202,15 +203,17 @@ class BillingController extends Controller
         if ($role === 'sponsor') {
             return [
                 'Semua fitur Reguler',
-                'Penawaran dan campaign tanpa batas token',
+                'Penawaran dan campaign tanpa batas mingguan',
+                'Badge Premium pada profil publik',
                 'Riwayat kolaborasi dan ulasan',
             ];
         }
 
         return [
             'Semua fitur Reguler',
-            'Unggah proposal tanpa batas token',
+            'Unggah proposal tanpa batas mingguan',
             'Negosiasi balik (counter offer)',
+            'Badge Premium pada profil publik',
             'Riwayat kolaborasi dan ulasan',
         ];
     }

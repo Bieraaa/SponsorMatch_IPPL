@@ -18,6 +18,11 @@ import { computed, ref } from 'vue';
 import PageHeader from '@/components/layout/PageHeader.vue';
 import PageShell from '@/components/layout/PageShell.vue';
 import {
+    formatPlanEndDate,
+    formatTokenReset,
+    type TokenUsage,
+} from '@/lib/subscription';
+import {
     Dialog,
     DialogContent,
     DialogDescription,
@@ -56,10 +61,63 @@ const props = defineProps<{
     current_plan_ends_at?: string | null;
     plans: Plan[];
     invoices: Invoice[];
+    usage?: {
+        proposal_upload?: TokenUsage;
+        offer_send?: TokenUsage;
+        campaign_create?: TokenUsage;
+    };
     payment_ready: boolean;
     payment_message?: string | null;
     can_purchase: boolean;
 }>();
+
+const currentPlanEndsLabel = computed(() =>
+    formatPlanEndDate(props.current_plan_ends_at),
+);
+
+const activeQuotaItems = computed(() => {
+    if (props.current_plan === 'premium' || !props.usage) {
+        return [];
+    }
+
+    if (props.role === 'company') {
+        const items: { label: string; usage: TokenUsage }[] = [];
+
+        if (props.usage.offer_send && !props.usage.offer_send.unlimited) {
+            items.push({
+                label: 'Token penawaran',
+                usage: props.usage.offer_send,
+            });
+        }
+
+        if (
+            props.usage.campaign_create &&
+            !props.usage.campaign_create.unlimited
+        ) {
+            items.push({
+                label: 'Token campaign',
+                usage: props.usage.campaign_create,
+            });
+        }
+
+        return items;
+    }
+
+    if (props.usage.proposal_upload && !props.usage.proposal_upload.unlimited) {
+        return [
+            {
+                label: 'Token unggah proposal',
+                usage: props.usage.proposal_upload,
+            },
+        ];
+    }
+
+    return [];
+});
+
+const quotaResetLabel = computed(() =>
+    formatTokenReset(activeQuotaItems.value[0]?.usage.resets_at),
+);
 
 const selectedPlan = ref<'free' | 'premium'>('premium');
 const infoOpen = ref(false);
@@ -181,6 +239,15 @@ function choosePlan(key: 'free' | 'premium'): void {
                                 <span class="font-semibold text-sm-navy">
                                     {{ current_plan_label }}
                                 </span>
+                                <span
+                                    v-if="
+                                        current_plan === 'premium' &&
+                                        currentPlanEndsLabel
+                                    "
+                                    class="ml-1 text-emerald-700"
+                                >
+                                    · Aktif hingga {{ currentPlanEndsLabel }}
+                                </span>
                             </p>
                         </div>
 
@@ -190,6 +257,33 @@ function choosePlan(key: 'free' | 'premium'): void {
                             <CalendarDays class="h-3.5 w-3.5" />
                             Paket 30 hari
                         </span>
+                    </div>
+
+                    <div
+                        v-if="activeQuotaItems.length > 0"
+                        class="mt-4 rounded-2xl border border-amber-200 bg-amber-50/70 px-4 py-3 text-xs text-amber-950"
+                    >
+                        <div
+                            class="flex flex-wrap items-center gap-x-4 gap-y-1"
+                        >
+                            <span
+                                v-for="quota in activeQuotaItems"
+                                :key="quota.label"
+                                class="font-semibold"
+                            >
+                                {{ quota.label }}:
+                                {{ quota.usage.remaining ?? 0 }}/{{
+                                    quota.usage.limit ?? 0
+                                }}
+                                tersisa minggu ini
+                            </span>
+                        </div>
+                        <p
+                            v-if="quotaResetLabel"
+                            class="mt-1 text-[11px] text-amber-900/80"
+                        >
+                            Terisi ulang {{ quotaResetLabel }}.
+                        </p>
                     </div>
 
                     <div class="mt-4 grid gap-4 md:grid-cols-2">

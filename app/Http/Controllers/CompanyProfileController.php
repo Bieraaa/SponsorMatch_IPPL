@@ -16,6 +16,7 @@ use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyPresenter;
 use App\Services\ReportService;
+use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -113,6 +114,7 @@ class CompanyProfileController extends Controller
                 'id' => (int) $companyUser->id,
                 'name' => $companyName,
                 'company_name' => $companyName,
+                'is_premium' => app(SubscriptionService::class)->isPremium($companyUser),
                 'logo_url' => $profile?->logoUrl(),
                 'industry' => $profile?->industry,
                 'description' => $profile?->description,

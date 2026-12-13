@@ -17,6 +17,7 @@ use App\Services\SubscriptionService;
 use App\Services\UsageTokenBackfillService;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
@@ -379,35 +380,50 @@ class SubscriptionGateTest extends TestCase
 
     public function test_premium_does_not_consume_tokens_and_remaining_is_unchanged_after_expiry(): void
     {
-        $eo = User::factory()->create();
-        $service = app(SubscriptionService::class);
+        Carbon::setTestNow(Carbon::create(2026, 12, 15, 10, 0, 0, 'Asia/Jakarta')->utc());
 
-        for ($i = 1; $i <= 2; $i++) {
-            $this->actingAs($eo)
-                ->post(route('proposals.store'), $this->proposalPayload("Gratis {$i}"))
-                ->assertRedirect();
+        try {
+            $eo = User::factory()->create();
+            $service = app(SubscriptionService::class);
+
+            for ($i = 1; $i <= 2; $i++) {
+                $this->actingAs($eo)
+                    ->post(route('proposals.store'), $this->proposalPayload("Gratis {$i}"))
+                    ->assertRedirect();
+            }
+
+            $this->assertSame(2, $this->tokenCount($eo, 'proposal_upload'));
+            $this->assertSame(3, $service->remainingTokens($eo, 'proposal_upload'));
+
+            $subscription = $service->grant($eo);
+
+            for ($i = 1; $i <= 3; $i++) {
+                $this->actingAs($eo)
+                    ->post(route('proposals.store'), $this->proposalPayload("Premium {$i}"))
+                    ->assertRedirect();
+            }
+
+            $this->assertSame(2, $this->tokenCount($eo, 'proposal_upload'));
+            $this->assertNull($service->remainingTokens($eo, 'proposal_upload'));
+
+            // Berakhir di minggu kalender yang sama: sisa kuota minggu berjalan tetap 3 (tidak bertambah/terpotong unggahan Premium).
+            $subscription->update(['ends_at' => now()->subMinute()]);
+            $service->forget($eo);
+
+            $this->assertFalse($service->isPremium($eo));
+            $this->assertSame(3, $service->remainingTokens($eo, 'proposal_upload'));
+            $this->assertSame(2, $this->tokenCount($eo, 'proposal_upload'));
+
+            // Memasuki minggu kalender baru (31 hari kemudian): kuota terisi ulang menjadi 5, ledger historis tetap 2.
+            $this->travel(31)->days();
+            $service->forget($eo);
+
+            $this->assertFalse($service->isPremium($eo));
+            $this->assertSame(5, $service->remainingTokens($eo, 'proposal_upload'));
+            $this->assertSame(2, $this->tokenCount($eo, 'proposal_upload'));
+        } finally {
+            Carbon::setTestNow();
         }
-
-        $this->assertSame(2, $this->tokenCount($eo, 'proposal_upload'));
-        $this->assertSame(3, $service->remainingTokens($eo, 'proposal_upload'));
-
-        $service->grant($eo);
-
-        for ($i = 1; $i <= 3; $i++) {
-            $this->actingAs($eo)
-                ->post(route('proposals.store'), $this->proposalPayload("Premium {$i}"))
-                ->assertRedirect();
-        }
-
-        $this->assertSame(2, $this->tokenCount($eo, 'proposal_upload'));
-        $this->assertNull($service->remainingTokens($eo, 'proposal_upload'));
-
-        $this->travel(31)->days();
-        $service->forget($eo);
-
-        $this->assertFalse($service->isPremium($eo));
-        $this->assertSame(3, $service->remainingTokens($eo, 'proposal_upload'));
-        $this->assertSame(2, $this->tokenCount($eo, 'proposal_upload'));
     }
 
     public function test_free_company_with_exhausted_tokens_can_accept_and_reject(): void

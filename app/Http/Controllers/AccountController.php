@@ -7,6 +7,7 @@ use App\Models\Review;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\ReportService;
+use App\Services\SubscriptionService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -84,6 +85,7 @@ class AccountController extends Controller
                 'name' => $profile?->eo_name ?: $user->name,
                 'person_name' => $user->name,
                 'role_label' => 'Event Organizer',
+                'is_premium' => app(SubscriptionService::class)->isPremium($user),
                 'field' => $profile?->eo_field,
                 'email' => $user->email,
                 'phone' => $user->nomor_telepon,

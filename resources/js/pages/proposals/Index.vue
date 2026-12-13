@@ -7,6 +7,7 @@ import ProposalFollowUpPanel from '@/components/proposals/ProposalFollowUpPanel.
 import ProposalStatsCards from '@/components/proposals/ProposalStatsCards.vue';
 import ProposalTable from '@/components/proposals/ProposalTable.vue';
 import ProposalTrendChart from '@/components/proposals/ProposalTrendChart.vue';
+import { formatTokenReset, type TokenUsage } from '@/lib/subscription';
 import { index as proposalsIndex } from '@/routes/proposals';
 import type {
     ProposalChartOption,
@@ -46,14 +47,10 @@ const props = defineProps<{
         max_kb: number;
         max_mb: number;
     };
-    usage: {
-        is_premium: boolean;
-        limit: number | null;
-        used: number;
-        remaining: number | null;
-        unlimited: boolean;
-    };
+    usage: TokenUsage;
 }>();
+
+const resetLabel = computed(() => formatTokenReset(props.usage.resets_at));
 
 /** Dialog tambah proposal. */
 const createOpen = ref(false);
@@ -195,6 +192,19 @@ function changeChartProposal(proposalId: number | null): void {
                     >
                         Kelola, pantau, dan lakukan follow up proposal
                         sponsorship event kamu.
+                    </p>
+                    <p
+                        v-if="!usage.is_premium && !usage.unlimited"
+                        class="mt-2 inline-flex flex-wrap items-center gap-x-2 gap-y-1 rounded-xl border border-amber-200 bg-amber-50/80 px-3 py-1.5 text-xs text-amber-900"
+                    >
+                        <span class="font-semibold">
+                            Sisa token minggu ini: {{ usage.remaining ?? 0 }}/{{
+                                usage.limit ?? 0
+                            }}
+                        </span>
+                        <span v-if="resetLabel" class="text-amber-800/80">
+                            · Terisi ulang {{ resetLabel }}
+                        </span>
                     </p>
                 </div>
             </header>
