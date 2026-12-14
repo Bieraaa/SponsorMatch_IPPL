@@ -62,7 +62,6 @@ export type RecommendationItem = {
     level: string;
     ai_used?: boolean;
     ai_label?: string | null;
-    is_bookmarked?: boolean;
     data_less: string[];
     source: 'profile' | 'campaign';
     source_label: string;
@@ -158,7 +157,6 @@ export type ProposalRecommendationItem = {
     eo_user_id?: number;
     eo_url?: string;
     eo_name: string | null;
-    is_bookmarked?: boolean;
     location: string | null;
     start_date: string | null;
     end_date: string | null;

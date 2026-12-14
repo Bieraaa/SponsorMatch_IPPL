@@ -27,6 +27,7 @@ import StatCard from '@/components/dashboard/StatCard.vue';
 import PageShell from '@/components/layout/PageShell.vue';
 import UpgradeBanner from '@/components/layout/UpgradeBanner.vue';
 import { formatPlanEndDate, type SharedPlan } from '@/lib/subscription';
+import { formatRupiahRange } from '@/lib/utils';
 import { index as sponsorProposalsIndex } from '@/routes/sponsor/proposals';
 import { index as proposalsIndex } from '@/routes/proposals';
 import { edit as profileEdit } from '@/routes/profile';
@@ -251,16 +252,8 @@ const eoRecommendations = computed(
     () => props.dashboardEo?.recommendations ?? [],
 );
 
-const fundingRange = (min: number | null, max: number | null): string => {
-    if (min === null && max === null) {
-        return 'Belum ditentukan';
-    }
-
-    const format = (value: number | null) =>
-        value === null ? '-' : `Rp ${value.toLocaleString('id-ID')}`;
-
-    return `${format(min)} – ${format(max)}`;
-};
+const fundingRange = (min: number | null, max: number | null): string =>
+    formatRupiahRange(min, max);
 
 const matchTint = (level: string) =>
     level === 'Sangat cocok'

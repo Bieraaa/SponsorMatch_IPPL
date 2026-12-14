@@ -33,14 +33,14 @@ return [
         'eo' => [
             'key' => 'premium_eo',
             'name' => 'Premium Event Organizer',
-            'description' => 'Unggah proposal tanpa batas mingguan, cakupan rekomendasi lebih luas, filter lanjutan tersimpan, daftar & notifikasi pembuka proposal, negosiasi balik, bookmark mitra, follow-up otomatis, ekstraksi PDF lebih longgar, dan badge Premium.',
+            'description' => 'Unggah proposal tanpa batas mingguan, cakupan rekomendasi lebih luas, filter lanjutan tersimpan, daftar & notifikasi pembuka proposal, negosiasi balik, follow-up otomatis, ekstraksi PDF lebih longgar, dan badge Premium.',
             'price' => (int) env('SUBSCRIPTION_PRICE_EO', 99_000),
             'duration_days' => 30,
         ],
         'sponsor' => [
             'key' => 'premium_company',
             'name' => 'Premium Perusahaan',
-            'description' => 'Penawaran dan campaign tanpa batas mingguan, cakupan rekomendasi lebih luas, filter lanjutan tersimpan, insight pembuka campaign & pengirim proposal, notifikasi proaktif match baru, bookmark mitra, ekstraksi PDF lebih longgar, dan badge Premium.',
+            'description' => 'Penawaran dan campaign tanpa batas mingguan, cakupan rekomendasi lebih luas, filter lanjutan tersimpan, insight pembuka campaign & pengirim proposal, notifikasi proaktif match baru, ekstraksi PDF lebih longgar, dan badge Premium.',
             'price' => (int) env('SUBSCRIPTION_PRICE_COMPANY', 99_000),
             'duration_days' => 30,
         ],

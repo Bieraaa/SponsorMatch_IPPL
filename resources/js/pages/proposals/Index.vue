@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Head, router } from '@inertiajs/vue3';
-import { onBeforeUnmount, onMounted, ref, computed } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
 import ProposalCreateDialog from '@/components/proposals/ProposalCreateDialog.vue';
 import ProposalDetailPanel from '@/components/proposals/ProposalDetailPanel.vue';
 import ProposalFollowUpPanel from '@/components/proposals/ProposalFollowUpPanel.vue';
@@ -109,8 +109,37 @@ const query = computed(() =>
     }),
 );
 
-/** Buka panel detail satu proposal (partial reload). */
+/** Status popup detail proposal + loading skeleton + pengembalian fokus. */
+const detailOpen = ref(props.selectedProposal !== null);
+const detailLoading = ref(false);
+const lastSelectedId = ref<number | null>(props.selectedProposal?.id ?? null);
+let lastTriggerElement: HTMLElement | null = null;
+
+watch(
+    () => props.selectedProposal,
+    (value) => {
+        if (value !== null) {
+            detailOpen.value = true;
+            lastSelectedId.value = value.id;
+        } else if (!detailLoading.value) {
+            detailOpen.value = false;
+        }
+    },
+);
+
+/** Buka popup detail satu proposal (partial reload dengan skeleton). */
 function select(id: number): void {
+    const active = document.activeElement;
+    lastTriggerElement =
+        active instanceof HTMLElement &&
+        active !== document.body &&
+        active !== document.documentElement
+            ? active
+            : null;
+    lastSelectedId.value = id;
+    detailOpen.value = true;
+    detailLoading.value = true;
+
     router.get(
         proposalsIndex().url,
         { ...query.value, selected: id },
@@ -119,12 +148,26 @@ function select(id: number): void {
             preserveScroll: true,
             replace: true,
             only: ['selectedProposal'],
+            onFinish: () => {
+                detailLoading.value = false;
+            },
         },
     );
 }
 
-/** Tutup panel detail tanpa menghapus filter yang aktif. */
+/** Tutup popup detail tanpa menghapus filter yang aktif. */
 function closeDetail(): void {
+    detailOpen.value = false;
+    detailLoading.value = false;
+
+    const hasSelectedParam = new URLSearchParams(window.location.search).has(
+        'selected',
+    );
+
+    if (props.selectedProposal === null && !hasSelectedParam) {
+        return;
+    }
+
     router.get(
         proposalsIndex().url,
         { ...query.value },
@@ -135,6 +178,33 @@ function closeDetail(): void {
             only: ['selectedProposal'],
         },
     );
+}
+
+/** Kembalikan fokus ke baris/tombol asal setelah dialog ditutup. */
+function restoreDetailFocus(event: Event): void {
+    event.preventDefault();
+
+    if (
+        lastTriggerElement &&
+        document.contains(lastTriggerElement) &&
+        lastTriggerElement.offsetParent !== null
+    ) {
+        lastTriggerElement.focus();
+        lastTriggerElement = null;
+        return;
+    }
+
+    if (lastSelectedId.value !== null) {
+        const candidates = document.querySelectorAll<HTMLElement>(
+            `[data-proposal-row-id="${lastSelectedId.value}"]`,
+        );
+        const visibleRow = Array.from(candidates).find(
+            (el) => el.offsetParent !== null,
+        );
+        visibleRow?.focus();
+    }
+
+    lastTriggerElement = null;
 }
 
 /** Ganti periode grafik (7 / 30 / 90 hari). */
@@ -236,26 +306,29 @@ function changeChartProposal(proposalId: number | null): void {
                 <ProposalFollowUpPanel :follow-ups="followUps" />
             </div>
 
-            <!-- ===================== Daftar proposal + detail ===================== -->
-            <div class="grid gap-4 xl:grid-cols-[minmax(0,1fr)_340px]">
-                <ProposalTable
-                    :rows="proposals.data"
-                    :pagination="proposals"
-                    :counts="statusCounts"
-                    :filters="filters"
-                    :kategori="kategori"
-                    :selected-id="selectedProposal?.id ?? null"
-                    :loading="loading"
-                    @select="select"
-                    @create="createOpen = true"
-                />
-
-                <ProposalDetailPanel
-                    :detail="selectedProposal"
-                    @close="closeDetail"
-                />
-            </div>
+            <!-- ===================== Daftar proposal (lebar penuh) ===================== -->
+            <ProposalTable
+                :rows="proposals.data"
+                :pagination="proposals"
+                :counts="statusCounts"
+                :filters="filters"
+                :kategori="kategori"
+                :selected-id="
+                    detailOpen ? (selectedProposal?.id ?? lastSelectedId) : null
+                "
+                :loading="loading"
+                @select="select"
+                @create="createOpen = true"
+            />
         </div>
+
+        <ProposalDetailPanel
+            :open="detailOpen"
+            :detail="selectedProposal"
+            :loading="detailLoading"
+            @close="closeDetail"
+            @close-auto-focus="restoreDetailFocus"
+        />
 
         <ProposalCreateDialog
             v-model:open="createOpen"

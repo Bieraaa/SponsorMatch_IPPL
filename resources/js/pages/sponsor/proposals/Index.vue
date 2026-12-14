@@ -12,6 +12,7 @@ import {
 import { computed, ref } from 'vue';
 import PageHeader from '@/components/layout/PageHeader.vue';
 import PageShell from '@/components/layout/PageShell.vue';
+import { formatRupiahRange } from '@/lib/utils';
 import { show } from '@/routes/sponsor/proposals';
 
 type Item = {
@@ -122,10 +123,6 @@ const stageStyle: Record<string, string> = {
     done: 'bg-gray-100 text-gray-700 border-gray-200',
     rejected: 'bg-red-50 text-red-700 border-red-200',
 };
-
-function formatRupiah(value: number): string {
-    return 'Rp ' + value.toLocaleString('id-ID');
-}
 
 function formatDate(value: string | null): string {
     if (!value) {
@@ -264,8 +261,12 @@ function formatDate(value: string | null): string {
                         </div>
                         <div class="flex flex-col items-end gap-1">
                             <p class="text-[12px] font-medium text-sm-navy">
-                                {{ formatRupiah(item.budgetMin) }} –
-                                {{ formatRupiah(item.budgetMax) }}
+                                {{
+                                    formatRupiahRange(
+                                        item.budgetMin,
+                                        item.budgetMax,
+                                    )
+                                }}
                             </p>
                             <span
                                 class="rounded-full border px-2 py-0.5 text-[10px] font-medium"

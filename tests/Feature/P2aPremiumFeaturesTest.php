@@ -2,11 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Enums\AccountStatus;
 use App\Models\CompanyProfile;
-use App\Models\EoProfile;
 use App\Models\Kategori;
-use App\Models\PartnerBookmark;
 use App\Models\Payment;
 use App\Models\Proposal;
 use App\Models\SponsorMatch;
@@ -30,7 +27,6 @@ use Tests\TestCase;
  * - P2a.2 KF-8.3 Notifikasi in-app proposal dibuka (EO Premium, deduplikasi 24 jam)
  * - P2a.3 KF-3.3 Cakupan rekomendasi (Reguler 5 vs Premium 24, slot eksplorasi 4-5 tetap jalan)
  * - P2a.4 KF-2.1 Batas ekstraksi PDF lebih longgar untuk Premium (batas global tetap berlaku)
- * - P2a.5 KF-3.5 Bookmark mitra potensial (Premium, tetap tersimpan & terbaca pasca berakhir)
  */
 class P2aPremiumFeaturesTest extends TestCase
 {
@@ -500,109 +496,6 @@ class P2aPremiumFeaturesTest extends TestCase
         } catch (RuntimeException $e) {
             $this->assertSame('RATE_LIMIT_GLOBAL', $e->getMessage());
         }
-    }
-
-    // ------------------------------------------------------------------
-    // P2a.5 (KF-3.5) — Bookmark mitra potensial (Premium)
-    // ------------------------------------------------------------------
-
-    public function test_kf35_partner_bookmarks_require_premium_reject_invalid_targets_and_remain_viewable_after_expiry(): void
-    {
-        $eo = User::factory()->create();
-        $companyA = $this->makeCompany('PT Favorit Satu');
-        $companyB = $this->makeCompany('PT Favorit Dua');
-        $admin = User::factory()->admin()->create();
-        $suspendedCompany = $this->makeCompany('PT Tersuspensi', [
-            'account_status' => AccountStatus::Suspended,
-        ]);
-
-        // 1. EO Reguler ditolak 403 di backend saat mencoba bookmark.
-        $this->actingAs($eo)
-            ->post(route('bookmarks.store'), ['target_user_id' => $companyA->id])
-            ->assertForbidden();
-        $this->assertDatabaseCount('partner_bookmarks', 0);
-
-        // 2. EO Premium dapat menyimpan mitra + catatan.
-        $subscription = app(SubscriptionService::class)->grant($eo);
-
-        $this->actingAs($eo)
-            ->post(route('bookmarks.store'), [
-                'target_user_id' => $companyA->id,
-                'note' => 'Prioritas hubungi bulan depan.',
-            ])
-            ->assertRedirect();
-
-        $this->assertDatabaseHas('partner_bookmarks', [
-            'user_id' => $eo->id,
-            'target_user_id' => $companyA->id,
-            'note' => 'Prioritas hubungi bulan depan.',
-        ]);
-
-        // Profil publik perusahaan menampilkan is_bookmarked=true.
-        $profileProps = $this->actingAs($eo)
-            ->get(route('companies.show', $companyA->id))
-            ->assertOk()
-            ->viewData('page')['props'];
-        $this->assertTrue($profileProps['company']['is_bookmarked']);
-
-        // 3. Validasi target terlarang: diri sendiri, admin, akun tersuspensi ditolak 422.
-        $this->actingAs($eo)
-            ->post(route('bookmarks.store'), ['target_user_id' => $eo->id])
-            ->assertSessionHasErrors('target_user_id');
-
-        $this->actingAs($eo)
-            ->post(route('bookmarks.store'), ['target_user_id' => $admin->id])
-            ->assertSessionHasErrors('target_user_id');
-
-        $this->actingAs($eo)
-            ->post(route('bookmarks.store'), ['target_user_id' => $suspendedCompany->id])
-            ->assertSessionHasErrors('target_user_id');
-
-        // 4. Setelah Premium berakhir: data tetap tersimpan & daftar tetap bisa dilihat, tapi tidak bisa menambah baru.
-        $subscription->update(['ends_at' => now()->subMinute()]);
-        app(SubscriptionService::class)->forget($eo);
-
-        $this->assertFalse(app(SubscriptionService::class)->isPremium($eo));
-
-        $listProps = $this->actingAs($eo)
-            ->get(route('bookmarks.index'))
-            ->assertOk()
-            ->viewData('page')['props'];
-
-        $this->assertFalse($listProps['can_add_bookmark']);
-        $this->assertCount(1, $listProps['bookmarks']);
-        $this->assertSame($companyA->id, $listProps['bookmarks'][0]['target_user_id']);
-
-        // Menambah mitra baru ditolak 403.
-        $this->actingAs($eo)
-            ->post(route('bookmarks.store'), ['target_user_id' => $companyB->id])
-            ->assertForbidden();
-
-        $this->assertSame(1, PartnerBookmark::where('user_id', $eo->id)->count());
-
-        // Menghapus bookmark lama tetap diperbolehkan.
-        $this->actingAs($eo)
-            ->delete(route('bookmarks.destroy', $companyA->id))
-            ->assertRedirect();
-
-        $this->assertDatabaseCount('partner_bookmarks', 0);
-
-        // 5. Perusahaan Premium juga bisa bookmark EO.
-        app(SubscriptionService::class)->grant($companyA);
-        EoProfile::firstOrCreate(
-            ['idUser' => $eo->id],
-            ['eo_name' => 'Komunitas Kreatif EO', 'eo_field' => 'Teknologi'],
-        );
-
-        $this->actingAs($companyA)
-            ->post(route('bookmarks.store'), ['target_user_id' => $eo->id])
-            ->assertRedirect();
-
-        $eoProfileProps = $this->actingAs($companyA)
-            ->get(route('accounts.show', $eo->id))
-            ->assertOk()
-            ->viewData('page')['props'];
-        $this->assertTrue($eoProfileProps['account']['is_bookmarked']);
     }
 
     private function makeProposal(User $eo, string $title): Proposal

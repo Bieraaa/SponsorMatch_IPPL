@@ -13,7 +13,6 @@ import {
     UserRound,
 } from '@lucide/vue';
 import { computed } from 'vue';
-import BookmarkButton from '@/components/bookmarks/BookmarkButton.vue';
 import InputError from '@/components/InputError.vue';
 import RatingBreakdown from '@/components/RatingBreakdown.vue';
 import ReportForm from '@/components/reports/ReportForm.vue';
@@ -26,8 +25,6 @@ type Account = {
     person_name: string;
     role_label: string;
     is_premium?: boolean;
-    can_bookmark?: boolean;
-    is_bookmarked?: boolean;
     can_mute_followup?: boolean;
     followup_muted?: boolean;
     field: string | null;
@@ -196,12 +193,6 @@ function formatDate(value: string | null): string {
                                     {{ account.review_count }} ulasan
                                 </p>
                             </div>
-
-                            <BookmarkButton
-                                v-if="account.can_bookmark"
-                                :target-user-id="account.id"
-                                :bookmarked="account.is_bookmarked"
-                            />
 
                             <button
                                 v-if="account.can_mute_followup"

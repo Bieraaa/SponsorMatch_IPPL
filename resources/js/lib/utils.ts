@@ -27,3 +27,50 @@ export function rupiahInputDigits(
     if (value === null || value === undefined) return '';
     return String(value).replace(/\D/g, '');
 }
+
+export function formatRupiah(value: number | null | undefined): string {
+    if (value === null || value === undefined || !Number.isFinite(value)) {
+        return '-';
+    }
+
+    return `Rp ${value.toLocaleString('id-ID', { maximumFractionDigits: 0 })}`;
+}
+
+export function formatRupiahRange(
+    min: number | null | undefined,
+    max: number | null | undefined,
+    options?: {
+        emptyText?: string;
+        treatZeroAsEmpty?: boolean;
+    },
+): string {
+    const emptyText = options?.emptyText ?? 'Belum ditentukan';
+    const hasMin = min !== null && min !== undefined && Number.isFinite(min);
+    const hasMax = max !== null && max !== undefined && Number.isFinite(max);
+
+    if (!hasMin && !hasMax) {
+        return emptyText;
+    }
+
+    if (
+        options?.treatZeroAsEmpty &&
+        (!hasMin || min === 0) &&
+        (!hasMax || max === 0)
+    ) {
+        return emptyText;
+    }
+
+    if (hasMin && hasMax) {
+        if (min === max) {
+            return formatRupiah(min);
+        }
+
+        return `${formatRupiah(min)} – ${formatRupiah(max)}`;
+    }
+
+    if (hasMin) {
+        return `Mulai ${formatRupiah(min)}`;
+    }
+
+    return `Hingga ${formatRupiah(max)}`;
+}

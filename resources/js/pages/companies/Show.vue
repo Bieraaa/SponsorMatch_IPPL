@@ -12,7 +12,6 @@ import {
     Wallet,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
-import BookmarkButton from '@/components/bookmarks/BookmarkButton.vue';
 import CampaignCard from '@/components/company/CampaignCard.vue';
 import CampaignEmptyState from '@/components/company/CampaignEmptyState.vue';
 import CompanyProfileHeader from '@/components/company/CompanyProfileHeader.vue';
@@ -23,6 +22,7 @@ import SendProposalModal from '@/components/recommendations/SendProposalModal.vu
 import ReportForm from '@/components/reports/ReportForm.vue';
 import { getInitials } from '@/composables/useInitials';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
+import { formatRupiahRange } from '@/lib/utils';
 import type {
     CompanyCampaign,
     CompanyDetail,
@@ -99,23 +99,11 @@ const sendTarget = computed<SendableCompany>(() => ({
 
 const defaultProposalId = computed(() => props.proposals[0]?.id ?? null);
 
-const funding = computed(() => {
-    const min = props.company.funding_min;
-    const max = props.company.funding_max;
-
-    if (min === null && max === null) {
-        return 'Belum diisi';
-    }
-
-    const money = (value: number) =>
-        `Rp ${value.toLocaleString('id-ID', { maximumFractionDigits: 0 })}`;
-
-    if (min !== null && max !== null) {
-        return `${money(min)} – ${money(max)}`;
-    }
-
-    return min === null ? `Hingga ${money(max ?? 0)}` : `Mulai ${money(min)}`;
-});
+const funding = computed(() =>
+    formatRupiahRange(props.company.funding_min, props.company.funding_max, {
+        emptyText: 'Belum diisi',
+    }),
+);
 
 const rating = computed(() => Number(props.company.rating ?? 0).toFixed(1));
 
@@ -155,13 +143,6 @@ function openSendModal(): void {
 
             <div class="mt-4">
                 <CompanyProfileHeader :company="company" />
-            </div>
-
-            <div v-if="company.can_bookmark" class="mt-3 flex justify-end">
-                <BookmarkButton
-                    :target-user-id="company.id"
-                    :bookmarked="company.is_bookmarked"
-                />
             </div>
 
             <div

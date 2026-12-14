@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Models\Campaign;
 use App\Models\Kategori;
 use App\Models\Offer;
-use App\Models\PartnerBookmark;
 use App\Models\Proposal;
 use App\Models\SavedFilter;
 use App\Models\SponsorMatch;
@@ -450,16 +449,8 @@ class CompanyRecommendationController extends Controller
             ->active()
             ->count();
 
-        $eoIds = $proposals->pluck('idUser')->filter()->unique()->values()->all();
-        $bookmarkedIds = PartnerBookmark::query()
-            ->where('user_id', $company->id)
-            ->whereIn('target_user_id', $eoIds)
-            ->pluck('target_user_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-
         return $matches
-            ->map(function (SponsorMatch $match) use ($proposals, $campaigns, $trackings, $activeCampaignCount, $aiRanking, $bookmarkedIds): ?array {
+            ->map(function (SponsorMatch $match) use ($proposals, $campaigns, $trackings, $activeCampaignCount, $aiRanking): ?array {
                 /** @var Proposal|null $proposal */
                 $proposal = $proposals->get((int) $match->idProposal);
 
@@ -499,7 +490,6 @@ class CompanyRecommendationController extends Controller
                     'eo_user_id' => (int) $proposal->idUser,
                     'eo_url' => route('accounts.show', $proposal->idUser),
                     'eo_name' => $proposal->user?->eoProfile?->eo_name ?? $proposal->user?->name,
-                    'is_bookmarked' => in_array((int) $proposal->idUser, $bookmarkedIds, true),
                     'location' => $proposal->location,
                     'start_date' => $proposal->start_date?->toDateString(),
                     'end_date' => $proposal->end_date?->toDateString(),

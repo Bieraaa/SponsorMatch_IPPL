@@ -13,8 +13,6 @@ export type CompanyDetail = {
     name: string;
     company_name: string | null;
     is_premium?: boolean;
-    can_bookmark?: boolean;
-    is_bookmarked?: boolean;
     logo_url: string | null;
     industry: string | null;
     description: string | null;

@@ -18,6 +18,7 @@ import {
 } from '@lucide/vue';
 import { computed, ref, watch } from 'vue';
 import type { Component } from 'vue';
+import { formatRupiahRange } from '@/lib/utils';
 import { index as collaborationsIndex } from '@/routes/collaborations';
 import {
     destroy as destroyProposal,
@@ -233,10 +234,6 @@ function formatDate(value: string | null): string {
     });
 }
 
-function formatRupiah(value: number): string {
-    return 'Rp ' + value.toLocaleString('id-ID');
-}
-
 /** Tombol pagination: label HTML entity → teks. */
 function linkLabel(label: string): string {
     const map: Record<string, string> = {
@@ -377,7 +374,9 @@ function linkLabel(label: string): string {
         </div>
 
         <!-- Tab status -->
-        <div class="overflow-x-auto border-b border-gray-100 px-5">
+        <div
+            class="[scrollbar-width:none] overflow-x-auto border-b border-gray-100 px-5 [&::-webkit-scrollbar]:hidden"
+        >
             <nav
                 class="flex min-w-max gap-1"
                 aria-label="Filter status proposal"
@@ -414,28 +413,43 @@ function linkLabel(label: string): string {
             class="hidden overflow-x-auto transition-opacity lg:block"
             :class="loading ? 'pointer-events-none opacity-60' : ''"
         >
-            <table class="w-full min-w-[900px] border-collapse text-left">
+            <table
+                class="w-full min-w-[920px] table-fixed border-collapse text-left xl:min-w-0"
+            >
                 <thead>
                     <tr
                         class="border-b border-gray-100 bg-gray-50/60 text-[11px] tracking-wide text-gray-500 uppercase"
                     >
-                        <th scope="col" class="px-5 py-3 font-medium">Nomor</th>
-                        <th scope="col" class="px-3 py-3 font-medium">Event</th>
-                        <th scope="col" class="px-3 py-3 font-medium">
+                        <th
+                            scope="col"
+                            class="w-[82px] px-4 py-3 font-medium whitespace-nowrap"
+                        >
+                            Nomor
+                        </th>
+                        <th scope="col" class="w-[17%] px-2.5 py-3 font-medium">
+                            Event
+                        </th>
+                        <th scope="col" class="w-[18%] px-2.5 py-3 font-medium">
                             Sponsor Tujuan
                         </th>
-                        <th scope="col" class="px-3 py-3 font-medium">
+                        <th scope="col" class="px-2.5 py-3 font-medium">
                             Judul Proposal
                         </th>
-                        <th scope="col" class="px-3 py-3 font-medium">
+                        <th
+                            scope="col"
+                            class="w-[100px] px-2.5 py-3 font-medium whitespace-nowrap"
+                        >
                             Tanggal Kirim
                         </th>
-                        <th scope="col" class="px-3 py-3 font-medium">
+                        <th
+                            scope="col"
+                            class="w-[144px] px-2.5 py-3 font-medium whitespace-nowrap"
+                        >
                             Status
                         </th>
                         <th
                             scope="col"
-                            class="px-5 py-3 text-right font-medium"
+                            class="w-[184px] px-4 py-3 text-right font-medium whitespace-nowrap"
                         >
                             Aksi
                         </th>
@@ -445,16 +459,23 @@ function linkLabel(label: string): string {
                     <tr
                         v-for="row in rows"
                         :key="row.id"
-                        class="cursor-pointer border-b border-gray-50 text-[13px] transition-colors last:border-0 hover:bg-gray-50/60"
+                        :data-proposal-row-id="row.id"
+                        tabindex="0"
+                        class="cursor-pointer border-b border-gray-50 text-[13px] transition-colors last:border-0 hover:bg-gray-50/60 focus-visible:bg-blue-50/50 focus-visible:outline-none"
                         :class="selectedId === row.id ? 'bg-blue-50/40' : ''"
                         @click="selectRow(row)"
+                        @keydown.enter.prevent="selectRow(row)"
+                        @keydown.space.prevent="selectRow(row)"
                     >
-                        <td class="px-5 py-3 font-medium text-gray-500">
+                        <td
+                            class="px-4 py-3 font-medium whitespace-nowrap text-gray-500"
+                        >
                             {{ row.nomor }}
                         </td>
-                        <td class="px-3 py-3">
+                        <td class="px-2.5 py-3">
                             <p
-                                class="max-w-[180px] truncate font-medium text-sm-navy"
+                                class="truncate font-medium text-sm-navy"
+                                :title="row.eventName"
                             >
                                 {{ row.eventName }}
                             </p>
@@ -468,8 +489,8 @@ function linkLabel(label: string): string {
                                 Event selesai
                             </span>
                         </td>
-                        <td class="px-3 py-3">
-                            <div class="flex items-center gap-2">
+                        <td class="px-2.5 py-3">
+                            <div class="flex min-w-0 items-center gap-2">
                                 <span
                                     v-if="row.sponsorName"
                                     class="flex size-7 shrink-0 items-center justify-center rounded-full bg-sm-card text-[10px] font-semibold text-white"
@@ -483,9 +504,13 @@ function linkLabel(label: string): string {
                                 >
                                     <Building2 class="size-3.5" />
                                 </span>
-                                <div class="min-w-0">
+                                <div class="min-w-0 flex-1">
                                     <p
-                                        class="max-w-[150px] truncate font-medium text-sm-navy"
+                                        class="truncate font-medium text-sm-navy"
+                                        :title="
+                                            row.sponsorName ??
+                                            'Belum ada sponsor'
+                                        "
                                     >
                                         {{
                                             row.sponsorName ??
@@ -494,40 +519,54 @@ function linkLabel(label: string): string {
                                     </p>
                                     <p
                                         v-if="row.sponsorIndustry"
-                                        class="text-[11px] text-gray-500"
+                                        class="truncate text-[11px] text-gray-500"
+                                        :title="row.sponsorIndustry"
                                     >
                                         {{ row.sponsorIndustry }}
                                     </p>
                                 </div>
                             </div>
                         </td>
-                        <td class="px-3 py-3">
+                        <td class="px-2.5 py-3">
                             <p
-                                class="max-w-[220px] truncate font-medium text-sm-navy"
+                                class="truncate font-medium text-sm-navy"
+                                :title="row.title"
                             >
                                 {{ row.title }}
                             </p>
-                            <p class="text-[11px] text-gray-500">
-                                {{ formatRupiah(row.budgetMin) }} –
-                                {{ formatRupiah(row.budgetMax) }}
+                            <p
+                                class="truncate text-[11px] text-gray-500"
+                                :title="
+                                    formatRupiahRange(
+                                        row.budgetMin,
+                                        row.budgetMax,
+                                    )
+                                "
+                            >
+                                {{
+                                    formatRupiahRange(
+                                        row.budgetMin,
+                                        row.budgetMax,
+                                    )
+                                }}
                             </p>
                         </td>
-                        <td class="px-3 py-3 text-gray-600">
+                        <td class="px-2.5 py-3 whitespace-nowrap text-gray-600">
                             {{ formatDate(row.sentAt) }}
                         </td>
-                        <td class="px-3 py-3">
+                        <td class="px-2.5 py-3 whitespace-nowrap">
                             <span
-                                class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium"
+                                class="inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium whitespace-nowrap"
                                 :class="statusStyle[row.status].badge"
                             >
                                 <component
                                     :is="statusStyle[row.status].icon"
-                                    class="size-3"
+                                    class="size-3 shrink-0"
                                 />
                                 {{ row.statusLabel }}
                             </span>
                         </td>
-                        <td class="px-5 py-3 text-right">
+                        <td class="px-4 py-3 text-right whitespace-nowrap">
                             <div class="flex items-center justify-end gap-1">
                                 <button
                                     type="button"
@@ -618,8 +657,12 @@ function linkLabel(label: string): string {
             <article
                 v-for="row in rows"
                 :key="row.id"
-                class="rounded-xl border border-gray-200 p-3"
+                :data-proposal-row-id="row.id"
+                tabindex="0"
+                class="cursor-pointer rounded-xl border border-gray-200 p-3 focus-visible:border-sm-navy focus-visible:outline-none"
                 @click="selectRow(row)"
+                @keydown.enter.prevent="selectRow(row)"
+                @keydown.space.prevent="selectRow(row)"
             >
                 <div class="flex items-start justify-between gap-2">
                     <div class="min-w-0">

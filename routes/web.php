@@ -17,7 +17,6 @@ use App\Http\Controllers\MidtransWebhookController;
 use App\Http\Controllers\NotificationController;
 use App\Http\Controllers\OfferController;
 use App\Http\Controllers\OtpController;
-use App\Http\Controllers\PartnerBookmarkController;
 use App\Http\Controllers\ProposalController;
 use App\Http\Controllers\ProposalEventController;
 use App\Http\Controllers\ReportEvidenceController;
@@ -206,21 +205,6 @@ Route::middleware([
         ->name('offers.respond');
 
     Route::get('/search', [SearchController::class, 'index'])->name('search');
-
-    /*
-    |----------------------------------------------------------------------
-    | Mitra Tersimpan / Bookmark (KF-3.5, Premium untuk menambah baru)
-    |----------------------------------------------------------------------
-    */
-    Route::get('bookmarks', [PartnerBookmarkController::class, 'index'])
-        ->name('bookmarks.index');
-    Route::post('bookmarks', [PartnerBookmarkController::class, 'store'])
-        ->name('bookmarks.store');
-    Route::patch('bookmarks/{bookmark}', [PartnerBookmarkController::class, 'update'])
-        ->name('bookmarks.update');
-    Route::delete('bookmarks/{targetUserId}', [PartnerBookmarkController::class, 'destroy'])
-        ->whereNumber('targetUserId')
-        ->name('bookmarks.destroy');
 
     /*
     |----------------------------------------------------------------------

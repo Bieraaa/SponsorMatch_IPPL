@@ -18,19 +18,18 @@ import {
     Wallet,
     X,
 } from '@lucide/vue';
+import { formatRupiah } from '@/lib/utils';
 import type { ProposalDetail, ProposalStatusKey } from '@/types/proposal';
 
 /**
- * Isi panel detail proposal.
- *
- * Dipakai dua kali: di dalam drawer (mobile) dan di kolom kanan
- * (desktop), supaya markup tidak terduplikasi.
+ * Isi detail proposal yang dirender di dalam dialog modal.
  */
 defineProps<{
     detail: ProposalDetail;
     statusStyle: Record<ProposalStatusKey, string>;
     budgetLabel: string;
     showReport: boolean;
+    hideHeader?: boolean;
 }>();
 
 const emit = defineEmits<{
@@ -70,10 +69,6 @@ function formatDateTime(value: string | null): string {
     });
 }
 
-function formatRupiah(value: number): string {
-    return 'Rp ' + value.toLocaleString('id-ID');
-}
-
 function formatBytes(size: number | null): string {
     if (size === null) {
         return 'Belum tersedia';
@@ -92,9 +87,12 @@ function formatBytes(size: number | null): string {
 </script>
 
 <template>
-    <div class="p-5">
-        <!-- Header -->
-        <header class="flex items-start justify-between gap-3">
+    <div :class="hideHeader ? 'p-6' : 'p-5'">
+        <!-- Header (disembunyikan saat dipakai di dalam DialogHeader) -->
+        <header
+            v-if="!hideHeader"
+            class="flex items-start justify-between gap-3"
+        >
             <div class="min-w-0">
                 <h2 class="text-[15px] font-semibold text-sm-navy">
                     Detail Proposal
@@ -133,7 +131,7 @@ function formatBytes(size: number | null): string {
         </header>
 
         <!-- Informasi Event -->
-        <section class="mt-5">
+        <section :class="hideHeader ? '' : 'mt-5'">
             <h3
                 class="flex items-center gap-1.5 text-[13px] font-semibold text-sm-navy"
             >

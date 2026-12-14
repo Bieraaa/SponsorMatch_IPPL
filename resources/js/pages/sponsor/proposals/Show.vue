@@ -15,7 +15,12 @@ import {
     X,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
-import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
+import {
+    formatRupiah,
+    formatRupiahInput,
+    formatRupiahRange,
+    rupiahInputDigits,
+} from '@/lib/utils';
 import PageShell from '@/components/layout/PageShell.vue';
 import {
     dokumen,
@@ -132,14 +137,6 @@ const isFinal = computed(() =>
         props.tracking.stage,
     ),
 );
-
-function formatRupiah(value: number | null): string {
-    if (value === null) {
-        return '-';
-    }
-
-    return 'Rp ' + value.toLocaleString('id-ID');
-}
 
 function formatDate(value: string | null): string {
     if (!value) {
@@ -459,8 +456,12 @@ const offerStatusStyle: Record<string, string> = {
                         <Wallet class="size-4" /> Anggaran
                     </h2>
                     <p class="mt-2 text-lg font-semibold text-sm-navy">
-                        {{ formatRupiah(proposal.budgetMin) }} –
-                        {{ formatRupiah(proposal.budgetMax) }}
+                        {{
+                            formatRupiahRange(
+                                proposal.budgetMin,
+                                proposal.budgetMax,
+                            )
+                        }}
                     </p>
                 </section>
 

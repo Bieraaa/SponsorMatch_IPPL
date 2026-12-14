@@ -11,6 +11,7 @@ import {
     Wallet,
 } from '@lucide/vue';
 import { computed } from 'vue';
+import { formatRupiahRange } from '@/lib/utils';
 import type { CompanyCampaign } from '@/types/company';
 
 /**
@@ -39,9 +40,6 @@ const emit = defineEmits<{
     end: [campaign: CompanyCampaign];
 }>();
 
-const money = (value: number) =>
-    `Rp ${value.toLocaleString('id-ID', { maximumFractionDigits: 0 })}`;
-
 const formatDate = (value: string | null) =>
     value
         ? new Date(value).toLocaleDateString('id-ID', {
@@ -51,9 +49,8 @@ const formatDate = (value: string | null) =>
           })
         : '-';
 
-const budget = computed(
-    () =>
-        `${money(props.campaign.budget_min)} – ${money(props.campaign.budget_max)}`,
+const budget = computed(() =>
+    formatRupiahRange(props.campaign.budget_min, props.campaign.budget_max),
 );
 
 const period = computed(

@@ -2,7 +2,7 @@
 import { Link } from '@inertiajs/vue3';
 import { Building2, Check, Megaphone, Send } from '@lucide/vue';
 import { computed } from 'vue';
-import BookmarkButton from '@/components/bookmarks/BookmarkButton.vue';
+import { formatRupiahRange } from '@/lib/utils';
 import type { RecommendationItem } from '@/types/recommendation';
 
 const props = defineProps<{
@@ -32,19 +32,12 @@ const scoreTone = computed(() => {
     return 'bg-red-100 text-sm-red';
 });
 
-const funding = computed(() => {
-    const min = props.recommendation.funding_min;
-    const max = props.recommendation.funding_max;
-
-    if (min === null && max === null) {
-        return 'Belum ditentukan';
-    }
-
-    const format = (value: number | null) =>
-        value === null ? '-' : `Rp ${value.toLocaleString('id-ID')}`;
-
-    return `${format(min)} – ${format(max)}`;
-});
+const funding = computed(() =>
+    formatRupiahRange(
+        props.recommendation.funding_min,
+        props.recommendation.funding_max,
+    ),
+);
 
 const description = computed(
     () =>
@@ -238,11 +231,6 @@ const description = computed(
         </p>
 
         <div class="mt-4 flex items-center gap-2">
-            <BookmarkButton
-                :target-user-id="recommendation.company_id"
-                :bookmarked="recommendation.is_bookmarked"
-                compact
-            />
             <Link
                 :href="recommendation.company_url"
                 class="inline-flex h-9 flex-1 items-center justify-center rounded-lg border border-gray-200 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"

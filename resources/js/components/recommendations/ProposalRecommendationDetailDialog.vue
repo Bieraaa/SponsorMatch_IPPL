@@ -13,7 +13,11 @@ import {
 } from '@lucide/vue';
 import { computed, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
-import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
+import {
+    formatRupiahInput,
+    formatRupiahRange,
+    rupiahInputDigits,
+} from '@/lib/utils';
 import {
     Dialog,
     DialogContent,
@@ -121,11 +125,7 @@ const budget = computed(() => {
         return '-';
     }
 
-    const format = (value: number) => `Rp ${value.toLocaleString('id-ID')}`;
-
-    return item.value.budget_min === item.value.budget_max
-        ? format(item.value.budget_min)
-        : `${format(item.value.budget_min)} – ${format(item.value.budget_max)}`;
+    return formatRupiahRange(item.value.budget_min, item.value.budget_max);
 });
 
 const canConfirm = computed(() => item.value?.can_confirm === true);

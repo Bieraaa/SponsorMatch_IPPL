@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Models\Campaign;
 use App\Models\Kategori;
-use App\Models\PartnerBookmark;
 use App\Models\Proposal;
 use App\Models\SavedFilter;
 use App\Models\SponsorMatch;
@@ -102,7 +101,7 @@ class SponsorRecommendationController extends Controller
             );
         }
 
-        $allItems = $proposal !== null ? $this->buildItems($proposal, $user) : collect();
+        $allItems = $proposal !== null ? $this->buildItems($proposal) : collect();
         $filteredItems = $activeFilters !== []
             ? $this->savedFilters->applyToEoRecommendations($allItems, $activeFilters)
             : $allItems;
@@ -197,7 +196,7 @@ class SponsorRecommendationController extends Controller
      *
      * @return Collection<int, array<string, mixed>>
      */
-    private function buildItems(Proposal $proposal, User $eo): Collection
+    private function buildItems(Proposal $proposal): Collection
     {
         $matches = SponsorMatch::query()
             ->where('direction', SponsorMatch::DIRECTION_EO_TO_COMPANY)
@@ -250,15 +249,8 @@ class SponsorRecommendationController extends Controller
             ->map(fn ($id) => (int) $id)
             ->all();
 
-        $bookmarkedIds = PartnerBookmark::query()
-            ->where('user_id', $eo->id)
-            ->whereIn('target_user_id', $companies->keys()->all())
-            ->pluck('target_user_id')
-            ->map(fn ($id) => (int) $id)
-            ->all();
-
         return $matches
-            ->map(function (SponsorMatch $match) use ($proposal, $companies, $campaigns, $sentTo, $bookmarkedIds, $aiRanking): ?array {
+            ->map(function (SponsorMatch $match) use ($proposal, $companies, $campaigns, $sentTo, $aiRanking): ?array {
                 $company = $companies->get((int) $match->company_user_id);
 
                 if (! $company || ! $company->companyProfile) {
@@ -318,7 +310,6 @@ class SponsorRecommendationController extends Controller
                     'level' => $this->scoring->level((int) $match->score),
                     'ai_used' => $aiRanking && $match->hasUsableAiResult(),
                     'ai_label' => ($aiRanking && $match->hasUsableAiResult()) ? 'analisis AI, belum diverifikasi' : null,
-                    'is_bookmarked' => in_array((int) $company->id, $bookmarkedIds, true),
                     'data_less' => $explanation['data_less'],
                     'source' => $source,
                     'source_label' => $source === 'campaign'
