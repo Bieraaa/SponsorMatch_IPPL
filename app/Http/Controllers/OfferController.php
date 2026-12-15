@@ -58,12 +58,13 @@ class OfferController extends Controller
             ->whereHas('tracking', fn (Builder $query) => $this->scopeForUser($query, $user))
             ->with([
                 'tracking.proposal.kategori',
-                'tracking.proposal.user',
+                'tracking.proposal.user.eoProfile',
                 'tracking.proposal.events',
                 'events',
                 'tracking.company.companyProfile',
                 'tracking.campaign',
                 'fromUser.companyProfile',
+                'fromUser.eoProfile',
             ])
             ->orderByDesc('createdAt')
             ->orderByDesc('idOffer')
@@ -300,12 +301,33 @@ class OfferController extends Controller
         }
 
         $company = $tracking->company;
-        $companyName = $company?->companyProfile?->companyName
-            ?? $company?->name
-            ?? 'Perusahaan';
+        $companyProfile = $company?->companyProfile;
+        $companyName = $companyProfile?->companyName
+            ?: ($company?->name ?? 'Perusahaan');
+
+        $eo = $proposal->user;
+        $eoProfile = $eo?->eoProfile;
+        $eoName = $eoProfile?->eo_name
+            ?: ($eo?->name ?? 'Event Organizer');
 
         $fromMe = (int) $offer->from_user_id === (int) $user->id;
         $viewerIsCompany = (int) $tracking->company_user_id === (int) $user->id;
+
+        $counterpartId = $viewerIsCompany ? (int) $eo?->id : (int) $company?->id;
+        $counterpartName = $viewerIsCompany ? $eoName : $companyName;
+        $counterpartAvatar = $viewerIsCompany ? $eo?->avatar : $companyProfile?->logoUrl();
+        $counterpartUrl = $viewerIsCompany
+            ? ($eo !== null ? route('accounts.show', $eo->id) : null)
+            : ($company !== null ? route('companies.show', $company->id) : null);
+        $counterpartRoleLabel = $viewerIsCompany ? 'Event Organizer' : 'Perusahaan';
+
+        $senderIsCompany = (int) $offer->from_user_id === (int) $tracking->company_user_id;
+        $senderName = $senderIsCompany ? $companyName : $eoName;
+        $senderRoleLabel = $senderIsCompany ? 'Perusahaan' : 'Event Organizer';
+        $senderAvatar = $senderIsCompany ? $companyProfile?->logoUrl() : $eo?->avatar;
+        $senderUrl = $senderIsCompany
+            ? ($company !== null ? route('companies.show', $company->id) : null)
+            : ($eo !== null ? route('accounts.show', $eo->id) : null);
 
         $canRespond = ! $fromMe
             && $offer->status === 'pending'
@@ -340,19 +362,23 @@ class OfferController extends Controller
                 'category' => $proposal->kategori?->name,
                 'location' => $proposal->location,
                 'period' => $this->formatProposalPeriod($proposal),
-                'owner_name' => $proposal->user !== null ? $proposal->user->name : 'Event Organizer',
+                'owner_name' => $eoName,
                 'ended' => $proposalEnded,
                 'url' => $proposalUrl,
             ],
             'company_name' => $companyName,
-            'counterpart_name' => $viewerIsCompany
-                ? ($proposal->user?->name ?? 'Event Organizer')
-                : $companyName,
+            'counterpart_id' => $counterpartId,
+            'counterpart_name' => $counterpartName,
+            'counterpart_avatar' => $counterpartAvatar,
+            'counterpart_url' => $counterpartUrl,
+            'counterpart_role_label' => $counterpartRoleLabel,
+            'sender_name' => $senderName,
+            'sender_role_label' => $senderRoleLabel,
+            'sender_avatar' => $senderAvatar,
+            'sender_url' => $senderUrl,
             'sender_label' => $fromMe
                 ? 'Anda'
-                : ($viewerIsCompany
-                    ? ($proposal->user?->name ?? 'Event Organizer')
-                    : $companyName),
+                : $counterpartName,
             'campaign_title' => $tracking->campaign?->title,
             'deal' => in_array($tracking->stage, ['deal', 'waiting_report', 'done'], true),
             'is_completed' => $isCompleted,

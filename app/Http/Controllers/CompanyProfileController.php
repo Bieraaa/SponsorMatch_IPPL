@@ -18,6 +18,7 @@ use App\Services\CampaignInsightService;
 use App\Services\CompanyPresenter;
 use App\Services\ReportService;
 use App\Services\SubscriptionService;
+use App\Services\VerificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response as HttpResponse;
@@ -111,6 +112,7 @@ class CompanyProfileController extends Controller
             ->all();
 
         $viewer = $request->user();
+        $isSelf = $viewer !== null && (int) $viewer->id === (int) $companyUser->id;
         $reviewTrackingId = $this->reviewableTrackingId($viewer, $companyUser);
 
         $companyName = $profile?->companyName ?? $companyUser->name;
@@ -120,6 +122,15 @@ class CompanyProfileController extends Controller
             ->filter()
             ->values()
             ->all();
+
+        $hasInteraction = $viewer !== null
+            && ! $isSelf
+            && $viewer->isEventOrganizer()
+            && TrackingPipeline::query()
+                ->where('company_user_id', $companyUser->id)
+                ->whereHas('proposal', fn ($p) => $p->where('idUser', $viewer->id))
+                ->exists();
+        $canViewContact = $isSelf || ($viewer?->isAdmin() ?? false) || $hasInteraction;
 
         return Inertia::render('companies/Show', [
             'company' => [
@@ -149,14 +160,20 @@ class CompanyProfileController extends Controller
                 'rating' => $rating,
                 'review_count' => $reviewCount,
                 'rating_breakdown' => $summary['breakdown'],
-                'contact_email' => $companyUser->email,
-                'contact_phone' => $companyUser->nomor_telepon,
-                'email' => $companyUser->email,
-                'is_self' => (int) $viewer?->id === (int) $companyUser->id,
+                'can_view_contact' => $canViewContact,
+                'contact_email' => $canViewContact ? $companyUser->email : null,
+                'contact_phone' => $canViewContact ? $companyUser->nomor_telepon : null,
+                'email' => $canViewContact ? $companyUser->email : null,
+                'is_self' => $isSelf,
                 'can_review' => $reviewTrackingId !== null,
                 'review_tracking_id' => $reviewTrackingId,
-                'can_report' => $viewer !== null && (int) $viewer->id !== (int) $companyUser->id,
+                'can_report' => $viewer !== null && ! $isSelf,
             ],
+            // Kebutuhan registrasi & verifikasi perusahaan HANYA dikirim saat
+            // pemilik akun membuka profilnya sendiri. Untuk user lain: null.
+            'ownerVerification' => $isSelf
+                ? app(VerificationService::class)->ownerCompanyVerificationSummary($companyUser)
+                : null,
             'campaigns' => $campaigns,
             'reviews' => $reviews,
             'proposals' => $viewer?->isEventOrganizer()

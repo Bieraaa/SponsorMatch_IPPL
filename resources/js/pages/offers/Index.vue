@@ -66,7 +66,15 @@ type OfferItem = {
         url: string;
     };
     company_name: string;
+    counterpart_id?: number;
     counterpart_name: string;
+    counterpart_avatar?: string | null;
+    counterpart_url?: string | null;
+    counterpart_role_label?: string;
+    sender_name?: string;
+    sender_role_label?: string;
+    sender_avatar?: string | null;
+    sender_url?: string | null;
     sender_label: string;
     campaign_title: string | null;
     deal: boolean;
@@ -398,13 +406,13 @@ function submit(): void {
                 >
                     <!-- Konteks proposal (serupa tampilan Riwayat Kolaborasi) -->
                     <div
-                        class="mb-4 flex flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-start sm:justify-between"
+                        class="flex flex-col gap-3 border-b border-gray-100 pb-4 lg:flex-row lg:items-start lg:justify-between"
                     >
                         <div class="min-w-0">
                             <div class="flex flex-wrap items-center gap-2">
                                 <Link
                                     :href="offer.proposal.url"
-                                    class="text-base font-semibold text-sm-navy transition-colors hover:text-sm-red"
+                                    class="text-lg font-semibold text-sm-navy transition-colors hover:text-sm-red"
                                 >
                                     {{ offer.proposal.title }}
                                 </Link>
@@ -422,19 +430,11 @@ function submit(): void {
                                 </span>
                             </div>
                             <p class="mt-1 text-xs text-sm-card/65">
-                                <template v-if="role === 'company'">
-                                    Proposal oleh
-                                    <span class="font-medium text-sm-navy">{{
-                                        offer.proposal.owner_name ??
-                                        offer.counterpart_name
-                                    }}</span>
-                                </template>
-                                <template v-else>
-                                    Penawaran untuk proposal Anda · Mitra:
-                                    <span class="font-medium text-sm-navy">{{
-                                        offer.company_name
-                                    }}</span>
-                                </template>
+                                Event berdasarkan proposal ·
+                                {{
+                                    offer.proposal.owner_name ??
+                                    offer.counterpart_name
+                                }}
                             </p>
                             <div
                                 class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-sm-card/65"
@@ -473,103 +473,204 @@ function submit(): void {
                             </div>
                         </div>
 
-                        <div class="shrink-0 text-left sm:text-right">
-                            <p
-                                class="flex items-center gap-1 text-[11px] font-semibold text-sm-card/60 sm:justify-end"
+                        <div class="flex shrink-0 flex-wrap gap-2">
+                            <Link
+                                :href="offer.proposal.url"
+                                class="inline-flex h-9 items-center justify-center rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
                             >
-                                <Wallet class="h-3.5 w-3.5" />
-                                {{ offer.support_type }}
-                            </p>
-                            <p class="mt-1 text-xl font-bold text-sm-navy">
-                                {{ formatRupiah(offer.amount) }}
-                            </p>
-                            <p class="mt-1 text-[11px] text-sm-card/60">
-                                Dari {{ offer.sender_label }} ·
-                                {{ formatDate(offer.created_at) }}
-                            </p>
+                                Detail Proposal
+                            </Link>
                         </div>
                     </div>
 
-                    <p
-                        v-if="offer.description"
-                        class="mt-4 rounded-xl bg-gray-50 px-4 py-3 text-sm leading-relaxed text-sm-card/85"
-                    >
-                        {{ offer.description }}
-                    </p>
-
-                    <div v-if="offer.benefits" class="mt-3">
-                        <p class="text-[11px] font-semibold text-sm-card">
-                            Benefit yang ditawarkan
-                        </p>
-                        <p class="mt-1 text-xs leading-relaxed text-sm-card/75">
-                            {{ offer.benefits }}
-                        </p>
-                    </div>
-
-                    <div v-if="offer.events.length > 0" class="mt-3">
-                        <p class="text-[11px] font-semibold text-sm-card">
-                            Rangkaian yang ditawarkan
-                        </p>
-                        <div class="mt-1 flex flex-wrap gap-1.5">
-                            <span
-                                v-for="event in offer.events"
-                                :key="event.id"
-                                class="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700"
-                            >
-                                {{ event.title }}
-                            </span>
-                        </div>
-                    </div>
-
-                    <p
-                        v-if="offer.reject_reason"
-                        class="mt-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-xs text-sm-red"
-                    >
-                        Alasan penolakan: {{ offer.reject_reason }}
-                    </p>
-
-                    <div
-                        class="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4"
-                    >
-                        <template v-if="offer.can_respond">
-                            <button
-                                type="button"
-                                class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
-                                @click="openRespond(offer, 'accept')"
-                            >
-                                <Check class="h-3.5 w-3.5" />
-                                Setujui
-                            </button>
-                            <button
-                                type="button"
-                                class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-100"
-                                @click="openRespond(offer, 'counter')"
-                            >
-                                <RotateCcw class="h-3.5 w-3.5" />
-                                Penawaran Balik
-                            </button>
-                            <button
-                                type="button"
-                                class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 px-4 text-xs font-semibold text-sm-red transition-colors hover:bg-red-50"
-                                @click="openRespond(offer, 'reject')"
-                            >
-                                <X class="h-3.5 w-3.5" />
-                                Tolak
-                            </button>
-                        </template>
-                        <p
-                            v-else
-                            class="flex items-center gap-1.5 text-xs text-sm-card/60"
+                    <!-- Blok akun mitra & pengirim penawaran (serupa sub-kartu Riwayat Kolaborasi) -->
+                    <div class="mt-4 rounded-xl border border-gray-200 p-4">
+                        <div
+                            class="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between"
                         >
-                            <Building2 class="h-3.5 w-3.5" />
-                            {{
-                                offer.from_me
-                                    ? `Menunggu respons ${offer.counterpart_name}.`
-                                    : offer.deal
-                                      ? 'Negosiasi sudah mencapai kesepakatan.'
-                                      : 'Penawaran ini sudah diproses.'
-                            }}
+                            <div class="flex min-w-0 items-start gap-3">
+                                <span
+                                    class="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-sm-navy text-sm font-semibold text-white"
+                                >
+                                    <img
+                                        v-if="offer.counterpart_avatar"
+                                        :src="offer.counterpart_avatar"
+                                        :alt="offer.counterpart_name"
+                                        class="h-full w-full object-cover"
+                                    />
+                                    <template v-else>{{
+                                        offer.counterpart_name
+                                            .charAt(0)
+                                            .toUpperCase()
+                                    }}</template>
+                                </span>
+                                <div class="min-w-0">
+                                    <div
+                                        class="flex flex-wrap items-center gap-2"
+                                    >
+                                        <Link
+                                            v-if="offer.counterpart_url"
+                                            :href="offer.counterpart_url"
+                                            class="truncate text-sm font-semibold text-sm-navy hover:underline"
+                                        >
+                                            {{ offer.counterpart_name }}
+                                        </Link>
+                                        <span
+                                            v-else
+                                            class="truncate text-sm font-semibold text-sm-navy"
+                                        >
+                                            {{ offer.counterpart_name }}
+                                        </span>
+                                        <span
+                                            v-if="offer.counterpart_role_label"
+                                            class="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-sm-card/75"
+                                        >
+                                            {{ offer.counterpart_role_label }}
+                                        </span>
+                                    </div>
+                                    <p class="mt-1 text-[11px] text-sm-card/65">
+                                        {{ offer.support_type }} ·
+                                        {{ formatRupiah(offer.amount) }}
+                                    </p>
+                                    <div
+                                        class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500"
+                                    >
+                                        <span>Penawaran oleh</span>
+                                        <Link
+                                            v-if="offer.sender_url"
+                                            :href="offer.sender_url"
+                                            class="font-semibold text-sm-navy hover:underline"
+                                        >
+                                            {{
+                                                offer.sender_name ??
+                                                offer.sender_label
+                                            }}
+                                        </Link>
+                                        <span
+                                            v-else
+                                            class="font-semibold text-sm-navy"
+                                        >
+                                            {{
+                                                offer.sender_name ??
+                                                offer.sender_label
+                                            }}
+                                        </span>
+                                        <span
+                                            v-if="offer.sender_role_label"
+                                            class="text-gray-400"
+                                        >
+                                            ({{ offer.sender_role_label }})
+                                        </span>
+                                        <span
+                                            v-if="offer.from_me"
+                                            class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600"
+                                        >
+                                            Anda
+                                        </span>
+                                        <span>·</span>
+                                        <span>{{
+                                            formatDate(offer.created_at)
+                                        }}</span>
+                                    </div>
+                                </div>
+                            </div>
+
+                            <div class="shrink-0 text-left sm:text-right">
+                                <p
+                                    class="flex items-center gap-1 text-[11px] font-semibold text-sm-card/60 sm:justify-end"
+                                >
+                                    <Wallet class="h-3.5 w-3.5" />
+                                    {{ offer.support_type }}
+                                </p>
+                                <p class="mt-1 text-lg font-bold text-sm-navy">
+                                    {{ formatRupiah(offer.amount) }}
+                                </p>
+                            </div>
+                        </div>
+
+                        <p
+                            v-if="offer.description"
+                            class="mt-4 rounded-xl bg-gray-50 px-4 py-3 text-sm leading-relaxed text-sm-card/85"
+                        >
+                            {{ offer.description }}
                         </p>
+
+                        <div v-if="offer.benefits" class="mt-3">
+                            <p class="text-[11px] font-semibold text-sm-card">
+                                Benefit yang ditawarkan
+                            </p>
+                            <p
+                                class="mt-1 text-xs leading-relaxed text-sm-card/75"
+                            >
+                                {{ offer.benefits }}
+                            </p>
+                        </div>
+
+                        <div v-if="offer.events.length > 0" class="mt-3">
+                            <p class="text-[11px] font-semibold text-sm-card">
+                                Rangkaian yang ditawarkan
+                            </p>
+                            <div class="mt-1 flex flex-wrap gap-1.5">
+                                <span
+                                    v-for="event in offer.events"
+                                    :key="event.id"
+                                    class="rounded-full bg-blue-50 px-2 py-0.5 text-[10px] font-medium text-blue-700"
+                                >
+                                    {{ event.title }}
+                                </span>
+                            </div>
+                        </div>
+
+                        <p
+                            v-if="offer.reject_reason"
+                            class="mt-3 rounded-lg border border-red-100 bg-red-50 px-3 py-2 text-xs text-sm-red"
+                        >
+                            Alasan penolakan: {{ offer.reject_reason }}
+                        </p>
+
+                        <div
+                            class="mt-4 flex flex-wrap items-center gap-2 border-t border-gray-100 pt-4"
+                        >
+                            <template v-if="offer.can_respond">
+                                <button
+                                    type="button"
+                                    class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                                    @click="openRespond(offer, 'accept')"
+                                >
+                                    <Check class="h-3.5 w-3.5" />
+                                    Setujui
+                                </button>
+                                <button
+                                    type="button"
+                                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-amber-300 bg-amber-50 px-4 text-xs font-semibold text-amber-700 transition-colors hover:bg-amber-100"
+                                    @click="openRespond(offer, 'counter')"
+                                >
+                                    <RotateCcw class="h-3.5 w-3.5" />
+                                    Penawaran Balik
+                                </button>
+                                <button
+                                    type="button"
+                                    class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-red-200 px-4 text-xs font-semibold text-sm-red transition-colors hover:bg-red-50"
+                                    @click="openRespond(offer, 'reject')"
+                                >
+                                    <X class="h-3.5 w-3.5" />
+                                    Tolak
+                                </button>
+                            </template>
+                            <p
+                                v-else
+                                class="flex items-center gap-1.5 text-xs text-sm-card/60"
+                            >
+                                <Building2 class="h-3.5 w-3.5" />
+                                {{
+                                    offer.from_me
+                                        ? `Menunggu respons ${offer.counterpart_name}.`
+                                        : offer.deal
+                                          ? 'Negosiasi sudah mencapai kesepakatan.'
+                                          : 'Penawaran ini sudah diproses.'
+                                }}
+                            </p>
+                        </div>
                     </div>
                 </article>
             </div>
@@ -584,8 +685,11 @@ function submit(): void {
                     </DialogTitle>
                     <DialogDescription class="text-xs text-sm-card/70">
                         <template v-if="activeOffer">
-                            {{ activeOffer.company_name }} ·
-                            {{ formatRupiah(activeOffer.amount) }} ·
+                            Mitra:
+                            <strong class="text-sm-navy">{{
+                                activeOffer.counterpart_name
+                            }}</strong>
+                            · {{ formatRupiah(activeOffer.amount) }} ·
                             {{ activeOffer.proposal.title }}
                         </template>
                     </DialogDescription>

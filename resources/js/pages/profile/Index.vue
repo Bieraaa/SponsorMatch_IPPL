@@ -11,6 +11,9 @@ import {
 } from '@lucide/vue';
 import { computed, onBeforeUnmount, ref } from 'vue';
 import CompanyProfileForm from '@/components/company/CompanyProfileForm.vue';
+import CompanyVerificationSummaryCard, {
+    type OwnerCompanyVerification,
+} from '@/components/company/CompanyVerificationSummaryCard.vue';
 import DeleteUser from '@/components/DeleteUser.vue';
 import InputError from '@/components/InputError.vue';
 import RatingBreakdown from '@/components/RatingBreakdown.vue';
@@ -86,6 +89,8 @@ const props = withDefaults(
             label: string | null;
             is_verified: boolean;
         };
+        /** Ringkasan data registrasi & verifikasi khusus pemilik akun perusahaan. */
+        companyVerification?: OwnerCompanyVerification | null;
     }>(),
     {
         mustVerifyEmail: false,
@@ -96,6 +101,7 @@ const props = withDefaults(
             label: null,
             is_verified: false,
         }),
+        companyVerification: null,
         companyProfile: null,
         companyCategories: () => [],
         companyLogoConfig: null,
@@ -350,9 +356,9 @@ const inputClass =
                 </p>
             </header>
 
-            <!-- Status verifikasi identitas -->
+            <!-- Status verifikasi identitas (non-perusahaan; perusahaan melihat kartu lengkap di bawah Profil Perusahaan) -->
             <div
-                v-if="!verificationStatus.is_verified"
+                v-if="!companyVerification && !verificationStatus.is_verified"
                 class="mb-5 flex flex-col gap-2 rounded-xl border border-sm-navy/15 bg-white px-4 py-3 text-sm text-sm-navy sm:flex-row sm:items-center sm:justify-between"
             >
                 <p class="flex items-start gap-2">
@@ -738,6 +744,15 @@ const inputClass =
                 :categories="companyCategories"
                 :logo-config="companyLogoConfig"
                 :identity-locked="identityLocked"
+            />
+
+            <!-- ===================== Kebutuhan Registrasi & Verifikasi (khusus pemilik perusahaan) ===================== -->
+            <CompanyVerificationSummaryCard
+                v-if="companyVerification"
+                id="verifikasi-perusahaan"
+                class="mt-6"
+                :verification="companyVerification"
+                :editable="true"
             />
 
             <!-- ===================== Rating & Ulasan ===================== -->

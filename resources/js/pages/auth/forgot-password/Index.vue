@@ -1,20 +1,10 @@
 <script setup lang="ts">
-import { Form, Head } from '@inertiajs/vue3';
+import { Form, Head, Link } from '@inertiajs/vue3';
+import { ArrowLeft } from '@lucide/vue';
 import InputError from '@/components/InputError.vue';
-import TextLink from '@/components/TextLink.vue';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Spinner } from '@/components/ui/spinner';
 import { login } from '@/routes';
 import { email } from '@/routes/password';
-
-defineOptions({
-    layout: {
-        title: 'Forgot password',
-        description: 'Enter your email to receive a password reset link',
-    },
-});
 
 defineProps<{
     status?: string;
@@ -22,45 +12,79 @@ defineProps<{
 </script>
 
 <template>
-    <Head title="Forgot password" />
+    <Head title="Lupa Password" />
 
     <div
-        v-if="status"
-        class="mb-4 text-center text-sm font-medium text-green-600"
+        class="flex min-h-svh items-center justify-center bg-sm-navy px-4 py-10"
     >
-        {{ status }}
-    </div>
-
-    <div class="space-y-6">
-        <Form v-bind="email.form()" v-slot="{ errors, processing }">
-            <div class="grid gap-2">
-                <Label for="email">Email address</Label>
-                <Input
-                    id="email"
-                    type="email"
-                    name="email"
-                    autocomplete="off"
-                    v-focus
-                    placeholder="email@example.com"
+        <div class="w-full max-w-lg rounded-2xl bg-white p-7 shadow-xl sm:p-9">
+            <div class="text-center">
+                <img
+                    src="/assets/logo.png"
+                    alt="SponsorMatch"
+                    class="mx-auto h-10 w-auto"
                 />
-                <InputError :message="errors.email" />
+                <h1 class="mt-6 text-2xl font-bold text-sm-navy sm:text-3xl">
+                    Lupa Password?
+                </h1>
+                <p class="mt-2 text-sm leading-relaxed text-sm-card/75">
+                    Masukkan email akun kamu untuk menerima tautan pengaturan
+                    ulang kata sandi.
+                </p>
             </div>
 
-            <div class="my-6 flex items-center justify-start">
-                <Button
-                    class="w-full"
+            <div
+                v-if="status"
+                class="mt-5 rounded-xl border border-emerald-200 bg-emerald-50 px-4 py-3 text-center text-sm font-medium text-emerald-700"
+            >
+                {{ status }}
+            </div>
+
+            <Form
+                v-bind="email.form()"
+                v-slot="{ errors, processing }"
+                class="mt-6 space-y-5"
+            >
+                <div>
+                    <label
+                        for="email"
+                        class="block text-xs font-semibold text-sm-navy uppercase"
+                    >
+                        Alamat Email
+                    </label>
+                    <input
+                        id="email"
+                        type="email"
+                        name="email"
+                        autocomplete="email"
+                        required
+                        v-focus
+                        placeholder="nama@domain.com"
+                        class="mt-1.5 h-12 w-full rounded-xl border border-gray-300 bg-white px-4 text-sm text-sm-navy outline-none focus:border-sm-red"
+                    />
+                    <InputError :message="errors.email" class="mt-1.5" />
+                </div>
+
+                <button
+                    type="submit"
                     :disabled="processing"
                     data-test="email-password-reset-link-button"
+                    class="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-sm-red text-sm font-semibold text-white transition-colors hover:bg-sm-red-dark disabled:opacity-70"
                 >
-                    <Spinner v-if="processing" />
-                    Email password reset link
-                </Button>
-            </div>
-        </Form>
+                    <Spinner v-if="processing" class="h-4 w-4" />
+                    Kirim Tautan Reset Password
+                </button>
+            </Form>
 
-        <div class="space-x-1 text-center text-sm text-muted-foreground">
-            <span>Or, return to</span>
-            <TextLink :href="login()">log in</TextLink>
+            <div class="mt-6 text-center">
+                <Link
+                    :href="login()"
+                    class="inline-flex items-center gap-1.5 text-sm font-semibold text-sm-navy transition-colors hover:text-sm-red"
+                >
+                    <ArrowLeft class="size-4" />
+                    Kembali ke halaman masuk
+                </Link>
+            </div>
         </div>
     </div>
 </template>

@@ -93,7 +93,7 @@ class ProposalController extends Controller
         $this->authorizeTracking($tracking, $user->id);
 
         $tracking->load([
-            'proposal.user',
+            'proposal.user.eoProfile',
             'proposal.kategori',
             'proposal.events',
             'offers' => fn ($query) => $query->with('events')->orderByDesc('createdAt'),
@@ -101,8 +101,11 @@ class ProposalController extends Controller
             'supportConfirmation',
             'campaign',
         ]);
+        $user->loadMissing('companyProfile');
 
         $proposal = $tracking->proposal;
+        $eoName = $proposal->user?->eoProfile?->eo_name ?: ($proposal->user?->name ?? 'Event Organizer');
+        $companyName = $user->companyProfile?->companyName ?: $user->name;
         $support = $tracking->supportConfirmation;
         $proofConfig = config('sponsormatch.support_proof');
 
@@ -135,7 +138,7 @@ class ProposalController extends Controller
                 'startDate' => $proposal->start_date?->toDateString(),
                 'endDate' => $proposal->end_date?->toDateString(),
                 'kategori' => $proposal->kategori?->name,
-                'eoName' => $proposal->user?->name,
+                'eoName' => $eoName,
                 'documentAvailable' => $this->documentExists($proposal),
             ],
             'campaignTitle' => $tracking->campaign?->title,
@@ -168,18 +171,24 @@ class ProposalController extends Controller
                 'max_kb' => (int) ($proofConfig['max_kb'] ?? 5120),
                 'extensions' => $proofConfig['extensions'] ?? ['pdf', 'jpg', 'jpeg', 'png'],
             ],
-            'offers' => $tracking->offers->map(fn (Offer $offer) => [
-                'id' => $offer->idOffer,
-                'fromSponsor' => (int) $offer->from_user_id === (int) $user->id,
-                'supportType' => $offer->support_type,
-                'amount' => $offer->amount === null ? null : (int) $offer->amount,
-                'status' => $offer->status,
-                'statusLabel' => $this->offerLabel($offer->status),
-                'message' => $offer->description,
-                'eventIds' => $this->offerEvents->idsFor($offer),
-                'events' => $this->offerEvents->targets($offer),
-                'createdAt' => $offer->createdAt?->toIso8601String(),
-            ])->values(),
+            'offers' => $tracking->offers->map(function (Offer $offer) use ($user, $companyName, $eoName): array {
+                $fromSponsor = (int) $offer->from_user_id === (int) $user->id;
+
+                return [
+                    'id' => $offer->idOffer,
+                    'fromSponsor' => $fromSponsor,
+                    'senderName' => $fromSponsor ? $companyName : $eoName,
+                    'senderRole' => $fromSponsor ? 'Perusahaan' : 'Event Organizer',
+                    'supportType' => $offer->support_type,
+                    'amount' => $offer->amount === null ? null : (int) $offer->amount,
+                    'status' => $offer->status,
+                    'statusLabel' => $this->offerLabel($offer->status),
+                    'message' => $offer->description,
+                    'eventIds' => $this->offerEvents->idsFor($offer),
+                    'events' => $this->offerEvents->targets($offer),
+                    'createdAt' => $offer->createdAt?->toIso8601String(),
+                ];
+            })->values(),
             'usage' => $this->subscriptions->usage($user, 'offer_send'),
         ]);
     }

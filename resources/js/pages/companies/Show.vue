@@ -16,6 +16,9 @@ import CampaignCard from '@/components/company/CampaignCard.vue';
 import CampaignEmptyState from '@/components/company/CampaignEmptyState.vue';
 import CompanyProfileHeader from '@/components/company/CompanyProfileHeader.vue';
 import CompanyProfileTabs from '@/components/company/CompanyProfileTabs.vue';
+import CompanyVerificationSummaryCard, {
+    type OwnerCompanyVerification,
+} from '@/components/company/CompanyVerificationSummaryCard.vue';
 import InputError from '@/components/InputError.vue';
 import RatingBreakdown from '@/components/RatingBreakdown.vue';
 import SendProposalModal from '@/components/recommendations/SendProposalModal.vue';
@@ -50,6 +53,7 @@ type ReviewItem = {
 
 type CompanyDetailWithActions = CompanyDetail & {
     is_self?: boolean;
+    can_view_contact?: boolean;
     can_review?: boolean;
     review_tracking_id?: number | null;
     can_report?: boolean;
@@ -58,6 +62,7 @@ type CompanyDetailWithActions = CompanyDetail & {
 
 const props = defineProps<{
     company: CompanyDetailWithActions;
+    ownerVerification?: OwnerCompanyVerification | null;
     campaigns: CompanyCampaign[];
     proposals: ProposalOption[];
     reviews: ReviewItem[];
@@ -314,17 +319,32 @@ function openSendModal(): void {
                         <div
                             class="mt-2 flex flex-wrap gap-x-6 gap-y-1 text-xs text-sm-card/75"
                         >
-                            <span>
-                                Email: {{ company.contact_email ?? '-' }}
-                            </span>
-                            <span>
-                                Telepon: {{ company.contact_phone ?? '-' }}
+                            <template v-if="company.can_view_contact !== false">
+                                <span>
+                                    Email: {{ company.contact_email ?? '-' }}
+                                </span>
+                                <span>
+                                    Telepon: {{ company.contact_phone ?? '-' }}
+                                </span>
+                            </template>
+                            <span v-else class="text-sm-card/70">
+                                Kontak langsung tersedia setelah ada pengajuan
+                                atau kerja sama.
                             </span>
                             <span class="inline-flex items-center gap-1">
                                 <Globe class="h-3 w-3" />
                                 Website: {{ company.website || '-' }}
                             </span>
                         </div>
+                    </div>
+
+                    <div
+                        v-if="company.is_self && ownerVerification"
+                        class="mt-6"
+                    >
+                        <CompanyVerificationSummaryCard
+                            :verification="ownerVerification"
+                        />
                     </div>
 
                     <div class="mt-6 rounded-xl border border-gray-200 p-4">

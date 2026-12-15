@@ -1,0 +1,763 @@
+<script setup lang="ts">
+import { Link, useForm } from '@inertiajs/vue3';
+import {
+    ArrowRight,
+    CheckCircle2,
+    CircleAlert,
+    Clock,
+    Download,
+    Eye,
+    EyeOff,
+    FileCheck2,
+    FileUp,
+    Lock,
+    RotateCcw,
+    ShieldCheck,
+    Upload,
+    XCircle,
+} from '@lucide/vue';
+import { computed, ref } from 'vue';
+
+export type OwnerVerificationNumber = {
+    type: string;
+    label: string;
+    filled: boolean;
+    value: string | null;
+    masked: string | null;
+    verified: boolean;
+};
+
+export type OwnerVerificationDocument = {
+    type: string;
+    label: string;
+    required: boolean;
+    uploaded: boolean;
+    original_name: string | null;
+    review_status: string | null;
+    review_note: string | null;
+    download_url: string | null;
+};
+
+export type OwnerCompanyVerification = {
+    status: string;
+    status_label: string;
+    is_verified: boolean;
+    is_pending: boolean;
+    is_revision: boolean;
+    is_rejected: boolean;
+    business_form: string | null;
+    business_form_label: string;
+    is_authorized_representative: boolean;
+    numbers: OwnerVerificationNumber[];
+    documents: OwnerVerificationDocument[];
+    submission: {
+        id: number;
+        status: string;
+        version: number;
+        submitted_at: string | null;
+        review_note: string | null;
+        rejection_reason: string | null;
+    } | null;
+    verification_url: string;
+};
+
+const props = withDefaults(
+    defineProps<{
+        verification: OwnerCompanyVerification;
+        /** Tampilkan form unggah langsung (dipakai di /settings/profile pemilik). */
+        editable?: boolean;
+    }>(),
+    {
+        editable: false,
+    },
+);
+
+const revealedNumbers = ref<Record<string, boolean>>({});
+const showChangeForm = ref(false);
+
+function toggleReveal(type: string): void {
+    revealedNumbers.value[type] = !revealedNumbers.value[type];
+}
+
+const businessFormOptions = [
+    { value: 'pt', label: 'PT (Perseroan Terbatas)' },
+    { value: 'cv', label: 'CV (Persekutuan Komanditer)' },
+    { value: 'ud', label: 'UD (Usaha Dagang)' },
+    { value: 'koperasi', label: 'Koperasi' },
+    { value: 'yayasan', label: 'Yayasan' },
+    { value: 'other', label: 'Lainnya' },
+];
+
+const form = useForm({
+    type: (props.verification.is_verified ? 'change' : 'initial') as
+        | 'initial'
+        | 'change',
+    business_form: (props.verification.business_form ?? '').toLowerCase(),
+    is_authorized_representative: Boolean(
+        props.verification.is_authorized_representative,
+    ),
+    numbers: Object.fromEntries(
+        props.verification.numbers.map((item) => [item.type, item.value ?? '']),
+    ) as Record<string, string>,
+    documents: Object.fromEntries(
+        props.verification.documents.map((doc) => [
+            doc.type,
+            null as File | null,
+        ]),
+    ) as Record<string, File | null>,
+});
+
+const selectedFileNames = ref<Record<string, string | null>>({});
+
+const showInlineForm = computed(() => {
+    if (!props.editable || props.verification.is_pending) {
+        return false;
+    }
+
+    if (props.verification.is_verified) {
+        return showChangeForm.value;
+    }
+
+    return true;
+});
+
+const dynamicDocuments = computed(() => {
+    const legalForms = ['pt', 'cv', 'koperasi', 'yayasan'];
+
+    return props.verification.documents.map((doc) => {
+        if (!showInlineForm.value) {
+            return doc;
+        }
+
+        if (doc.type === 'legalitas') {
+            return {
+                ...doc,
+                required: legalForms.includes(form.business_form.toLowerCase()),
+            };
+        }
+
+        if (doc.type === 'surat_kuasa') {
+            return {
+                ...doc,
+                required: !form.is_authorized_representative,
+            };
+        }
+
+        return doc;
+    });
+});
+
+const topLevelError = computed(() => {
+    const errors = form.errors as Record<string, string | undefined>;
+
+    return (
+        errors.verification ??
+        errors.business_form ??
+        errors.is_authorized_representative ??
+        null
+    );
+});
+
+function onFileChange(docType: string, event: Event): void {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0] ?? null;
+    form.documents[docType] = file;
+    selectedFileNames.value[docType] = file?.name ?? null;
+}
+
+function submitVerification(): void {
+    form.type = props.verification.is_verified ? 'change' : 'initial';
+    form.transform((data) => ({
+        ...data,
+        is_authorized_representative: data.is_authorized_representative
+            ? '1'
+            : '0',
+    })).post('/verification', {
+        forceFormData: true,
+        preserveScroll: true,
+    });
+}
+
+const statusTone = computed(() => {
+    if (props.verification.is_verified) {
+        return 'border-emerald-200 bg-emerald-50 text-emerald-700';
+    }
+    if (props.verification.is_pending) {
+        return 'border-blue-200 bg-blue-50 text-blue-700';
+    }
+    if (props.verification.is_revision) {
+        return 'border-amber-200 bg-amber-50 text-amber-800';
+    }
+    if (props.verification.is_rejected) {
+        return 'border-red-200 bg-red-50 text-sm-red';
+    }
+
+    return 'border-gray-200 bg-gray-100 text-gray-700';
+});
+
+const ctaLabel = computed(() => {
+    if (props.verification.is_verified) {
+        return 'Ajukan Perubahan Data';
+    }
+    if (props.verification.is_pending) {
+        return 'Lihat Status Verifikasi';
+    }
+    if (props.verification.is_revision) {
+        return 'Perbaiki & Kirim Ulang';
+    }
+
+    return 'Lengkapi Verifikasi';
+});
+
+function docReviewLabel(status: string | null): string | null {
+    if (!status) {
+        return null;
+    }
+
+    switch (status) {
+        case 'approved':
+            return 'Disetujui';
+        case 'revision':
+            return 'Perlu revisi';
+        case 'rejected':
+            return 'Ditolak';
+        default:
+            return 'Menunggu tinjauan';
+    }
+}
+</script>
+
+<template>
+    <section
+        aria-label="Data registrasi dan verifikasi perusahaan"
+        class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6"
+    >
+        <div
+            class="flex flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-start sm:justify-between"
+        >
+            <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-2">
+                    <h2
+                        class="flex items-center gap-2 text-base font-semibold text-sm-navy"
+                    >
+                        <ShieldCheck
+                            class="size-5 shrink-0 text-sm-red"
+                            aria-hidden="true"
+                        />
+                        Kebutuhan Registrasi &amp; Verifikasi Perusahaan
+                    </h2>
+                    <span
+                        class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
+                    >
+                        <Lock class="size-3 shrink-0" aria-hidden="true" />
+                        Hanya terlihat oleh Anda
+                    </span>
+                </div>
+                <p class="mt-1 text-xs leading-relaxed text-sm-card/70">
+                    Data legalitas, nomor identitas, dan dokumen verifikasi di
+                    bawah bersifat privat dan tidak ditampilkan kepada pengguna
+                    lain.
+                </p>
+            </div>
+
+            <div class="flex flex-wrap items-center gap-2 sm:shrink-0">
+                <span
+                    class="inline-flex items-center gap-1 rounded-full border px-3 py-1 text-xs font-semibold"
+                    :class="statusTone"
+                >
+                    <CheckCircle2
+                        v-if="verification.is_verified"
+                        class="size-3.5"
+                    />
+                    <Clock
+                        v-else-if="verification.is_pending"
+                        class="size-3.5"
+                    />
+                    <RotateCcw
+                        v-else-if="verification.is_revision"
+                        class="size-3.5"
+                    />
+                    <XCircle
+                        v-else-if="verification.is_rejected"
+                        class="size-3.5"
+                    />
+                    <FileCheck2 v-else class="size-3.5" />
+                    {{ verification.status_label }}
+                </span>
+
+                <button
+                    v-if="editable && verification.is_verified"
+                    type="button"
+                    class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                    @click="showChangeForm = !showChangeForm"
+                >
+                    {{
+                        showChangeForm
+                            ? 'Tutup Form Perubahan'
+                            : 'Ajukan Perubahan Data'
+                    }}
+                </button>
+                <Link
+                    v-else-if="!showInlineForm"
+                    :href="verification.verification_url"
+                    class="inline-flex h-9 items-center justify-center gap-1.5 rounded-lg bg-sm-red px-3.5 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark"
+                >
+                    {{ ctaLabel }}
+                    <ArrowRight class="size-3.5" aria-hidden="true" />
+                </Link>
+            </div>
+        </div>
+
+        <div
+            v-if="
+                verification.submission?.review_note ||
+                verification.submission?.rejection_reason
+            "
+            class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+        >
+            <p class="font-semibold">Catatan admin</p>
+            <p class="mt-1 whitespace-pre-line">
+                {{
+                    verification.submission.review_note ||
+                    verification.submission.rejection_reason
+                }}
+            </p>
+        </div>
+
+        <!-- ===================== MODE FORM LANGSUNG (Input NIK/NIB/NPWP + Upload KTP/Dokumen) ===================== -->
+        <form
+            v-if="showInlineForm"
+            class="mt-5 space-y-5"
+            @submit.prevent="submitVerification"
+        >
+            <div
+                v-if="topLevelError"
+                role="alert"
+                class="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-sm-red"
+            >
+                <CircleAlert
+                    class="mt-0.5 size-4 shrink-0"
+                    aria-hidden="true"
+                />
+                <span>{{ topLevelError }}</span>
+            </div>
+
+            <!-- Badan usaha & perwakilan -->
+            <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                <p
+                    class="text-xs font-semibold tracking-wide text-sm-navy uppercase"
+                >
+                    1. Bentuk Badan Usaha &amp; Status Penanggung Jawab
+                </p>
+                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div>
+                        <label
+                            for="profile-business-form"
+                            class="block text-xs font-semibold text-sm-navy"
+                        >
+                            Bentuk badan usaha
+                        </label>
+                        <select
+                            id="profile-business-form"
+                            v-model="form.business_form"
+                            class="mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-sm-navy outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                        >
+                            <option value="">Pilih bentuk badan usaha</option>
+                            <option
+                                v-for="opt in businessFormOptions"
+                                :key="opt.value"
+                                :value="opt.value"
+                            >
+                                {{ opt.label }}
+                            </option>
+                        </select>
+                        <p class="mt-1 text-[11px] text-gray-500">
+                            PT, CV, Koperasi, atau Yayasan wajib melampirkan
+                            akta/legalitas perusahaan.
+                        </p>
+                    </div>
+
+                    <label
+                        class="flex cursor-pointer items-start gap-2.5 rounded-lg border border-gray-200 bg-white p-3"
+                    >
+                        <input
+                            v-model="form.is_authorized_representative"
+                            type="checkbox"
+                            class="mt-0.5 size-4 rounded border-gray-300 text-sm-red focus:ring-sm-red"
+                        />
+                        <span class="text-xs leading-relaxed text-sm-navy">
+                            <span class="font-semibold">
+                                Saya adalah perwakilan berwenang / pemilik sah
+                                perusahaan.
+                            </span>
+                            <span
+                                class="mt-0.5 block text-[11px] text-gray-500"
+                            >
+                                Jika dicentang, surat kuasa tidak wajib. Jika
+                                bukan pemilik/direktur, kosongkan lalu unggah
+                                surat kuasa.
+                            </span>
+                        </span>
+                    </label>
+                </div>
+            </div>
+
+            <!-- Input nomor identitas (NIK, NIB, NPWP) -->
+            <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                <p
+                    class="text-xs font-semibold tracking-wide text-sm-navy uppercase"
+                >
+                    2. Nomor Identitas (Wajib)
+                </p>
+                <div class="mt-3 grid gap-3 sm:grid-cols-3">
+                    <div v-for="item in verification.numbers" :key="item.type">
+                        <label
+                            :for="`profile-num-${item.type}`"
+                            class="block text-xs font-semibold text-sm-navy"
+                        >
+                            {{ item.label }}
+                            <span class="text-sm-red">*</span>
+                        </label>
+                        <input
+                            :id="`profile-num-${item.type}`"
+                            v-model="form.numbers[item.type]"
+                            type="text"
+                            required
+                            class="mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-sm-navy outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                            :placeholder="`Masukkan ${item.type.toUpperCase()}`"
+                        />
+                        <p
+                            v-if="form.errors[`numbers.${item.type}`]"
+                            class="mt-1 text-xs text-sm-red"
+                        >
+                            {{ form.errors[`numbers.${item.type}`] }}
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Input upload dokumen (KTP, NIB, NPWP, Legalitas, Surat Kuasa, Pendukung) -->
+            <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <p
+                        class="text-xs font-semibold tracking-wide text-sm-navy uppercase"
+                    >
+                        3. Unggah Dokumen Verifikasi
+                    </p>
+                    <p class="text-[11px] text-gray-500">
+                        Format PDF, JPG, atau PNG · Maksimal 5 MB per berkas
+                    </p>
+                </div>
+
+                <div class="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div
+                        v-for="doc in dynamicDocuments"
+                        :key="doc.type"
+                        class="rounded-xl border border-gray-200 bg-white p-3.5"
+                    >
+                        <div
+                            class="flex flex-wrap items-center justify-between gap-2"
+                        >
+                            <label
+                                :for="`profile-doc-${doc.type}`"
+                                class="text-xs font-semibold text-sm-navy"
+                            >
+                                {{ doc.label }}
+                                <span v-if="doc.required" class="text-sm-red"
+                                    >*</span
+                                >
+                            </label>
+                            <span
+                                class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                                :class="
+                                    doc.required
+                                        ? 'bg-red-50 text-sm-red'
+                                        : 'bg-gray-100 text-gray-600'
+                                "
+                            >
+                                {{ doc.required ? 'Wajib' : 'Opsional' }}
+                            </span>
+                        </div>
+
+                        <label
+                            :for="`profile-doc-${doc.type}`"
+                            class="mt-2.5 flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50/70 px-3 py-2.5 text-xs transition-colors hover:border-sm-red/50 hover:bg-red-50/30"
+                        >
+                            <span class="flex min-w-0 items-center gap-2">
+                                <FileUp
+                                    class="size-4 shrink-0 text-sm-red"
+                                    aria-hidden="true"
+                                />
+                                <span
+                                    class="truncate font-medium"
+                                    :class="
+                                        selectedFileNames[doc.type]
+                                            ? 'text-sm-navy'
+                                            : 'text-gray-500'
+                                    "
+                                >
+                                    {{
+                                        selectedFileNames[doc.type] ||
+                                        (doc.uploaded && doc.original_name
+                                            ? `Terunggah: ${doc.original_name}`
+                                            : `Pilih file ${doc.label}`)
+                                    }}
+                                </span>
+                            </span>
+                            <span
+                                class="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-sm-navy ring-1 ring-gray-200"
+                            >
+                                Pilih File
+                            </span>
+                            <input
+                                :id="`profile-doc-${doc.type}`"
+                                type="file"
+                                accept=".pdf,.jpg,.jpeg,.png"
+                                class="sr-only"
+                                @change="onFileChange(doc.type, $event)"
+                            />
+                        </label>
+
+                        <div
+                            v-if="doc.uploaded && doc.download_url"
+                            class="mt-2 flex items-center justify-between text-[11px] text-gray-500"
+                        >
+                            <span class="truncate">
+                                Berkas sebelumnya: {{ doc.original_name }}
+                            </span>
+                            <a
+                                :href="doc.download_url"
+                                class="inline-flex shrink-0 items-center gap-1 font-semibold text-sm-navy hover:text-sm-red"
+                            >
+                                <Download class="size-3" />
+                                Unduh
+                            </a>
+                        </div>
+
+                        <p
+                            v-if="form.errors[`documents.${doc.type}`]"
+                            class="mt-1.5 text-xs text-sm-red"
+                        >
+                            {{ form.errors[`documents.${doc.type}`] }}
+                        </p>
+                    </div>
+                </div>
+            </div>
+
+            <div class="flex flex-wrap items-center justify-between gap-3 pt-1">
+                <p class="text-xs text-gray-500">
+                    Dokumen disimpan terenkripsi dan hanya dapat dilihat oleh
+                    Anda serta admin verifikasi.
+                </p>
+                <button
+                    type="submit"
+                    :disabled="form.processing"
+                    class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sm-red px-5 text-xs font-semibold text-white transition-colors hover:bg-sm-red-dark disabled:opacity-60"
+                >
+                    <Upload class="size-4" aria-hidden="true" />
+                    {{
+                        form.processing
+                            ? 'Mengirim pengajuan...'
+                            : verification.is_verified
+                              ? 'Kirim Perubahan Data'
+                              : 'Ajukan Verifikasi Perusahaan'
+                    }}
+                </button>
+            </div>
+        </form>
+
+        <!-- ===================== MODE RINGKASAN READ-ONLY (Pending / Verified / Preview Profil Publik Milik Sendiri) ===================== -->
+        <template v-else>
+            <!-- Ringkasan badan usaha & perwakilan -->
+            <div class="mt-4 grid gap-3 sm:grid-cols-2">
+                <div
+                    class="rounded-xl border border-gray-100 bg-gray-50/70 p-3.5"
+                >
+                    <p
+                        class="text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                    >
+                        Bentuk badan usaha
+                    </p>
+                    <p class="mt-1 text-sm font-semibold text-sm-navy">
+                        {{ verification.business_form_label }}
+                    </p>
+                </div>
+                <div
+                    class="rounded-xl border border-gray-100 bg-gray-50/70 p-3.5"
+                >
+                    <p
+                        class="text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                    >
+                        Status penanggung jawab
+                    </p>
+                    <p class="mt-1 text-sm font-semibold text-sm-navy">
+                        {{
+                            verification.is_authorized_representative
+                                ? 'Perwakilan berwenang / pemilik sah'
+                                : 'Memerlukan surat kuasa'
+                        }}
+                    </p>
+                </div>
+            </div>
+
+            <!-- Nomor identitas -->
+            <div class="mt-5">
+                <h3
+                    class="text-xs font-semibold tracking-wide text-gray-500 uppercase"
+                >
+                    Nomor identitas terdaftar
+                </h3>
+                <div class="mt-2 grid gap-2.5 sm:grid-cols-3">
+                    <div
+                        v-for="item in verification.numbers"
+                        :key="item.type"
+                        class="rounded-xl border border-gray-200 bg-white p-3"
+                    >
+                        <div class="flex items-center justify-between gap-2">
+                            <p class="text-[11px] font-semibold text-gray-500">
+                                {{ item.label }}
+                            </p>
+                            <span
+                                class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                                :class="
+                                    item.verified
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : item.filled
+                                          ? 'bg-blue-50 text-blue-700'
+                                          : 'bg-amber-50 text-amber-800'
+                                "
+                            >
+                                {{
+                                    item.verified
+                                        ? 'Terverifikasi'
+                                        : item.filled
+                                          ? 'Terisi'
+                                          : 'Belum diisi'
+                                }}
+                            </span>
+                        </div>
+
+                        <div
+                            class="mt-2 flex items-center justify-between gap-2"
+                        >
+                            <p
+                                class="truncate font-mono text-xs font-medium text-sm-navy"
+                            >
+                                <template v-if="item.filled">
+                                    {{
+                                        revealedNumbers[item.type]
+                                            ? item.value
+                                            : item.masked
+                                    }}
+                                </template>
+                                <span v-else class="font-sans text-gray-400">
+                                    Belum dilengkapi
+                                </span>
+                            </p>
+                            <button
+                                v-if="item.filled"
+                                type="button"
+                                class="inline-flex size-7 shrink-0 items-center justify-center rounded-md text-gray-500 transition-colors hover:bg-gray-100 hover:text-sm-navy"
+                                :aria-label="
+                                    revealedNumbers[item.type]
+                                        ? `Sembunyikan ${item.label}`
+                                        : `Tampilkan ${item.label}`
+                                "
+                                @click="toggleReveal(item.type)"
+                            >
+                                <EyeOff
+                                    v-if="revealedNumbers[item.type]"
+                                    class="size-3.5"
+                                />
+                                <Eye v-else class="size-3.5" />
+                            </button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Kebutuhan dokumen verifikasi -->
+            <div class="mt-5">
+                <h3
+                    class="text-xs font-semibold tracking-wide text-gray-500 uppercase"
+                >
+                    Kebutuhan dokumen verifikasi
+                </h3>
+                <ul
+                    class="mt-2 divide-y divide-gray-100 rounded-xl border border-gray-200"
+                >
+                    <li
+                        v-for="doc in dynamicDocuments"
+                        :key="doc.type"
+                        class="flex flex-col gap-2 px-3.5 py-3 sm:flex-row sm:items-center sm:justify-between"
+                    >
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <p class="text-xs font-semibold text-sm-navy">
+                                    {{ doc.label }}
+                                </p>
+                                <span
+                                    class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                                    :class="
+                                        doc.required
+                                            ? 'bg-red-50 text-sm-red'
+                                            : 'bg-gray-100 text-gray-600'
+                                    "
+                                >
+                                    {{ doc.required ? 'Wajib' : 'Opsional' }}
+                                </span>
+                            </div>
+                            <p
+                                v-if="doc.uploaded && doc.original_name"
+                                class="mt-0.5 truncate text-[11px] text-gray-500"
+                            >
+                                {{ doc.original_name }}
+                                <template
+                                    v-if="docReviewLabel(doc.review_status)"
+                                >
+                                    · {{ docReviewLabel(doc.review_status) }}
+                                </template>
+                            </p>
+                            <p v-else class="mt-0.5 text-[11px] text-gray-400">
+                                Belum diunggah
+                            </p>
+                            <p
+                                v-if="doc.review_note"
+                                class="mt-1 text-[11px] text-amber-800"
+                            >
+                                Catatan: {{ doc.review_note }}
+                            </p>
+                        </div>
+
+                        <div class="flex shrink-0 items-center gap-2">
+                            <span
+                                class="rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                                :class="
+                                    doc.uploaded
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : doc.required
+                                          ? 'bg-amber-50 text-amber-800'
+                                          : 'bg-gray-100 text-gray-500'
+                                "
+                            >
+                                {{
+                                    doc.uploaded
+                                        ? 'Sudah diunggah'
+                                        : 'Belum diunggah'
+                                }}
+                            </span>
+                            <a
+                                v-if="doc.uploaded && doc.download_url"
+                                :href="doc.download_url"
+                                class="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-[11px] font-medium text-sm-navy transition-colors hover:bg-gray-50"
+                            >
+                                <Download class="size-3.5" aria-hidden="true" />
+                                Unduh
+                            </a>
+                        </div>
+                    </li>
+                </ul>
+            </div>
+        </template>
+    </section>
+</template>

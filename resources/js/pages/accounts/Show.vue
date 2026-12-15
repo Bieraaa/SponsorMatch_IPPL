@@ -28,7 +28,8 @@ type Account = {
     can_mute_followup?: boolean;
     followup_muted?: boolean;
     field: string | null;
-    email: string;
+    can_view_contact?: boolean;
+    email: string | null;
     phone: string | null;
     jabatan: string | null;
     avatar_url: string | null;
@@ -229,36 +230,51 @@ function formatDate(value: string | null): string {
                     </div>
 
                     <div class="mt-6 grid gap-3 sm:grid-cols-2">
+                        <template v-if="account.can_view_contact !== false">
+                            <div
+                                class="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3"
+                            >
+                                <Mail class="size-4 shrink-0 text-sm-card/60" />
+                                <div class="min-w-0">
+                                    <p
+                                        class="text-[10px] font-medium tracking-wide text-gray-400 uppercase"
+                                    >
+                                        Email
+                                    </p>
+                                    <p class="truncate text-sm text-sm-navy">
+                                        {{ account.email || 'Belum diisi' }}
+                                    </p>
+                                </div>
+                            </div>
+
+                            <div
+                                class="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3"
+                            >
+                                <Phone
+                                    class="size-4 shrink-0 text-sm-card/60"
+                                />
+                                <div class="min-w-0">
+                                    <p
+                                        class="text-[10px] font-medium tracking-wide text-gray-400 uppercase"
+                                    >
+                                        Telepon
+                                    </p>
+                                    <p class="truncate text-sm text-sm-navy">
+                                        {{ account.phone || 'Belum diisi' }}
+                                    </p>
+                                </div>
+                            </div>
+                        </template>
                         <div
-                            class="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3"
+                            v-else
+                            class="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3 sm:col-span-2"
                         >
                             <Mail class="size-4 shrink-0 text-sm-card/60" />
-                            <div class="min-w-0">
-                                <p
-                                    class="text-[10px] font-medium tracking-wide text-gray-400 uppercase"
-                                >
-                                    Email
-                                </p>
-                                <p class="truncate text-sm text-sm-navy">
-                                    {{ account.email }}
-                                </p>
-                            </div>
-                        </div>
-
-                        <div
-                            class="flex items-center gap-3 rounded-xl border border-gray-100 bg-gray-50/70 px-4 py-3"
-                        >
-                            <Phone class="size-4 shrink-0 text-sm-card/60" />
-                            <div class="min-w-0">
-                                <p
-                                    class="text-[10px] font-medium tracking-wide text-gray-400 uppercase"
-                                >
-                                    Telepon
-                                </p>
-                                <p class="truncate text-sm text-sm-navy">
-                                    {{ account.phone || 'Belum diisi' }}
-                                </p>
-                            </div>
+                            <p class="text-xs text-sm-card/75">
+                                Kontak langsung (email &amp; telepon) hanya
+                                ditampilkan kepada pemilik akun dan mitra yang
+                                sudah berinteraksi.
+                            </p>
                         </div>
 
                         <div

@@ -41,6 +41,36 @@ const statusTabs = [
     { key: 'all', label: 'Semua' },
 ];
 
+const typeLabels: Record<string, string> = {
+    initial: 'Verifikasi Awal',
+    change: 'Perubahan Data',
+};
+
+const statusLabels: Record<string, string> = {
+    pending: 'Menunggu',
+    revision: 'Perlu Revisi',
+    approved: 'Disetujui',
+    rejected: 'Ditolak',
+};
+
+const statusClasses: Record<string, string> = {
+    pending: 'bg-amber-50 text-amber-700',
+    revision: 'bg-blue-50 text-blue-700',
+    approved: 'bg-emerald-50 text-emerald-700',
+    rejected: 'bg-red-50 text-sm-red',
+};
+
+function formatDate(value: string | null): string {
+    if (!value) {
+        return '—';
+    }
+
+    return new Intl.DateTimeFormat('id-ID', {
+        dateStyle: 'medium',
+        timeStyle: 'short',
+    }).format(new Date(value));
+}
+
 function filterStatus(status: string) {
     router.get(
         '/admin/verifications',
@@ -117,10 +147,22 @@ function changePage(page: number) {
                             </div>
                         </td>
                         <td class="px-4 py-3 text-sm-card/80">
-                            {{ row.type }}
+                            <span
+                                class="inline-flex rounded-full bg-gray-100 px-2.5 py-0.5 text-xs font-semibold text-sm-navy"
+                            >
+                                {{ typeLabels[row.type] ?? row.type }}
+                            </span>
                         </td>
-                        <td class="px-4 py-3 text-sm-card/80">
-                            {{ row.status }}
+                        <td class="px-4 py-3">
+                            <span
+                                class="inline-flex rounded-full px-2.5 py-0.5 text-xs font-semibold"
+                                :class="
+                                    statusClasses[row.status] ??
+                                    'bg-gray-100 text-sm-card/70'
+                                "
+                            >
+                                {{ statusLabels[row.status] ?? row.status }}
+                            </span>
                         </td>
                         <td class="px-4 py-3 text-sm-card/80">
                             v{{ row.version }}
@@ -129,7 +171,7 @@ function changePage(page: number) {
                             {{ row.documents_count }}
                         </td>
                         <td class="px-4 py-3 text-sm-card/80">
-                            {{ row.submitted_at ?? '—' }}
+                            {{ formatDate(row.submitted_at) }}
                         </td>
                         <td class="px-4 py-3 text-right">
                             <Link

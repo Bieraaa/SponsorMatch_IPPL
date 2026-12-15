@@ -1,17 +1,12 @@
 <script setup lang="ts">
 import { Head, Link } from '@inertiajs/vue3';
-import {
-    Building2,
-    CalendarDays,
-    CheckCircle2,
-    FileText,
-    Inbox,
-    MapPin,
-    MessageCircle,
-} from '@lucide/vue';
+import { Building2, CalendarDays, FileText, MapPin } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import PageHeader from '@/components/layout/PageHeader.vue';
 import PageShell from '@/components/layout/PageShell.vue';
+import StatSummaryCards, {
+    type StatSummaryCardItem,
+} from '@/components/layout/StatSummaryCards.vue';
 import { formatRupiahRange } from '@/lib/utils';
 import { show } from '@/routes/sponsor/proposals';
 
@@ -55,38 +50,42 @@ const tabs: { key: Filter; label: string }[] = [
     { key: 'rejected', label: 'Ditolak' },
 ];
 
-const statCards = computed(() => [
+const statCards = computed<StatSummaryCardItem[]>(() => [
     {
         key: 'all',
         label: 'Total proposal',
         value: props.counts.all,
-        icon: Inbox,
-        circle: 'bg-sm-navy',
+        icon: 'inbox',
+        tone: 'blue',
         hint: 'Seluruh proposal yang masuk',
+        windowLabel: 'Total keseluruhan',
     },
     {
         key: 'new',
         label: 'Proposal baru',
         value: props.counts.new,
-        icon: FileText,
-        circle: 'bg-[#5B7DBE]',
+        icon: 'file',
+        tone: 'indigo',
         hint: 'Belum ditinjau atau direspons',
+        windowLabel: 'Total keseluruhan',
     },
     {
         key: 'negotiating',
         label: 'Negosiasi',
         value: props.counts.negotiating,
-        icon: MessageCircle,
-        circle: 'bg-[#F3B300]',
+        icon: 'message',
+        tone: 'amber',
         hint: 'Sedang dibahas dengan EO',
+        windowLabel: 'Total keseluruhan',
     },
     {
         key: 'deal',
         label: 'Disetujui',
         value: props.counts.deal,
-        icon: CheckCircle2,
-        circle: 'bg-[#46B450]',
+        icon: 'check',
+        tone: 'emerald',
         hint: 'Kolaborasi yang sudah disepakati',
+        windowLabel: 'Total keseluruhan',
     },
 ]);
 
@@ -156,34 +155,11 @@ function formatDate(value: string | null): string {
         </PageHeader>
 
         <!-- Ringkasan -->
-        <div class="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <article
-                v-for="card in statCards"
-                :key="card.key"
-                class="flex h-full min-h-[116px] items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-            >
-                <span
-                    class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white"
-                    :class="card.circle"
-                >
-                    <component :is="card.icon" class="h-6 w-6" />
-                </span>
-                <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-semibold text-sm-navy">
-                        {{ card.label }}
-                    </p>
-                    <p
-                        class="mt-0.5 text-[30px] leading-tight font-bold text-sm-navy xl:text-[32px]"
-                    >
-                        {{ card.value }}
-                    </p>
-                    <p
-                        class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug text-sm-card/60"
-                    >
-                        {{ card.hint }}
-                    </p>
-                </div>
-            </article>
+        <div class="mt-6">
+            <StatSummaryCards
+                :cards="statCards"
+                aria-label="Statistik proposal masuk"
+            />
         </div>
 
         <!-- Filter -->

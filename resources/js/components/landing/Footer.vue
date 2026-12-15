@@ -1,4 +1,7 @@
 <script setup lang="ts">
+import { Link, usePage } from '@inertiajs/vue3';
+import { computed } from 'vue';
+
 const navLinks = [
     { label: 'Beranda', href: '#beranda' },
     { label: 'Tentang', href: '#tentang' },
@@ -6,20 +9,30 @@ const navLinks = [
     { label: 'FAQ', href: '#faq' },
 ];
 
-const accountLinks = [
-    { label: 'Masuk', href: '/login' },
-    { label: 'Daftar', href: '/register' },
-];
+const page = usePage();
 
-const socials = [
-    {
-        icon: 'vector_email_putih.svg',
-        label: 'Email',
-        href: 'mailto:hello@sponsormatch.id',
-    },
-    { icon: 'vector_instagram_putih.svg', label: 'Instagram', href: '#' },
-    { icon: 'vector_linkedin_putih.svg', label: 'LinkedIn', href: '#' },
-];
+const authUser = computed(
+    () =>
+        (page.props.auth as { user?: { role?: string } | null } | undefined)
+            ?.user ?? null,
+);
+
+const accountLinks = computed(() =>
+    authUser.value
+        ? [
+              {
+                  label: 'Dashboard',
+                  href:
+                      authUser.value.role === 'admin'
+                          ? '/admin/dashboard'
+                          : '/dashboard',
+              },
+          ]
+        : [
+              { label: 'Masuk', href: '/login' },
+              { label: 'Daftar', href: '/register' },
+          ],
+);
 </script>
 
 <template>
@@ -61,34 +74,38 @@ const socials = [
                     <h3 class="font-poppins text-sm font-semibold">Akun</h3>
                     <ul class="mt-4 space-y-3 text-sm">
                         <li v-for="item in accountLinks" :key="item.href">
-                            <a
+                            <Link
                                 :href="item.href"
                                 class="text-sm-navy/70 transition-colors hover:text-sm-red"
                             >
                                 {{ item.label }}
-                            </a>
+                            </Link>
                         </li>
                     </ul>
                 </div>
 
-                <!-- Sosial media -->
+                <!-- Kontak -->
                 <div>
                     <h3 class="font-poppins text-sm font-semibold">
                         Hubungi Kami
                     </h3>
-                    <div class="mt-4 flex gap-3">
+                    <div class="mt-4 flex items-center gap-3">
                         <a
-                            v-for="social in socials"
-                            :key="social.label"
-                            :href="social.href"
-                            :aria-label="social.label"
-                            class="flex h-10 w-10 items-center justify-center rounded-full bg-sm-navy transition-colors hover:bg-sm-red"
+                            href="mailto:hello@sponsormatch.id"
+                            aria-label="Email SponsorMatch"
+                            class="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-sm-navy transition-colors hover:bg-sm-red"
                         >
                             <img
-                                :src="`/assets/${social.icon}`"
+                                src="/assets/vector_email_putih.svg"
                                 alt=""
                                 class="h-4 w-4"
                             />
+                        </a>
+                        <a
+                            href="mailto:hello@sponsormatch.id"
+                            class="text-sm text-sm-navy/80 transition-colors hover:text-sm-red"
+                        >
+                            hello@sponsormatch.id
                         </a>
                     </div>
                 </div>

@@ -44,12 +44,38 @@ class VerificationController extends Controller
         $proposedFromSubmission = is_array($displaySubmission?->payload['proposed_identity'] ?? null)
             ? $displaySubmission->payload['proposed_identity']
             : [];
-        $requirements = $this->verificationService->documentRequirements($user, $proposedFromSubmission ?: null);
-        $textFieldRequirements = $this->verificationService->textFieldRequirements($user, $proposedFromSubmission ?: null);
-        $matrix = $this->verificationService->matrixFor($user, $proposedFromSubmission ?: null);
+        $matrixContext = $proposedFromSubmission;
+        if (
+            ! $user->isCompany()
+            && (! is_string($matrixContext['eo_type'] ?? null) || trim($matrixContext['eo_type']) === '')
+            && (! is_string($user->eoProfile?->eo_type) || trim($user->eoProfile->eo_type) === '')
+        ) {
+            $matrixContext['eo_type'] = 'individu';
+        }
+        $requirements = $this->verificationService->documentRequirements($user, $matrixContext ?: null);
+        $textFieldRequirements = $this->verificationService->textFieldRequirements($user, $matrixContext ?: null);
+        $matrix = $this->verificationService->matrixFor($user, $matrixContext ?: null);
+
+        $eoMatrices = null;
+        if (! $user->isCompany()) {
+            $eoMatrices = [];
+            foreach (['individu', 'organisasi', 'badan_usaha'] as $eoType) {
+                $ctx = array_merge($proposedFromSubmission, ['eo_type' => $eoType]);
+                $eoMatrix = $this->verificationService->matrixFor($user, $ctx);
+                $eoMatrices[$eoType] = [
+                    'label' => (string) ($eoMatrix['label'] ?? ucfirst($eoType)),
+                    'numbers' => array_values($eoMatrix['numbers'] ?? []),
+                    'text_fields' => $this->verificationService->textFieldRequirements($user, $ctx),
+                    'requirements' => $this->verificationService->documentRequirements($user, $ctx),
+                ];
+            }
+        }
 
         $numberValues = [];
-        foreach (($matrix['numbers'] ?? []) as $type) {
+        $allNumberTypes = $user->isCompany()
+            ? array_values($matrix['numbers'] ?? [])
+            : ['nik', 'nib', 'npwp'];
+        foreach ($allNumberTypes as $type) {
             $numberValues[$type] = data_get($proposedFromSubmission, "numbers.{$type}")
                 ?? data_get($proposedFromSubmission, $type)
                 ?? $user->identityNumbers()->where('type', $type)->first()?->number_encrypted;
@@ -82,6 +108,7 @@ class VerificationController extends Controller
             ],
             'identity' => $identity,
             'proposed_identity' => $proposedFromSubmission,
+            'eo_matrices' => $eoMatrices,
             'requirements' => $requirements,
             'text_field_requirements' => $textFieldRequirements,
             'text_field_values' => $textFieldValues,

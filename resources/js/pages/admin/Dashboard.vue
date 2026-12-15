@@ -35,6 +35,8 @@ const cards = computed<
         label: string;
         icon: Component;
         tone: string;
+        hint: string;
+        windowLabel: string;
         href?: string;
     }[]
 >(() => [
@@ -42,33 +44,43 @@ const cards = computed<
         key: 'pending_verifications',
         label: 'Menunggu verifikasi',
         icon: Clock,
-        tone: 'bg-amber-500',
+        tone: 'bg-amber-50 text-amber-600',
+        hint: 'Pengajuan verifikasi baru',
+        windowLabel: 'Antrean aktif',
         href: '/admin/verifications?status=pending',
     },
     {
         key: 'revision_verifications',
         label: 'Perlu revisi',
         icon: FileWarning,
-        tone: 'bg-blue-500',
+        tone: 'bg-blue-50 text-blue-600',
+        hint: 'Menunggu perbaikan berkas',
+        windowLabel: 'Antrean aktif',
         href: '/admin/verifications?status=revision',
     },
     {
         key: 'suspended',
         label: 'Suspended',
         icon: ShieldAlert,
-        tone: 'bg-orange-500',
+        tone: 'bg-orange-50 text-orange-600',
+        hint: 'Akun ditangguhkan sementara',
+        windowLabel: 'Total saat ini',
     },
     {
         key: 'banned',
         label: 'Banned',
         icon: Ban,
-        tone: 'bg-sm-red',
+        tone: 'bg-red-50 text-sm-red',
+        hint: 'Akun diblokir permanen',
+        windowLabel: 'Total saat ini',
     },
     {
         key: 'open_reports',
         label: 'Laporan terbuka',
         icon: UserCheck,
-        tone: 'bg-emerald-500',
+        tone: 'bg-emerald-50 text-emerald-600',
+        hint: 'Laporan menunggu moderasi',
+        windowLabel: 'Antrean aktif',
         href: '/admin/reports',
     },
 ]);
@@ -106,6 +118,8 @@ function formatDate(value: string | null): string {
                     :value="props.stats[card.key]"
                     :icon="card.icon"
                     :tone="card.tone"
+                    :hint="card.hint"
+                    :window-label="card.windowLabel"
                     :href="card.href ?? null"
                 />
             </div>

@@ -1,9 +1,12 @@
 <script setup lang="ts">
 import { Head, router } from '@inertiajs/vue3';
 import { Search } from '@lucide/vue';
-import { ref, watch } from 'vue';
+import { computed, ref, watch } from 'vue';
 import PageHeader from '@/components/layout/PageHeader.vue';
 import PageShell from '@/components/layout/PageShell.vue';
+import StatSummaryCards, {
+    type StatSummaryCardItem,
+} from '@/components/layout/StatSummaryCards.vue';
 import SponsorPagination from '@/components/recommendations/SponsorPagination.vue';
 
 type UserRow = {
@@ -122,6 +125,49 @@ function changePage(page: number): void {
     );
 }
 
+const statCards = computed<StatSummaryCardItem[]>(() => [
+    {
+        key: 'all',
+        label: 'Total Akun',
+        value: props.counts.all,
+        icon: 'users',
+        tone: 'blue',
+        periodLabel: 'Total akun',
+    },
+    {
+        key: 'sponsor',
+        label: 'Perusahaan',
+        value: props.counts.sponsor,
+        icon: 'handshake',
+        tone: 'indigo',
+        periodLabel: 'Total akun',
+    },
+    {
+        key: 'eo',
+        label: 'Event Organizer',
+        value: props.counts.eo,
+        icon: 'megaphone',
+        tone: 'purple',
+        periodLabel: 'Total akun',
+    },
+    {
+        key: 'pending_verification',
+        label: 'Menunggu Verifikasi',
+        value: props.counts.pending_verification,
+        icon: 'clock',
+        tone: 'amber',
+        periodLabel: 'Saat ini',
+    },
+    {
+        key: 'suspended_or_banned',
+        label: 'Ditangguhkan / Diblokir',
+        value: props.counts.suspended_or_banned,
+        icon: 'x',
+        tone: 'red',
+        periodLabel: 'Saat ini',
+    },
+]);
+
 function formatDate(value: string | null): string {
     if (!value) {
         return '—';
@@ -142,43 +188,8 @@ function formatDate(value: string | null): string {
             description="Lihat seluruh akun Event Organizer dan perusahaan, lalu saring berdasarkan peran atau cari nama, email, dan organisasi."
         />
 
-        <div class="mt-6 grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <div
-                class="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm"
-            >
-                <p class="text-xs font-medium text-sm-card/60">Total akun</p>
-                <p class="mt-1 text-xl font-semibold text-sm-navy">
-                    {{ props.counts.all }}
-                </p>
-            </div>
-            <div
-                class="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm"
-            >
-                <p class="text-xs font-medium text-sm-card/60">Perusahaan</p>
-                <p class="mt-1 text-xl font-semibold text-sm-navy">
-                    {{ props.counts.sponsor }}
-                </p>
-            </div>
-            <div
-                class="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm"
-            >
-                <p class="text-xs font-medium text-sm-card/60">
-                    Event Organizer
-                </p>
-                <p class="mt-1 text-xl font-semibold text-sm-navy">
-                    {{ props.counts.eo }}
-                </p>
-            </div>
-            <div
-                class="rounded-xl border border-gray-200 bg-white px-4 py-3 shadow-sm"
-            >
-                <p class="text-xs font-medium text-sm-card/60">
-                    Menunggu verifikasi
-                </p>
-                <p class="mt-1 text-xl font-semibold text-sm-navy">
-                    {{ props.counts.pending_verification }}
-                </p>
-            </div>
+        <div class="mt-6">
+            <StatSummaryCards :cards="statCards" />
         </div>
 
         <div

@@ -1,71 +1,113 @@
 <script setup lang="ts">
 import { Link } from '@inertiajs/vue3';
+import { TrendingDown, TrendingUp } from '@lucide/vue';
 import { computed, type Component } from 'vue';
 
 /**
- * Kartu statistik standar dashboard.
+ * Kartu statistik standar dashboard (EO, perusahaan, dan admin).
  *
- * Satu markup dipakai EO, perusahaan, dan admin supaya tinggi kartu, ukuran
- * ikon, angka, dan jarak antar-elemen selalu sama. Jika `href` diisi, kartu
- * menjadi tautan yang bisa diklik.
+ * Desain disamakan dengan `StatSummaryCards.vue` (Proposal Saya, Campaign Saya,
+ * Penawaran, Proposal Masuk, Riwayat Kolaborasi): label & angka di kiri, ikon
+ * kotak membulat lembut di kanan atas, serta indikator tren/keterangan dan
+ * label jendela waktu di bawah. Jika `href` diisi, kartu menjadi tautan.
  */
 const props = withDefaults(
     defineProps<{
         label: string;
         value: number | string;
         icon: Component;
-        /** Class latar lingkaran ikon, mis. `bg-sm-red` atau `bg-blue-500`. */
+        /** Class latar + warna ikon kotak lembut, mis. `bg-blue-50 text-blue-600`. */
         tone?: string;
         hint?: string | null;
         diff?: number | null;
+        windowLabel?: string | null;
         href?: string | null;
     }>(),
     {
-        tone: 'bg-sm-red',
+        tone: 'bg-red-50 text-sm-red',
         hint: null,
         diff: null,
+        windowLabel: null,
         href: null,
     },
 );
 
-const tag = computed(() => (props.href ? Link : 'div'));
+const tag = computed(() => (props.href ? Link : 'article'));
+
+const diffClass = computed(() => {
+    if (props.diff === null || props.diff === 0) {
+        return 'text-gray-400';
+    }
+
+    return props.diff > 0 ? 'text-emerald-600' : 'text-sm-red';
+});
+
+const diffText = computed(() => {
+    if (props.diff === null) {
+        return '';
+    }
+
+    if (props.diff === 0) {
+        return '—';
+    }
+
+    const sign = props.diff > 0 ? '+' : '';
+
+    return `${sign}${props.diff} dibanding 30 hari lalu`;
+});
 </script>
 
 <template>
     <component
         :is="tag"
         :href="href || undefined"
-        class="flex h-full min-h-[116px] items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-        :class="href ? 'transition-shadow hover:shadow-md' : ''"
+        class="flex h-full flex-col justify-between rounded-2xl border border-gray-200 bg-white p-4 shadow-sm transition-shadow hover:shadow-md"
     >
-        <span
-            class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white"
-            :class="tone"
-        >
-            <component :is="icon" class="h-6 w-6" />
-        </span>
-
-        <div class="min-w-0 flex-1">
-            <p class="truncate text-sm font-semibold text-sm-navy">
-                {{ label }}
-            </p>
-            <p
-                class="mt-0.5 text-[30px] leading-tight font-bold text-sm-navy xl:text-[32px]"
+        <div class="flex items-start justify-between gap-3">
+            <div class="min-w-0">
+                <p
+                    class="truncate text-[13px] font-medium text-gray-500"
+                    :title="label"
+                >
+                    {{ label }}
+                </p>
+                <p
+                    class="mt-1.5 text-[28px] leading-none font-semibold text-sm-navy"
+                >
+                    {{ value }}
+                </p>
+            </div>
+            <span
+                class="flex size-10 shrink-0 items-center justify-center rounded-xl"
+                :class="tone"
             >
-                {{ value }}
-            </p>
+                <component :is="icon" class="size-5" :stroke-width="2" />
+            </span>
+        </div>
+
+        <div class="mt-3 space-y-0.5">
             <p
                 v-if="diff !== null"
-                class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug"
-                :class="diff >= 0 ? 'text-emerald-600' : 'text-sm-red'"
+                class="flex items-center gap-1 text-[11px] font-medium"
+                :class="diffClass"
             >
-                {{ diff >= 0 ? '+' : '' }}{{ diff }} dibanding 30 hari lalu
+                <TrendingUp v-if="diff > 0" class="size-3.5 shrink-0" />
+                <TrendingDown v-else-if="diff < 0" class="size-3.5 shrink-0" />
+                <span class="truncate">{{ diffText }}</span>
             </p>
             <p
                 v-else-if="hint"
-                class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug text-sm-card/60"
+                class="line-clamp-2 text-[11px] font-medium text-gray-500"
+                :title="hint"
             >
                 {{ hint }}
+            </p>
+
+            <p
+                v-if="windowLabel"
+                class="text-[10px] font-medium tracking-wide text-gray-400"
+            >
+                {{ windowLabel }}
             </p>
         </div>
     </component>

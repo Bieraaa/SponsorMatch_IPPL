@@ -1,9 +1,8 @@
 <script setup lang="ts">
-import { Form, Head } from '@inertiajs/vue3';
+import { Form, Head, Link } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import InputError from '@/components/InputError.vue';
 import { Spinner } from '@/components/ui/spinner';
-import TextLink from '@/components/TextLink.vue';
 import { register } from '@/routes';
 import { store } from '@/routes/login';
 import { request } from '@/routes/password';
@@ -180,14 +179,14 @@ const remember = ref(false);
                                 >Ingat Saya</span
                             >
                         </label>
-                        <TextLink
+                        <Link
                             v-if="canResetPassword"
                             :href="request()"
-                            class="text-[clamp(0.95rem,1.7vh,1.125rem)] text-[#E2E3E5] hover:text-sm-red"
+                            class="text-[clamp(0.95rem,1.7vh,1.125rem)] font-semibold text-[#F04444] underline decoration-[#F04444]/60 underline-offset-4 transition-colors hover:text-[#FF6B6B] hover:decoration-[#FF6B6B]"
                             :tabindex="4"
                         >
                             Lupa Password?
-                        </TextLink>
+                        </Link>
                     </div>
 
                     <!-- Tombol Masuk (merah, radius 12px) -->
@@ -207,13 +206,13 @@ const remember = ref(false);
                         class="mt-[clamp(1rem,2.4vh,2.5rem)] text-center text-[clamp(0.95rem,1.7vh,1.125rem)] text-white"
                     >
                         Belum punya akun?
-                        <TextLink
+                        <Link
                             :href="register()"
-                            class="font-semibold text-sm-red hover:underline"
+                            class="font-semibold text-[#F04444] transition-colors hover:text-[#FF6B6B] hover:underline"
                             :tabindex="6"
                         >
                             Daftar Sekarang
-                        </TextLink>
+                        </Link>
                     </p>
                 </Form>
             </div>

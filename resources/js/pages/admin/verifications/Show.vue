@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import axios from 'axios';
+import { toast } from 'vue-sonner';
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import { ref } from 'vue';
 import PageHeader from '@/components/layout/PageHeader.vue';
@@ -77,25 +79,16 @@ const form = useForm({
 });
 
 async function reveal(type: string) {
-    const token =
-        document
-            .querySelector('meta[name="csrf-token"]')
-            ?.getAttribute('content') || '';
-    const res = await fetch(
-        `/admin/verifications/${props.submission.id}/reveal-number`,
-        {
-            method: 'POST',
-            headers: {
-                'Content-Type': 'application/json',
-                'X-CSRF-TOKEN': token,
-                Accept: 'application/json',
-            },
-            body: JSON.stringify({ type }),
-        },
-    );
-    if (res.ok) {
-        const data = await res.json();
+    try {
+        const { data } = await axios.post<{ type: string; value: string }>(
+            `/admin/verifications/${props.submission.id}/reveal-number`,
+            { type },
+        );
         revealed.value[data.type] = data.value;
+    } catch {
+        toast.error(
+            'Gagal membuka nomor identitas. Muat ulang halaman lalu coba lagi.',
+        );
     }
 }
 

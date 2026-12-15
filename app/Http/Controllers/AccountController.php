@@ -87,6 +87,16 @@ class AccountController extends Controller
             ->where('eo_user_id', $user->id)
             ->exists();
 
+        $isSelf = (int) $viewer?->id === (int) $user->id;
+        $hasInteraction = $viewer !== null
+            && ! $isSelf
+            && $viewer->isCompany()
+            && TrackingPipeline::query()
+                ->where('company_user_id', $viewer->id)
+                ->whereHas('proposal', fn ($p) => $p->where('idUser', $user->id))
+                ->exists();
+        $canViewContact = $isSelf || ($viewer?->isAdmin() ?? false) || $hasInteraction;
+
         return Inertia::render('accounts/Show', [
             'account' => [
                 'id' => (int) $user->id,
@@ -97,18 +107,19 @@ class AccountController extends Controller
                 'can_mute_followup' => $canMuteFollowUp,
                 'followup_muted' => $isFollowUpMuted,
                 'field' => $profile?->eo_field,
-                'email' => $user->email,
-                'phone' => $user->nomor_telepon,
+                'can_view_contact' => $canViewContact,
+                'email' => $canViewContact ? $user->email : null,
+                'phone' => $canViewContact ? $user->nomor_telepon : null,
                 'jabatan' => $user->jabatan,
                 'avatar_url' => $user->avatar,
                 'rating' => $rating,
                 'review_count' => $reviewCount,
                 'rating_breakdown' => $summary['breakdown'],
                 'joined_at' => $user->created_at?->toIso8601String(),
-                'is_self' => (int) $viewer?->id === (int) $user->id,
+                'is_self' => $isSelf,
                 'can_review' => $reviewTrackingId !== null,
                 'review_tracking_id' => $reviewTrackingId,
-                'can_report' => $viewer !== null && (int) $viewer->id !== (int) $user->id,
+                'can_report' => $viewer !== null && ! $isSelf,
             ],
             'reviews' => $reviews,
         ]);

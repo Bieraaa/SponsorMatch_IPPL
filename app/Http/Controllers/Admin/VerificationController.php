@@ -12,6 +12,7 @@ use App\Models\VerificationDocument;
 use App\Models\VerificationSubmission;
 use App\Notifications\VerificationResultNotification;
 use App\Services\VerificationService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
@@ -29,6 +30,9 @@ class VerificationController extends Controller
 
         $submissions = VerificationSubmission::query()
             ->with(['user', 'documents'])
+            ->whereHas('user', function (Builder $query): void {
+                $query->where('data_origin', '!=', 'dummy')->orWhereNull('data_origin');
+            })
             ->when($status !== 'all', fn ($q) => $q->where('status', $status))
             ->orderByDesc('submitted_at')
             ->orderByDesc('id')

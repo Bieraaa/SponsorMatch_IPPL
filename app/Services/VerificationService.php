@@ -11,6 +11,7 @@ use App\Models\VerificationAccessLog;
 use App\Models\VerificationDocument;
 use App\Models\VerificationSubmission;
 use App\Notifications\VerificationResultNotification;
+use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Str;
@@ -61,8 +62,21 @@ class VerificationService
                 ? $user->companyProfile?->is_authorized_representative
                 : $user->eoProfile?->is_authorized_representative);
 
-        // null diperlakukan sebagai false
-        return $value === null ? false : (bool) $value;
+        if ($value === null || $value === '') {
+            return false;
+        }
+
+        if (is_bool($value)) {
+            return $value;
+        }
+
+        if (is_string($value)) {
+            $normalized = strtolower(trim($value));
+
+            return in_array($normalized, ['1', 'true', 'yes', 'on'], true);
+        }
+
+        return (bool) $value;
     }
 
     private function businessForm(User $user, ?array $proposed = null): ?string
@@ -159,6 +173,137 @@ class VerificationService
             ->with(['documents', 'reviewer'])
             ->orderByDesc('id')
             ->first();
+    }
+
+    /**
+     * Ringkasan data registrasi & kebutuhan verifikasi khusus untuk PEMILIK AKUN
+     * perusahaan. TIDAK BOLEH pernah dikirim ke props publik untuk user lain.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function ownerCompanyVerificationSummary(User $user): ?array
+    {
+        if (! $user->isCompany()) {
+            return null;
+        }
+
+        $user->loadMissing(['companyProfile', 'identityNumbers']);
+        $profile = $user->companyProfile;
+        $submission = $this->latestSubmission($user);
+        $rawPayload = $submission?->getAttribute('payload');
+        $proposed = is_array($rawPayload) && is_array($rawPayload['proposed_identity'] ?? null)
+            ? $rawPayload['proposed_identity']
+            : [];
+
+        $businessForm = $this->businessForm($user, $proposed ?: null);
+        $isAuthorizedRep = $this->isAuthorizedRepresentative($user, $proposed ?: null);
+
+        $businessFormLabels = [
+            'pt' => 'PT (Perseroan Terbatas)',
+            'cv' => 'CV (Persekutuan Komanditer)',
+            'ud' => 'UD (Usaha Dagang)',
+            'koperasi' => 'Koperasi',
+            'yayasan' => 'Yayasan',
+            'other' => 'Lainnya',
+        ];
+
+        $matrix = $this->matrixFor($user, $proposed ?: null);
+        $numberLabels = [
+            'nik' => 'NIK Penanggung Jawab',
+            'nib' => 'NIB (Nomor Induk Berusaha)',
+            'npwp' => 'NPWP Perusahaan',
+        ];
+
+        $identityByType = $user->identityNumbers->keyBy('type');
+        $numbers = [];
+
+        foreach (($matrix['numbers'] ?? []) as $type) {
+            $typeStr = (string) $type;
+            $record = $identityByType->get($typeStr);
+            $rawValue = $record instanceof IdentityNumber && filled($record->number_encrypted)
+                ? $record->number_encrypted
+                : (data_get($proposed, "numbers.{$typeStr}")
+                    ?? ($typeStr === 'npwp' ? $profile?->npwp : ($typeStr === 'nib' ? $profile?->nib : null)));
+            $value = is_string($rawValue) && trim($rawValue) !== '' ? trim($rawValue) : null;
+
+            $numbers[] = [
+                'type' => $typeStr,
+                'label' => $numberLabels[$typeStr] ?? strtoupper($typeStr),
+                'filled' => $value !== null,
+                'value' => $value,
+                'masked' => $value !== null ? $this->maskIdentityValue($value) : null,
+                'verified' => $record instanceof IdentityNumber && $record->verified_at !== null,
+            ];
+        }
+
+        $docsByType = $submission?->documents?->keyBy('document_type') ?? collect();
+        $documents = [];
+
+        foreach ($this->documentRequirements($user, $proposed ?: null) as $req) {
+            $docType = (string) $req['type'];
+            /** @var VerificationDocument|null $uploadedDoc */
+            $uploadedDoc = $docsByType->get($docType);
+
+            $documents[] = [
+                'type' => $docType,
+                'label' => (string) $req['label'],
+                'required' => (bool) $req['required'],
+                'uploaded' => $uploadedDoc !== null,
+                'original_name' => $uploadedDoc?->original_name,
+                'review_status' => $uploadedDoc?->review_status,
+                'review_note' => $uploadedDoc?->review_note,
+                'download_url' => $uploadedDoc !== null && $submission !== null
+                    ? route('verification.documents.show', [$submission->id, $uploadedDoc->id])
+                    : null,
+            ];
+        }
+
+        $rawStatus = $user->getAttribute('verification_status');
+        $status = $rawStatus instanceof VerificationStatus
+            ? $rawStatus
+            : (VerificationStatus::tryFrom((string) $rawStatus) ?? VerificationStatus::Unsubmitted);
+
+        $rawSubmittedAt = $submission?->getAttribute('submitted_at');
+        $submittedAtIso = $rawSubmittedAt instanceof CarbonInterface
+            ? $rawSubmittedAt->toIso8601String()
+            : (is_string($rawSubmittedAt) ? $rawSubmittedAt : null);
+
+        return [
+            'status' => $status->value,
+            'status_label' => $status->label(),
+            'is_verified' => $status === VerificationStatus::Verified,
+            'is_pending' => $status === VerificationStatus::Pending,
+            'is_revision' => $status === VerificationStatus::Revision,
+            'is_rejected' => $status === VerificationStatus::Rejected,
+            'business_form' => $businessForm,
+            'business_form_label' => $businessForm !== null
+                ? ($businessFormLabels[$businessForm] ?? strtoupper($businessForm))
+                : 'Belum dipilih',
+            'is_authorized_representative' => $isAuthorizedRep,
+            'numbers' => $numbers,
+            'documents' => $documents,
+            'submission' => $submission !== null ? [
+                'id' => $submission->id,
+                'status' => $submission->status,
+                'version' => $submission->version,
+                'submitted_at' => $submittedAtIso,
+                'review_note' => $submission->review_note,
+                'rejection_reason' => $submission->rejection_reason,
+            ] : null,
+            'verification_url' => $status === VerificationStatus::Verified
+                ? route('verification.pending', ['change' => 1])
+                : route('verification.pending'),
+        ];
+    }
+
+    private function maskIdentityValue(string $value): string
+    {
+        $length = mb_strlen($value);
+        if ($length <= 4) {
+            return str_repeat('•', $length);
+        }
+
+        return str_repeat('•', max(4, $length - 4)).mb_substr($value, -4);
     }
 
     /**
@@ -349,6 +494,8 @@ class VerificationService
         $allowedMimes = (array) config('verification.documents.mimetypes', []);
         $allowedExt = (array) config('verification.documents.extensions', []);
 
+        $errors = [];
+
         foreach ($docMatrix as $docType => $meta) {
             $meta = is_array($meta) ? $meta : [];
             $required = $this->isDocumentRequired($user, $meta, $proposed);
@@ -356,24 +503,32 @@ class VerificationService
 
             if (! $file instanceof UploadedFile) {
                 if ($required) {
-                    throw ValidationException::withMessages(["documents.{$docType}" => 'Dokumen wajib diunggah.']);
+                    $errors["documents.{$docType}"] = 'Dokumen wajib diunggah.';
                 }
 
                 continue;
             }
 
             if ($file->getSize() > $maxKb * 1024) {
-                throw ValidationException::withMessages(["documents.{$docType}" => 'Ukuran dokumen melebihi batas.']);
+                $errors["documents.{$docType}"] = 'Ukuran dokumen melebihi batas.';
+
+                continue;
             }
             $ext = strtolower((string) $file->getClientOriginalExtension());
             if ($allowedExt !== [] && ! in_array($ext, $allowedExt, true)) {
-                throw ValidationException::withMessages(["documents.{$docType}" => 'Format dokumen tidak didukung.']);
+                $errors["documents.{$docType}"] = 'Format dokumen tidak didukung.';
+
+                continue;
             }
             $finfo = new \finfo(FILEINFO_MIME_TYPE);
             $realMime = $finfo->file($file->getRealPath()) ?: '';
             if ($allowedMimes !== [] && ! in_array($realMime, $allowedMimes, true)) {
-                throw ValidationException::withMessages(["documents.{$docType}" => 'Isi file tidak sesuai format yang diizinkan.']);
+                $errors["documents.{$docType}"] = 'Isi file tidak sesuai format yang diizinkan.';
             }
+        }
+
+        if ($errors !== []) {
+            throw ValidationException::withMessages($errors);
         }
     }
 

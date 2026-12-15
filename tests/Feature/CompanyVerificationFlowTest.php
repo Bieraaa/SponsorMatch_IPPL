@@ -2,8 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\CompanyProfile;
+use App\Models\IdentityNumber;
 use App\Models\User;
+use App\Models\VerificationDocument;
+use App\Models\VerificationSubmission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
@@ -94,5 +101,175 @@ class CompanyVerificationFlowTest extends TestCase
         ])->assertRedirect(route('verification.pending'));
 
         $this->assertAuthenticatedAs($eo);
+    }
+
+    public function test_company_registration_and_verification_info_is_visible_only_to_owner_never_other_users(): void
+    {
+        Http::preventStrayRequests();
+        Storage::fake('local');
+
+        $secretNpwp = '09.876.543.2-109.000';
+        $secretNib = '9120304050607';
+        $secretNik = '3273010101900001';
+
+        $company = User::factory()->company()->create();
+        CompanyProfile::create([
+            'idUser' => $company->id,
+            'companyName' => 'PT Rahasia Terjaga',
+            'industry' => 'Teknologi',
+            'business_form' => 'pt',
+            'is_authorized_representative' => true,
+            'npwp' => $secretNpwp,
+            'nib' => $secretNib,
+        ]);
+
+        foreach (['npwp' => $secretNpwp, 'nib' => $secretNib, 'nik' => $secretNik] as $type => $val) {
+            IdentityNumber::create([
+                'user_id' => $company->id,
+                'type' => $type,
+                'number_hash' => IdentityNumber::hashFor($val),
+                'number_encrypted' => $val,
+                'verified_at' => now(),
+            ]);
+        }
+
+        $docPath = 'verification-documents/ktp-rahasia-owner.pdf';
+        Storage::disk('local')->put($docPath, '%PDF-1.4 dokumen rahasia');
+
+        $submission = VerificationSubmission::create([
+            'user_id' => $company->id,
+            'type' => VerificationSubmission::TYPE_INITIAL,
+            'status' => VerificationSubmission::STATUS_APPROVED,
+            'version' => 1,
+            'submitted_at' => now()->subDay(),
+            'payload' => ['proposed_identity' => ['business_form' => 'pt', 'is_authorized_representative' => true]],
+        ]);
+
+        $document = VerificationDocument::create([
+            'verification_submission_id' => $submission->id,
+            'document_type' => 'ktp',
+            'file_path' => $docPath,
+            'original_name' => 'ktp-direktur-rahasia.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => 128,
+            'version' => 1,
+            'review_status' => 'approved',
+        ]);
+
+        // 1. Pemilik akun MELIHAT kebutuhan registrasi & verifikasi di /settings/profile dan /companies/{id}.
+        $this->actingAs($company)
+            ->get(route('profile.edit'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('profile/Index')
+                ->where('companyVerification.status', 'verified')
+                ->where('companyVerification.business_form', 'pt')
+                ->where('companyVerification.is_authorized_representative', true)
+                ->has('companyVerification.numbers', 3)
+                ->has('companyVerification.documents', 6),
+            );
+
+        $this->actingAs($company)
+            ->get(route('companies.show', $company->id))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('companies/Show')
+                ->where('company.is_self', true)
+                ->where('ownerVerification.status', 'verified')
+                ->where('ownerVerification.business_form', 'pt')
+                ->has('ownerVerification.numbers', 3),
+            );
+
+        // Pemilik boleh mengunduh dokumennya sendiri.
+        $this->actingAs($company)
+            ->get(route('verification.documents.show', [$submission, $document]))
+            ->assertOk();
+
+        // 2. User lain (EO & perusahaan lain) TIDAK BOLEH menerima data verifikasi/registrasi sama sekali!
+        $otherEo = User::factory()->create();
+        $otherCompany = User::factory()->company()->create();
+
+        foreach ([$otherEo, $otherCompany] as $viewer) {
+            $response = $this->actingAs($viewer)
+                ->get(route('companies.show', $company->id))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('companies/Show')
+                    ->where('company.is_self', false)
+                    ->where('ownerVerification', null),
+                );
+
+            $raw = json_encode($response->viewData('page')['props'], JSON_UNESCAPED_UNICODE) ?: '';
+            $this->assertStringNotContainsString($secretNpwp, $raw);
+            $this->assertStringNotContainsString($secretNib, $raw);
+            $this->assertStringNotContainsString($secretNik, $raw);
+            $this->assertStringNotContainsString('ktp-direktur-rahasia.pdf', $raw);
+
+            // Unduh dokumen verifikasi milik perusahaan lain wajib 403 Forbidden.
+            $this->actingAs($viewer)
+                ->get(route('verification.documents.show', [$submission, $document]))
+                ->assertForbidden();
+        }
+    }
+
+    public function test_company_verification_submission_respects_dynamic_business_form_and_authorized_representative(): void
+    {
+        Http::preventStrayRequests();
+        Storage::fake('local');
+
+        // Kasus A: bukan perwakilan berwenang (`0`) dan badan usaha `pt` -> wajib surat_kuasa + legalitas.
+        $companyA = User::factory()->company()->unsubmitted()->create();
+        CompanyProfile::create([
+            'idUser' => $companyA->id,
+            'companyName' => 'PT Uji Dinamis A',
+        ]);
+
+        $pdf = fn (string $name) => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF");
+
+        $this->actingAs($companyA)
+            ->post(route('verification.submit'), [
+                'type' => 'initial',
+                'business_form' => 'pt',
+                'is_authorized_representative' => '0',
+                'numbers' => [
+                    'nik' => '3273010101900011',
+                    'nib' => '9120304050611',
+                    'npwp' => '098765432109011',
+                ],
+                'documents' => [
+                    'ktp' => $pdf('ktp.pdf'),
+                    'nib_document' => $pdf('nib.pdf'),
+                    'npwp_document' => $pdf('npwp.pdf'),
+                ],
+            ])
+            ->assertSessionHasErrors(['documents.legalitas', 'documents.surat_kuasa']);
+
+        // Kasus B: perwakilan berwenang (`1`) dan badan usaha `ud` -> berhasil TANPA surat_kuasa & TANPA legalitas!
+        $companyB = User::factory()->company()->unsubmitted()->create();
+        CompanyProfile::create([
+            'idUser' => $companyB->id,
+            'companyName' => 'UD Uji Dinamis B',
+        ]);
+
+        $this->actingAs($companyB)
+            ->post(route('verification.submit'), [
+                'type' => 'initial',
+                'business_form' => 'ud',
+                'is_authorized_representative' => '1',
+                'numbers' => [
+                    'nik' => '3273010101900022',
+                    'nib' => '9120304050622',
+                    'npwp' => '098765432109022',
+                ],
+                'documents' => [
+                    'ktp' => $pdf('ktp.pdf'),
+                    'nib_document' => $pdf('nib.pdf'),
+                    'npwp_document' => $pdf('npwp.pdf'),
+                ],
+            ])
+            ->assertRedirect(route('verification.pending'))
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('pending', $companyB->fresh()->verification_status?->value);
     }
 }

@@ -20,6 +20,9 @@ import { computed, onMounted, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
 import PageHeader from '@/components/layout/PageHeader.vue';
 import PageShell from '@/components/layout/PageShell.vue';
+import StatSummaryCards, {
+    type StatSummaryCardItem,
+} from '@/components/layout/StatSummaryCards.vue';
 import {
     Dialog,
     DialogContent,
@@ -154,30 +157,33 @@ const filteredGroups = computed(() => {
     return props.groups;
 });
 
-const statCards = computed(() => [
+const statCards = computed<StatSummaryCardItem[]>(() => [
     {
         key: 'active',
         label: 'Kolaborasi berjalan',
-        value: String(props.stats.active),
-        icon: Handshake,
-        circle: 'bg-blue-500',
+        value: props.stats.active,
+        icon: 'handshake',
+        tone: 'blue',
         hint: 'Kesepakatan yang masih diproses',
+        windowLabel: 'Total keseluruhan',
     },
     {
         key: 'completed',
         label: 'Kolaborasi selesai',
-        value: String(props.stats.completed),
-        icon: CheckCircle2,
-        circle: 'bg-emerald-500',
+        value: props.stats.completed,
+        icon: 'check',
+        tone: 'emerald',
         hint: 'Sudah memiliki laporan event',
+        windowLabel: 'Total keseluruhan',
     },
     {
         key: 'partners',
         label: 'Mitra',
-        value: String(props.stats.partners),
-        icon: Users,
-        circle: 'bg-purple-500',
+        value: props.stats.partners,
+        icon: 'users',
+        tone: 'purple',
         hint: isCompany.value ? 'Event Organizer' : 'Perusahaan sponsor',
+        windowLabel: 'Total keseluruhan',
     },
 ]);
 
@@ -312,37 +318,11 @@ function submitFeedback(item: CollaborationItem): void {
             </template>
         </PageHeader>
 
-        <div class="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <article
-                v-for="card in statCards"
-                :key="card.key"
-                class="flex h-full min-h-[116px] items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-            >
-                <span
-                    class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white"
-                    :class="card.circle"
-                >
-                    <component :is="card.icon" class="h-6 w-6" />
-                </span>
-                <div class="min-w-0 flex-1">
-                    <p class="truncate text-sm font-semibold text-sm-navy">
-                        {{ card.label }}
-                    </p>
-                    <p
-                        class="mt-0.5 text-[28px] leading-tight font-bold text-sm-navy xl:text-[32px]"
-                        :class="
-                            card.key === 'value' ? 'text-xl xl:text-2xl' : ''
-                        "
-                    >
-                        {{ card.value }}
-                    </p>
-                    <p
-                        class="mt-1 line-clamp-2 text-[11px] leading-snug text-sm-card/60"
-                    >
-                        {{ card.hint }}
-                    </p>
-                </div>
-            </article>
+        <div class="mt-6">
+            <StatSummaryCards
+                :cards="statCards"
+                aria-label="Statistik riwayat kolaborasi"
+            />
         </div>
 
         <div class="mt-6 flex flex-wrap gap-2">

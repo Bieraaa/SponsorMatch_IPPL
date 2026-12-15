@@ -1,102 +1,48 @@
 <script setup lang="ts">
-import { Link, router } from '@inertiajs/vue3';
-import { Flag, LayoutDashboard, LogOut, ShieldCheck, Users } from '@lucide/vue';
-import { useCurrentUrl } from '@/composables/useCurrentUrl';
+import { usePage } from '@inertiajs/vue3';
+import { ShieldCheck } from '@lucide/vue';
+import { computed } from 'vue';
+import AdminSidebar from '@/components/AdminSidebar.vue';
+import AppContent from '@/components/AppContent.vue';
+import AppShell from '@/components/AppShell.vue';
+import { SidebarTrigger } from '@/components/ui/sidebar';
+import { Toaster } from '@/components/ui/sonner';
 
-const { isCurrentUrl, isCurrentOrParentUrl } = useCurrentUrl();
-
-function logout(): void {
-    router.post('/logout');
-}
+const page = usePage();
+const adminName = computed(() => page.props.auth?.user?.name ?? 'Admin');
 </script>
 
 <template>
-    <div class="min-h-svh bg-[#F7F8FA]">
-        <header class="sticky top-0 z-30 border-b border-gray-200 bg-white">
-            <div
-                class="mx-auto flex h-16 w-full max-w-[1180px] items-center justify-between gap-3 px-4 xl:px-0"
+    <AppShell variant="sidebar" class="h-svh overflow-hidden">
+        <AdminSidebar />
+        <AppContent variant="sidebar" class="h-svh min-w-0 overflow-hidden">
+            <header
+                class="flex h-16 shrink-0 items-center justify-between gap-3 border-b border-gray-200 bg-white px-4 sm:px-6"
             >
-                <Link
-                    href="/admin/dashboard"
-                    class="flex min-w-0 items-center gap-2"
-                >
-                    <img
-                        src="/assets/logo_sponsormatch_sidebar.png"
-                        alt="SponsorMatch"
-                        width="216"
-                        height="37"
-                        class="h-auto w-[150px] sm:w-[180px]"
-                    />
+                <div class="flex items-center gap-2.5">
+                    <SidebarTrigger class="-ml-1 text-sm-navy" />
                     <span
-                        class="hidden rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-semibold tracking-wide text-sm-red uppercase sm:inline"
+                        class="text-sm font-semibold text-sm-navy sm:text-[15px]"
                     >
-                        Admin
+                        Panel Admin
                     </span>
-                </Link>
+                </div>
 
-                <nav class="flex shrink-0 items-center gap-1 text-sm">
-                    <Link
-                        href="/admin/dashboard"
-                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium transition-colors"
-                        :class="
-                            isCurrentUrl('/admin/dashboard')
-                                ? 'bg-sm-navy text-white'
-                                : 'text-sm-navy hover:bg-gray-100'
-                        "
-                    >
-                        <LayoutDashboard class="size-4" aria-hidden="true" />
-                        <span class="hidden sm:inline">Dashboard</span>
-                    </Link>
-                    <Link
-                        href="/admin/verifications"
-                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium transition-colors"
-                        :class="
-                            isCurrentOrParentUrl('/admin/verifications')
-                                ? 'bg-sm-navy text-white'
-                                : 'text-sm-navy hover:bg-gray-100'
-                        "
-                    >
-                        <ShieldCheck class="size-4" aria-hidden="true" />
-                        <span class="hidden sm:inline">Verifikasi</span>
-                    </Link>
-                    <Link
-                        href="/admin/users"
-                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium transition-colors"
-                        :class="
-                            isCurrentOrParentUrl('/admin/users')
-                                ? 'bg-sm-navy text-white'
-                                : 'text-sm-navy hover:bg-gray-100'
-                        "
-                    >
-                        <Users class="size-4" aria-hidden="true" />
-                        <span class="hidden sm:inline">Akun</span>
-                    </Link>
-                    <Link
-                        href="/admin/reports"
-                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium transition-colors"
-                        :class="
-                            isCurrentOrParentUrl('/admin/reports')
-                                ? 'bg-sm-navy text-white'
-                                : 'text-sm-navy hover:bg-gray-100'
-                        "
-                    >
-                        <Flag class="size-4" aria-hidden="true" />
-                        <span class="hidden sm:inline">Laporan</span>
-                    </Link>
-                    <button
-                        type="button"
-                        class="flex items-center gap-1.5 rounded-lg px-3 py-2 font-medium text-sm-navy transition-colors hover:bg-gray-100"
-                        @click="logout"
-                    >
-                        <LogOut class="size-4" aria-hidden="true" />
-                        <span class="hidden sm:inline">Keluar</span>
-                    </button>
-                </nav>
-            </div>
-        </header>
+                <div
+                    class="inline-flex items-center gap-1.5 rounded-full bg-red-50 px-3 py-1 text-xs font-semibold text-sm-red"
+                >
+                    <ShieldCheck class="size-3.5 shrink-0" aria-hidden="true" />
+                    <span class="max-w-[160px] truncate">{{ adminName }}</span>
+                </div>
+            </header>
 
-        <main>
-            <slot />
-        </main>
-    </div>
+            <main
+                scroll-region
+                class="min-h-0 flex-1 overflow-x-clip overflow-y-auto bg-[#F7F8FA]"
+            >
+                <slot />
+            </main>
+        </AppContent>
+        <Toaster />
+    </AppShell>
 </template>

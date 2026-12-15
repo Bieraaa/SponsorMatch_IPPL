@@ -13,6 +13,7 @@ use App\Notifications\AccountSanctionNotification;
 use App\Notifications\ReportClosedNotification;
 use App\Services\AccountStatusService;
 use App\Services\ReportService;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
@@ -41,6 +42,12 @@ class ReportController extends Controller
 
         $reports = Report::query()
             ->with(['reporter', 'reported'])
+            ->whereHas('reporter', function (Builder $query): void {
+                $query->where('data_origin', '!=', 'dummy')->orWhereNull('data_origin');
+            })
+            ->whereHas('reported', function (Builder $query): void {
+                $query->where('data_origin', '!=', 'dummy')->orWhereNull('data_origin');
+            })
             ->when(
                 in_array($status, ReportStatus::values(), true),
                 fn ($query) => $query->where('status', $status),

@@ -9,6 +9,7 @@ use App\Http\Controllers\Controller;
 use App\Models\CompanyProfile;
 use App\Models\EoProfile;
 use App\Models\User;
+use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 use Inertia\Inertia;
@@ -46,12 +47,11 @@ class UserController extends Controller
             $role = 'all';
         }
 
-        $users = User::query()
+        $users = $this->realDirectoryUsers()
             ->with([
                 'companyProfile:idCompany,idUser,companyName,industry',
                 'eoProfile:idEventOrganizer,idUser,eo_name,eo_field',
             ])
-            ->whereIn('role', self::DIRECTORY_ROLES)
             ->when($role !== 'all', fn ($query) => $query->where('role', $role))
             ->when($search !== '', function ($query) use ($search): void {
                 $like = '%'.$this->escapeLike($search).'%';
@@ -87,15 +87,13 @@ class UserController extends Controller
                 'search' => $search,
             ],
             'counts' => [
-                'all' => User::query()->whereIn('role', self::DIRECTORY_ROLES)->count(),
-                'sponsor' => User::query()->where('role', UserRole::Perusahaan->value)->count(),
-                'eo' => User::query()->where('role', UserRole::EventOrganizer->value)->count(),
-                'pending_verification' => User::query()
-                    ->whereIn('role', self::DIRECTORY_ROLES)
+                'all' => $this->realDirectoryUsers()->count(),
+                'sponsor' => $this->realDirectoryUsers()->where('role', UserRole::Perusahaan->value)->count(),
+                'eo' => $this->realDirectoryUsers()->where('role', UserRole::EventOrganizer->value)->count(),
+                'pending_verification' => $this->realDirectoryUsers()
                     ->where('verification_status', VerificationStatus::Pending->value)
                     ->count(),
-                'suspended_or_banned' => User::query()
-                    ->whereIn('role', self::DIRECTORY_ROLES)
+                'suspended_or_banned' => $this->realDirectoryUsers()
                     ->whereIn('account_status', [
                         AccountStatus::Suspended->value,
                         AccountStatus::Banned->value,
@@ -103,6 +101,21 @@ class UserController extends Controller
                     ->count(),
             ],
         ]);
+    }
+
+    /**
+     * Selaraskan direktori admin dengan Dashboard Admin: kecualikan akun
+     * data contoh agar total operasional selalu konsisten.
+     *
+     * @return Builder<User>
+     */
+    private function realDirectoryUsers(): Builder
+    {
+        return User::query()
+            ->whereIn('role', self::DIRECTORY_ROLES)
+            ->where(function (Builder $query): void {
+                $query->where('data_origin', '!=', 'dummy')->orWhereNull('data_origin');
+            });
     }
 
     /**

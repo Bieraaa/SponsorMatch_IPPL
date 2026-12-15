@@ -11,6 +11,7 @@ use App\Models\Kategori;
 use App\Models\Review;
 use App\Models\User;
 use App\Services\CompanyPresenter;
+use App\Services\VerificationService;
 use Illuminate\Contracts\Auth\MustVerifyEmail;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -118,6 +119,11 @@ class ProfileController extends Controller
                 'label' => $user->verification_status?->label(),
                 'is_verified' => $user->isVerifiedAccount(),
             ],
+            // Data registrasi & kebutuhan verifikasi perusahaan hanya dikirim
+            // ke halaman pengaturan milik pemilik akun sendiri.
+            'companyVerification' => $user->isCompany()
+                ? app(VerificationService::class)->ownerCompanyVerificationSummary($user)
+                : null,
             'companyProfile' => $companyProfile,
             'companyCategories' => $companyCategories,
             'companyLogoConfig' => $companyLogoConfig,

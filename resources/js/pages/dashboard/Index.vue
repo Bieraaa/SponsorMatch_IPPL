@@ -163,8 +163,9 @@ const statCards = computed(() => {
             display: String(s?.terkirim.value ?? 0),
             diff: s?.terkirim.diff ?? null,
             icon: Send,
-            circle: 'bg-blue-500',
+            tone: 'bg-blue-50 text-blue-600',
             hint: null as string | null,
+            windowLabel: 'Total keseluruhan',
         },
         {
             key: 'disetujui',
@@ -172,8 +173,9 @@ const statCards = computed(() => {
             display: String(s?.disetujui.value ?? 0),
             diff: s?.disetujui.diff ?? null,
             icon: CircleCheck,
-            circle: 'bg-green-500',
+            tone: 'bg-emerald-50 text-emerald-600',
             hint: null,
+            windowLabel: 'Total keseluruhan',
         },
         {
             key: 'pendanaan',
@@ -181,8 +183,9 @@ const statCards = computed(() => {
             display: `${s?.persentase_pendanaan ?? 0}%`,
             diff: null,
             icon: Wallet,
-            circle: 'bg-orange-500',
+            tone: 'bg-amber-50 text-amber-600',
             hint: `Terkumpul ${rupiah(s?.pendanaan ?? 0)} dari target ${rupiah(s?.target_pendanaan ?? 0)}`,
+            windowLabel: 'Total keseluruhan',
         },
         {
             key: 'tindak',
@@ -190,8 +193,9 @@ const statCards = computed(() => {
             display: String(s?.perlu_tindak_lanjut ?? 0),
             diff: null,
             icon: Clock,
-            circle: 'bg-sm-red',
+            tone: 'bg-red-50 text-sm-red',
             hint: 'Proposal menunggu follow up proposal',
+            windowLabel: 'Saat ini',
         },
     ];
 });
@@ -271,8 +275,9 @@ type CompanyStat = {
     label: string;
     value: number | string;
     icon: Component;
-    circle: string;
+    tone: string;
     hint: string;
+    windowLabel: string;
     href?: string;
 };
 
@@ -284,32 +289,36 @@ const companyStats = computed<CompanyStat[]>(() => {
             label: 'Campaign aktif',
             value: stats?.campaign_active ?? 0,
             icon: ClipboardList,
-            circle: 'bg-[#46B450]',
+            tone: 'bg-emerald-50 text-emerald-600',
             hint: 'Campaign yang sedang berjalan',
+            windowLabel: 'Saat ini',
             href: '/company/campaigns',
         },
         {
             label: 'Proposal Masuk',
             value: stats?.proposals_received ?? 0,
             icon: Send,
-            circle: 'bg-[#5B7DBE]',
+            tone: 'bg-blue-50 text-blue-600',
             hint: 'Proposal dari Event Organizer',
+            windowLabel: 'Total keseluruhan',
             href: sponsorProposalsIndex().url,
         },
         {
             label: 'Kolaborasi aktif',
             value: stats?.active_collaborations ?? 0,
             icon: CalendarDays,
-            circle: 'bg-[#F7836B]',
+            tone: 'bg-indigo-50 text-indigo-600',
             hint: 'Kerja sama yang sedang berjalan',
+            windowLabel: 'Saat ini',
             href: '/collaborations',
         },
         {
             label: 'Penawaran',
             value: stats?.pending_offers ?? 0,
             icon: Handshake,
-            circle: 'bg-[#F3B300]',
+            tone: 'bg-amber-50 text-amber-600',
             hint: 'Penawaran yang menunggu respons',
+            windowLabel: 'Saat ini',
             href: '/offers',
         },
     ];
@@ -373,9 +382,10 @@ const matchBadgeTint = (match: number) =>
                     :label="card.label"
                     :value="card.display"
                     :icon="card.icon"
-                    :tone="card.circle"
+                    :tone="card.tone"
                     :hint="card.hint"
                     :diff="card.diff"
+                    :window-label="card.windowLabel"
                 />
             </div>
 
@@ -706,8 +716,9 @@ const matchBadgeTint = (match: number) =>
                     :label="card.label"
                     :value="card.value"
                     :icon="card.icon"
-                    :tone="card.circle"
+                    :tone="card.tone"
                     :hint="card.hint"
+                    :window-label="card.windowLabel"
                     :href="card.href ?? null"
                 />
             </div>

@@ -8,9 +8,11 @@ import {
     Handshake,
     Inbox,
     Megaphone,
+    MessageCircle,
     Send,
     TrendingDown,
     TrendingUp,
+    Users,
     X,
 } from '@lucide/vue';
 import { computed } from 'vue';
@@ -22,7 +24,8 @@ export type StatCardTone =
     | 'amber'
     | 'red'
     | 'slate'
-    | 'indigo';
+    | 'indigo'
+    | 'purple';
 
 export type StatCardIcon =
     | 'send'
@@ -34,7 +37,9 @@ export type StatCardIcon =
     | 'list'
     | 'megaphone'
     | 'file'
-    | 'handshake';
+    | 'handshake'
+    | 'message'
+    | 'users';
 
 export type StatSummaryCardItem = {
     key: string;
@@ -75,6 +80,8 @@ const iconMap: Record<StatCardIcon, Component> = {
     megaphone: Megaphone,
     file: FileText,
     handshake: Handshake,
+    message: MessageCircle,
+    users: Users,
 };
 
 const toneMap: Record<StatCardTone, string> = {
@@ -84,13 +91,20 @@ const toneMap: Record<StatCardTone, string> = {
     red: 'bg-red-50 text-sm-red',
     slate: 'bg-slate-100 text-slate-600',
     indigo: 'bg-indigo-50 text-indigo-600',
+    purple: 'bg-purple-50 text-purple-600',
 };
 
-const gridClass = computed(() =>
-    props.cards.length >= 5
-        ? 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5'
-        : 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4',
-);
+const gridClass = computed(() => {
+    if (props.cards.length >= 5) {
+        return 'grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5';
+    }
+
+    if (props.cards.length === 3) {
+        return 'grid grid-cols-1 gap-4 sm:grid-cols-3';
+    }
+
+    return 'grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-4';
+});
 
 const resolvedCards = computed(() =>
     props.cards.map((card) => ({

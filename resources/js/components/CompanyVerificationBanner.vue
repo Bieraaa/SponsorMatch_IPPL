@@ -2,19 +2,21 @@
 import { Link, usePage } from '@inertiajs/vue3';
 import { ArrowRight, CircleAlert } from '@lucide/vue';
 import { computed } from 'vue';
-import { edit as profileEdit } from '@/routes/profile';
 
 /**
  * Banner mode lihat-saja untuk perusahaan yang belum terverifikasi.
  *
  * Akun perusahaan boleh masuk dashboard dan membuka halaman fitur, tetapi
  * semua aksi tulis diblokir backend sampai admin menyetujui verifikasi.
- * Banner ini mengarahkan pengguna ke halaman Profil akun untuk
- * menyelesaikan verifikasinya.
+ * Banner ini mengarahkan pengguna langsung ke halaman verifikasi (1 klik).
  */
 const page = usePage();
 
 const currentPath = computed(() => (page.url ?? '').split('?')[0]);
+
+const verificationStatus = computed(
+    () => page.props.auth.user?.verification_status ?? null,
+);
 
 const shouldShow = computed(() => {
     const user = page.props.auth.user;
@@ -22,9 +24,15 @@ const shouldShow = computed(() => {
     return (
         user?.role === 'sponsor' &&
         user?.verification_status !== 'verified' &&
-        !currentPath.value.startsWith('/settings/profile')
+        !currentPath.value.startsWith('/verification')
     );
 });
+
+const ctaLabel = computed(() =>
+    verificationStatus.value === 'pending'
+        ? 'Lihat Status Verifikasi'
+        : 'Lengkapi Verifikasi',
+);
 </script>
 
 <template>
@@ -49,10 +57,10 @@ const shouldShow = computed(() => {
             </p>
 
             <Link
-                :href="profileEdit()"
+                href="/verification"
                 class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-950"
             >
-                Buka Profil
+                {{ ctaLabel }}
                 <ArrowRight class="size-3.5" aria-hidden="true" />
             </Link>
         </div>

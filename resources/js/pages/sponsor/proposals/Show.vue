@@ -39,6 +39,8 @@ type EventOption = {
 type Offer = {
     id: number;
     fromSponsor: boolean;
+    senderName?: string;
+    senderRole?: string;
     supportType: string;
     amount: number | null;
     status: string;
@@ -433,14 +435,29 @@ const offerStatusStyle: Record<string, string> = {
                                         .join(', ')
                                 }}
                             </p>
-                            <p class="mt-1 text-[11px] text-gray-400">
-                                {{
-                                    item.fromSponsor
-                                        ? 'Dari perusahaan kamu'
-                                        : 'Dari EO'
-                                }}
-                                · {{ formatDate(item.createdAt) }}
-                            </p>
+                            <div
+                                class="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-gray-500"
+                            >
+                                <span class="font-semibold text-sm-navy">{{
+                                    item.senderName ??
+                                    (item.fromSponsor
+                                        ? 'Perusahaan Anda'
+                                        : (proposal.eoName ??
+                                          'Event Organizer'))
+                                }}</span>
+                                <span
+                                    v-if="item.senderRole"
+                                    class="text-gray-400"
+                                    >({{ item.senderRole }})</span
+                                >
+                                <span
+                                    v-if="item.fromSponsor"
+                                    class="rounded bg-gray-100 px-1.5 py-0.5 text-[10px] font-medium text-gray-600"
+                                    >Anda</span
+                                >
+                                <span>·</span>
+                                <span>{{ formatDate(item.createdAt) }}</span>
+                            </div>
                         </li>
                     </ul>
                 </section>
@@ -641,6 +658,12 @@ const offerStatusStyle: Record<string, string> = {
                     <h2 class="text-[15px] font-semibold text-sm-navy">
                         Ajukan Penawaran
                     </h2>
+                    <p
+                        v-if="proposal.eoName"
+                        class="mt-1 text-xs font-medium text-sm-navy"
+                    >
+                        Untuk akun: {{ proposal.eoName }}
+                    </p>
                     <p class="mt-1 text-[11px] text-gray-500">
                         Ajukan nominal atau bentuk dukungan lain. Status berubah
                         menjadi negosiasi.
