@@ -88,7 +88,18 @@ function onLogoChange(event: Event): void {
 }
 
 function submit(): void {
-    form.patch(update().url, {
+    form.transform((data) => {
+        const payload: Record<string, unknown> = {
+            ...data,
+            _method: 'patch',
+        };
+
+        if (!(data.logo instanceof File)) {
+            delete payload.logo;
+        }
+
+        return payload;
+    }).post(update().url, {
         forceFormData: true,
         preserveScroll: true,
         onSuccess: () => {

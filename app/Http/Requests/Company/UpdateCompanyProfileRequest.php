@@ -69,7 +69,9 @@ class UpdateCompanyProfileRequest extends FormRequest
             'description' => ['nullable', 'string', 'max:3000'],
             'website' => ['nullable', 'url', 'max:255'],
             'sponsorship_min' => ['nullable', 'integer', 'min:0'],
-            'sponsorship_max' => ['nullable', 'integer', 'min:0', 'gte:sponsorship_min'],
+            'sponsorship_max' => filled($this->input('sponsorship_min'))
+                ? ['nullable', 'integer', 'min:0', 'gte:sponsorship_min']
+                : ['nullable', 'integer', 'min:0'],
             'event_types' => ['nullable', 'string', 'max:500'],
             'target_audience' => ['nullable', 'string', 'max:500'],
             'categories' => ['nullable', 'array'],

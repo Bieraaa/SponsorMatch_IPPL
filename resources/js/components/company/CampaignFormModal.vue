@@ -499,9 +499,36 @@ function submit(): void {
     };
 
     if (props.campaign) {
-        form.patch(update(props.campaign.id).url, options);
+        form.transform((data) => {
+            const payload: Record<string, unknown> = {
+                ...data,
+                _method: 'patch',
+            };
+
+            if (!(data.banner instanceof File)) {
+                delete payload.banner;
+            }
+
+            if (!(data.brief_document instanceof File)) {
+                delete payload.brief_document;
+            }
+
+            return payload;
+        }).post(update(props.campaign.id).url, options);
     } else {
-        form.post(store().url, options);
+        form.transform((data) => {
+            const payload: Record<string, unknown> = { ...data };
+
+            if (!(data.banner instanceof File)) {
+                delete payload.banner;
+            }
+
+            if (!(data.brief_document instanceof File)) {
+                delete payload.brief_document;
+            }
+
+            return payload;
+        }).post(store().url, options);
     }
 }
 </script>

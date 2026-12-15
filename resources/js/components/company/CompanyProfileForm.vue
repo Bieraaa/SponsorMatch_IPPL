@@ -73,6 +73,10 @@ function onLogoChange(event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
 
+    if (!file) {
+        return;
+    }
+
     form.logo = file;
 
     if (objectUrl !== null) {
@@ -80,18 +84,32 @@ function onLogoChange(event: Event): void {
         objectUrl = null;
     }
 
-    if (file) {
-        objectUrl = URL.createObjectURL(file);
-        logoPreview.value = objectUrl;
-    }
+    objectUrl = URL.createObjectURL(file);
+    logoPreview.value = objectUrl;
 }
 
 function submit(): void {
-    form.patch(update().url, {
+    form.transform((data) => {
+        const payload: Record<string, unknown> = {
+            ...data,
+            _method: 'patch',
+        };
+
+        if (!(data.logo instanceof File)) {
+            delete payload.logo;
+        }
+
+        return payload;
+    }).post(update().url, {
         forceFormData: true,
         preserveScroll: true,
         onSuccess: () => {
             form.logo = null;
+
+            if (objectUrl !== null) {
+                URL.revokeObjectURL(objectUrl);
+                objectUrl = null;
+            }
 
             if (fileInput.value) {
                 fileInput.value.value = '';

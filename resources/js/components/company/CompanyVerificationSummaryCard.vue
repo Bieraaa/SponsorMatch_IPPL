@@ -14,9 +14,10 @@ import {
     RotateCcw,
     ShieldCheck,
     Upload,
+    X,
     XCircle,
 } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, nextTick, ref } from 'vue';
 
 export type OwnerVerificationNumber = {
     type: string;
@@ -187,6 +188,44 @@ const form = useForm({
 });
 
 const selectedFileNames = ref<Record<string, string | null>>({});
+const clientFileErrors = ref<Record<string, string | null>>({});
+const fileInputRefs = new Map<string, HTMLInputElement>();
+const errorSummaryRef = ref<HTMLElement | null>(null);
+
+const MAX_DOC_BYTES = 5 * 1024 * 1024;
+const ALLOWED_DOC_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
+const ALLOWED_DOC_MIMES = ['application/pdf', 'image/jpeg', 'image/png'];
+
+function setFileInputRef(docType: string, el: unknown): void {
+    if (el instanceof HTMLInputElement) {
+        fileInputRefs.set(docType, el);
+    } else {
+        fileInputRefs.delete(docType);
+    }
+}
+
+function openFilePicker(docType: string): void {
+    if (form.processing) {
+        return;
+    }
+
+    const input = fileInputRefs.get(docType);
+    if (input) {
+        // Reset value sebelum membuka dialog agar memilih ulang file dengan nama sama tetap memicu @change.
+        input.value = '';
+        input.click();
+    }
+}
+
+function clearSelectedFile(docType: string): void {
+    form.documents[docType] = null;
+    selectedFileNames.value[docType] = null;
+    clientFileErrors.value[docType] = null;
+    const input = fileInputRefs.get(docType);
+    if (input) {
+        input.value = '';
+    }
+}
 
 const showInlineForm = computed(() => {
     if (!props.editable || props.verification.is_pending) {
@@ -275,35 +314,86 @@ const dynamicDocuments = computed(() => {
     });
 });
 
-const topLevelError = computed(() => {
+const allErrorMessages = computed<string[]>(() => {
     const errors = form.errors as Record<string, string | undefined>;
 
-    return (
-        errors.verification ??
-        errors.eo_type ??
-        errors.business_form ??
-        errors.is_authorized_representative ??
-        null
+    return Object.values(errors).filter(
+        (msg): msg is string => typeof msg === 'string' && msg.trim() !== '',
     );
 });
 
 function onFileChange(docType: string, event: Event): void {
     const input = event.target as HTMLInputElement;
     const file = input.files?.[0] ?? null;
+
+    // Jika pengguna menekan Batal pada dialog pilih file, jangan hapus file yang sudah dipilih.
+    if (!file) {
+        return;
+    }
+
+    const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
+    if (
+        !ALLOWED_DOC_EXTENSIONS.includes(ext) ||
+        (file.type !== '' && !ALLOWED_DOC_MIMES.includes(file.type))
+    ) {
+        clientFileErrors.value[docType] =
+            'Format berkas harus PDF, JPG, JPEG, atau PNG.';
+        input.value = '';
+
+        return;
+    }
+
+    if (file.size > MAX_DOC_BYTES) {
+        clientFileErrors.value[docType] =
+            'Ukuran berkas maksimal 5 MB. Kompres atau pilih file yang lebih kecil.';
+        input.value = '';
+
+        return;
+    }
+
+    clientFileErrors.value[docType] = null;
+    form.clearErrors(`documents.${docType}` as keyof typeof form.errors);
     form.documents[docType] = file;
-    selectedFileNames.value[docType] = file?.name ?? null;
+    selectedFileNames.value[docType] = file.name;
 }
 
 function submitVerification(): void {
     form.type = props.verification.is_verified ? 'change' : 'initial';
-    form.transform((data) => ({
-        ...data,
-        is_authorized_representative: data.is_authorized_representative
-            ? '1'
-            : '0',
-    })).post('/verification', {
+    form.transform((data) => {
+        const documents: Record<string, File> = {};
+        for (const [docType, file] of Object.entries(data.documents)) {
+            if (file instanceof File) {
+                documents[docType] = file;
+            }
+        }
+
+        return {
+            ...data,
+            documents,
+            is_authorized_representative: data.is_authorized_representative
+                ? '1'
+                : '0',
+        };
+    }).post('/verification', {
         forceFormData: true,
         preserveScroll: true,
+        preserveState: true,
+        onSuccess: () => {
+            selectedFileNames.value = {};
+            clientFileErrors.value = {};
+            for (const key of Object.keys(form.documents)) {
+                form.documents[key] = null;
+            }
+            showChangeForm.value = false;
+        },
+        onError: () => {
+            nextTick(() => {
+                errorSummaryRef.value?.scrollIntoView({
+                    behavior: 'smooth',
+                    block: 'nearest',
+                });
+            });
+        },
     });
 }
 
@@ -468,15 +558,20 @@ function docReviewLabel(status: string | null): string | null {
             @submit.prevent="submitVerification"
         >
             <div
-                v-if="topLevelError"
+                v-if="allErrorMessages.length > 0"
+                ref="errorSummaryRef"
                 role="alert"
-                class="flex items-start gap-2 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-sm-red"
+                class="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-sm-red"
             >
-                <CircleAlert
-                    class="mt-0.5 size-4 shrink-0"
-                    aria-hidden="true"
-                />
-                <span>{{ topLevelError }}</span>
+                <p class="flex items-center gap-1.5 font-semibold">
+                    <CircleAlert class="size-4 shrink-0" aria-hidden="true" />
+                    Pengajuan verifikasi belum bisa dikirim
+                </p>
+                <ul class="mt-1.5 list-disc space-y-0.5 pl-5">
+                    <li v-for="(msg, idx) in allErrorMessages" :key="idx">
+                        {{ msg }}
+                    </li>
+                </ul>
             </div>
 
             <!-- Tipe EO (khusus Event Organizer) -->
@@ -690,15 +785,12 @@ function docReviewLabel(status: string | null): string | null {
                         <div
                             class="flex flex-wrap items-center justify-between gap-2"
                         >
-                            <label
-                                :for="`profile-doc-${doc.type}`"
-                                class="text-xs font-semibold text-sm-navy"
-                            >
+                            <span class="text-xs font-semibold text-sm-navy">
                                 {{ doc.label }}
                                 <span v-if="doc.required" class="text-sm-red"
                                     >*</span
                                 >
-                            </label>
+                            </span>
                             <span
                                 class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
                                 :class="
@@ -711,44 +803,72 @@ function docReviewLabel(status: string | null): string | null {
                             </span>
                         </div>
 
-                        <label
-                            :for="`profile-doc-${doc.type}`"
-                            class="mt-2.5 flex cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50/70 px-3 py-2.5 text-xs transition-colors hover:border-sm-red/50 hover:bg-red-50/30"
-                        >
-                            <span class="flex min-w-0 items-center gap-2">
-                                <FileUp
-                                    class="size-4 shrink-0 text-sm-red"
-                                    aria-hidden="true"
-                                />
+                        <input
+                            :id="`profile-doc-${doc.type}`"
+                            :ref="(el) => setFileInputRef(doc.type, el)"
+                            type="file"
+                            accept=".pdf,.jpg,.jpeg,.png"
+                            class="hidden"
+                            @change="onFileChange(doc.type, $event)"
+                        />
+
+                        <div class="mt-2.5 flex items-center gap-2">
+                            <button
+                                type="button"
+                                :disabled="form.processing"
+                                class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50/70 px-3 py-2.5 text-left text-xs transition-colors hover:border-sm-red/50 hover:bg-red-50/30 disabled:cursor-not-allowed disabled:opacity-60"
+                                @click="openFilePicker(doc.type)"
+                            >
+                                <span class="flex min-w-0 items-center gap-2">
+                                    <FileUp
+                                        class="size-4 shrink-0 text-sm-red"
+                                        aria-hidden="true"
+                                    />
+                                    <span
+                                        class="truncate font-medium"
+                                        :class="
+                                            selectedFileNames[doc.type]
+                                                ? 'text-sm-navy'
+                                                : 'text-gray-500'
+                                        "
+                                    >
+                                        {{
+                                            selectedFileNames[doc.type] ||
+                                            (doc.uploaded && doc.original_name
+                                                ? `Terunggah: ${doc.original_name}`
+                                                : `Pilih file ${doc.label}`)
+                                        }}
+                                    </span>
+                                </span>
                                 <span
-                                    class="truncate font-medium"
-                                    :class="
-                                        selectedFileNames[doc.type]
-                                            ? 'text-sm-navy'
-                                            : 'text-gray-500'
-                                    "
+                                    class="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-sm-navy ring-1 ring-gray-200"
                                 >
                                     {{
-                                        selectedFileNames[doc.type] ||
-                                        (doc.uploaded && doc.original_name
-                                            ? `Terunggah: ${doc.original_name}`
-                                            : `Pilih file ${doc.label}`)
+                                        selectedFileNames[doc.type]
+                                            ? 'Ganti File'
+                                            : 'Pilih File'
                                     }}
                                 </span>
-                            </span>
-                            <span
-                                class="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-sm-navy ring-1 ring-gray-200"
+                            </button>
+
+                            <button
+                                v-if="selectedFileNames[doc.type]"
+                                type="button"
+                                :disabled="form.processing"
+                                :aria-label="`Hapus file ${doc.label}`"
+                                class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-sm-red"
+                                @click="clearSelectedFile(doc.type)"
                             >
-                                Pilih File
-                            </span>
-                            <input
-                                :id="`profile-doc-${doc.type}`"
-                                type="file"
-                                accept=".pdf,.jpg,.jpeg,.png"
-                                class="sr-only"
-                                @change="onFileChange(doc.type, $event)"
-                            />
-                        </label>
+                                <X class="size-4" aria-hidden="true" />
+                            </button>
+                        </div>
+
+                        <p
+                            v-if="clientFileErrors[doc.type]"
+                            class="mt-1.5 text-xs text-sm-red"
+                        >
+                            {{ clientFileErrors[doc.type] }}
+                        </p>
 
                         <div
                             v-if="doc.uploaded && doc.download_url"
@@ -788,13 +908,18 @@ function docReviewLabel(status: string | null): string | null {
                 >
                     <Upload class="size-4" aria-hidden="true" />
                     {{
-                        form.processing
-                            ? 'Mengirim pengajuan...'
-                            : verification.is_verified
-                              ? 'Kirim Perubahan Data'
-                              : isEo
-                                ? 'Ajukan Verifikasi EO'
-                                : 'Ajukan Verifikasi Perusahaan'
+                        form.processing &&
+                        form.progress &&
+                        typeof form.progress.percentage === 'number' &&
+                        form.progress.percentage < 100
+                            ? `Mengunggah ${form.progress.percentage}%...`
+                            : form.processing
+                              ? 'Mengirim pengajuan...'
+                              : verification.is_verified
+                                ? 'Kirim Perubahan Data'
+                                : isEo
+                                  ? 'Ajukan Verifikasi EO'
+                                  : 'Ajukan Verifikasi Perusahaan'
                     }}
                 </button>
             </div>

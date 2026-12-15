@@ -295,7 +295,19 @@ function submit(): void {
     serverError.value = null;
     form.clearErrors();
 
-    form.patch(updateProfile.url(), {
+    form.transform((data) => {
+        const payload: Record<string, unknown> = {
+            _method: 'patch',
+            name: data.name,
+            nomor_telepon: data.nomor_telepon,
+        };
+
+        if (data.avatar instanceof File) {
+            payload.avatar = data.avatar;
+        }
+
+        return payload;
+    }).post(updateProfile.url(), {
         preserveScroll: true,
         forceFormData: true,
         onSuccess: () => {
@@ -363,9 +375,11 @@ const inputClass =
                 </p>
             </header>
 
-            <!-- Status verifikasi identitas (non-perusahaan; perusahaan melihat kartu lengkap di bawah Profil Perusahaan) -->
+            <!-- Status verifikasi identitas (hanya bila kartu verifikasi inline tidak tersedia) -->
             <div
-                v-if="!companyVerification && !verificationStatus.is_verified"
+                v-if="
+                    !activeOwnerVerification && !verificationStatus.is_verified
+                "
                 class="mb-5 flex flex-col gap-2 rounded-xl border border-sm-navy/15 bg-white px-4 py-3 text-sm text-sm-navy sm:flex-row sm:items-center sm:justify-between"
             >
                 <p class="flex items-start gap-2">
