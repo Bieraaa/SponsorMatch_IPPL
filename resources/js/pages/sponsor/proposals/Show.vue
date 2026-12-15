@@ -6,11 +6,18 @@ import {
     CalendarDays,
     Check,
     Download,
+    ExternalLink,
+    Eye,
     FileText,
+    ListChecks,
     MapPin,
+    Maximize2,
+    MessageSquareText,
     Paperclip,
+    Tag,
     Target,
     Upload,
+    Users,
     Wallet,
     X,
 } from '@lucide/vue';
@@ -22,6 +29,13 @@ import {
     rupiahInputDigits,
 } from '@/lib/utils';
 import PageShell from '@/components/layout/PageShell.vue';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 import {
     dokumen,
     index,
@@ -56,7 +70,22 @@ type Tracking = {
     stage: string;
     stageLabel: string;
     initiatedBy: string;
+    message?: string | null;
     sentAt: string | null;
+};
+
+type ProposalEventDetail = {
+    id: number;
+    title: string;
+    type: string | null;
+    description: string | null;
+    target: string | null;
+    location: string | null;
+    startsAt: string | null;
+    endsAt: string | null;
+    expectedParticipants: number | null;
+    budgetNeeded: number | null;
+    sponsorBenefits: string | null;
 };
 
 type Support = {
@@ -80,6 +109,7 @@ type Support = {
 type Proposal = {
     id: number;
     title: string;
+    tema?: string | null;
     description: string;
     targetAudience: string;
     location: string;
@@ -91,7 +121,17 @@ type Proposal = {
     endDate: string | null;
     kategori: string | null;
     eoName: string | null;
+    eoAvatar?: string | null;
+    eoProfileUrl?: string | null;
     documentAvailable: boolean;
+    documentPreviewUrl?: string | null;
+    documentDownloadUrl?: string | null;
+    events?: ProposalEventDetail[];
+    eventsSummary?: {
+        count: number;
+        totalBudget: number;
+        generalBudget: number;
+    };
 };
 
 /**
@@ -249,7 +289,34 @@ function respond(action: 'accept' | 'reject'): void {
 }
 
 function download(): void {
-    window.location.href = dokumen(props.proposal.id).url;
+    window.location.href =
+        props.proposal.documentDownloadUrl ?? dokumen(props.proposal.id).url;
+}
+
+const previewModalOpen = ref(false);
+const showInlinePdf = ref(true);
+
+const pdfPreviewUrl = computed(() => {
+    if (!props.proposal.documentAvailable) {
+        return null;
+    }
+
+    return (
+        props.proposal.documentPreviewUrl ??
+        `${dokumen(props.proposal.id).url}?preview=1`
+    );
+});
+
+const proposalEvents = computed<ProposalEventDetail[]>(
+    () => props.proposal.events ?? [],
+);
+
+function formatNumber(value: number | null): string {
+    if (value === null || value === undefined) {
+        return '-';
+    }
+
+    return new Intl.NumberFormat('id-ID').format(value);
 }
 
 const benefits = computed(() =>
@@ -282,30 +349,86 @@ const offerStatusStyle: Record<string, string> = {
         </Link>
 
         <header class="mt-4 flex flex-wrap items-start justify-between gap-4">
-            <div class="min-w-0">
-                <p
-                    class="text-xs font-medium tracking-wide text-sm-red uppercase"
-                >
-                    {{ proposal.kategori }}
-                </p>
+            <div class="min-w-0 flex-1">
+                <div class="flex flex-wrap items-center gap-2">
+                    <p
+                        v-if="proposal.kategori"
+                        class="text-xs font-medium tracking-wide text-sm-red uppercase"
+                    >
+                        {{ proposal.kategori }}
+                    </p>
+                    <span
+                        v-if="campaignTitle"
+                        class="rounded-full bg-blue-50 px-2.5 py-0.5 text-[11px] font-medium text-blue-700"
+                    >
+                        Untuk campaign: {{ campaignTitle }}
+                    </span>
+                </div>
                 <h1
                     class="mt-1 text-2xl leading-tight font-semibold text-sm-navy lg:text-[30px]"
                 >
                     {{ proposal.title }}
                 </h1>
-                <p class="mt-2 text-sm text-sm-card/70">
-                    Diajukan oleh {{ proposal.eoName ?? 'Event Organizer' }}
+                <p
+                    v-if="proposal.tema"
+                    class="mt-1 flex items-center gap-1.5 text-sm font-medium text-sm-card/80"
+                >
+                    <Tag class="size-3.5 shrink-0 text-sm-red" />
+                    Tema: {{ proposal.tema }}
                 </p>
+                <div
+                    class="mt-2 flex flex-wrap items-center gap-2 text-sm text-sm-card/70"
+                >
+                    <span>
+                        Diajukan oleh
+                        <Link
+                            v-if="proposal.eoProfileUrl"
+                            :href="proposal.eoProfileUrl"
+                            class="font-semibold text-sm-navy underline-offset-4 hover:text-sm-red hover:underline"
+                        >
+                            {{ proposal.eoName ?? 'Event Organizer' }}
+                        </Link>
+                        <strong v-else class="font-semibold text-sm-navy">
+                            {{ proposal.eoName ?? 'Event Organizer' }}
+                        </strong>
+                    </span>
+                    <span v-if="tracking.sentAt" class="text-gray-400">·</span>
+                    <span v-if="tracking.sentAt" class="text-xs text-gray-500">
+                        Dikirim {{ formatDate(tracking.sentAt) }}
+                    </span>
+                </div>
             </div>
-            <button
-                v-if="proposal.documentAvailable"
-                type="button"
-                class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-4 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
-                @click="download"
+
+            <div
+                v-if="proposal.documentAvailable && pdfPreviewUrl"
+                class="flex flex-wrap items-center gap-2"
             >
-                <Download class="size-4" />
-                Unduh Dokumen
-            </button>
+                <button
+                    type="button"
+                    class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-sm-navy px-4 text-xs font-semibold text-white transition-colors hover:bg-sm-card"
+                    @click="previewModalOpen = true"
+                >
+                    <Eye class="size-4" />
+                    Lihat Proposal
+                </button>
+                <a
+                    :href="pdfPreviewUrl"
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    class="inline-flex h-10 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                >
+                    <ExternalLink class="size-3.5" />
+                    Tab Baru
+                </a>
+                <button
+                    type="button"
+                    class="inline-flex h-10 items-center justify-center gap-2 rounded-lg border border-gray-200 bg-white px-3.5 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                    @click="download"
+                >
+                    <Download class="size-4" />
+                    Unduh PDF
+                </button>
+            </div>
             <p v-else class="text-[12px] text-sm-card/60">
                 Dokumen belum tersedia
             </p>
@@ -315,6 +438,79 @@ const offerStatusStyle: Record<string, string> = {
             class="mt-6 grid items-start gap-6 xl:grid-cols-[minmax(0,1fr)_340px]"
         >
             <div class="min-w-0 space-y-6">
+                <!-- Pesan pengantar dari EO (bila ada) -->
+                <section
+                    v-if="tracking.message"
+                    class="rounded-2xl border border-amber-200 bg-amber-50/60 p-5 shadow-sm"
+                >
+                    <h2
+                        class="flex items-center gap-2 text-[14px] font-semibold text-amber-900"
+                    >
+                        <MessageSquareText class="size-4 shrink-0" />
+                        Pesan Pengantar dari EO
+                    </h2>
+                    <p
+                        class="mt-2 text-[13px] leading-relaxed whitespace-pre-line text-amber-950/85"
+                    >
+                        {{ tracking.message }}
+                    </p>
+                </section>
+
+                <!-- Pratinjau dokumen PDF proposal langsung di halaman -->
+                <section
+                    v-if="proposal.documentAvailable && pdfPreviewUrl"
+                    class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
+                >
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2"
+                    >
+                        <div>
+                            <h2
+                                class="flex items-center gap-2 text-[15px] font-semibold text-sm-navy"
+                            >
+                                <FileText class="size-4 text-sm-red" />
+                                Pratinjau Dokumen Proposal (PDF)
+                            </h2>
+                            <p class="mt-0.5 text-xs text-gray-500">
+                                Baca langsung isi dokumen proposal tanpa harus
+                                mengunduh.
+                            </p>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2">
+                            <button
+                                type="button"
+                                class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-medium text-sm-navy transition-colors hover:bg-gray-50"
+                                @click="showInlinePdf = !showInlinePdf"
+                            >
+                                {{
+                                    showInlinePdf
+                                        ? 'Sembunyikan'
+                                        : 'Tampilkan Pratinjau'
+                                }}
+                            </button>
+                            <button
+                                type="button"
+                                class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-2.5 text-xs font-medium text-sm-navy transition-colors hover:bg-gray-50"
+                                @click="previewModalOpen = true"
+                            >
+                                <Maximize2 class="size-3.5" />
+                                Layar Penuh
+                            </button>
+                        </div>
+                    </div>
+
+                    <div
+                        v-if="showInlinePdf"
+                        class="mt-3 overflow-hidden rounded-xl border border-gray-200 bg-gray-100"
+                    >
+                        <iframe
+                            :src="pdfPreviewUrl"
+                            :title="`Pratinjau ${proposal.title}`"
+                            class="h-[560px] w-full bg-white lg:h-[680px]"
+                        />
+                    </div>
+                </section>
+
                 <section
                     class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
                 >
@@ -332,58 +528,258 @@ const offerStatusStyle: Record<string, string> = {
                     class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
                 >
                     <h2 class="text-[15px] font-semibold text-sm-navy">
-                        Informasi Acara
+                        Informasi Lengkap Acara
                     </h2>
-                    <div
-                        class="mt-3 grid gap-2 text-[12px] text-sm-card/75 sm:grid-cols-2"
+                    <dl
+                        class="mt-3 grid gap-3 text-[13px] text-sm-card/80 sm:grid-cols-2"
                     >
-                        <p class="flex items-center gap-2">
-                            <MapPin class="size-4 shrink-0 text-gray-400" />{{
-                                proposal.location || '-'
-                            }}
-                        </p>
-                        <p class="flex items-center gap-2">
-                            <CalendarDays
-                                class="size-4 shrink-0 text-gray-400"
-                            />
-                            {{ formatDate(proposal.startDate) }} –
-                            {{ formatDate(proposal.endDate) }}
-                        </p>
-                        <p class="flex items-center gap-2">
-                            <Target class="size-4 shrink-0 text-gray-400" />{{
-                                proposal.targetAudience || '-'
-                            }}
-                        </p>
-                        <p class="flex items-center gap-2">
-                            <FileText
-                                class="size-4 shrink-0 text-gray-400"
-                            />Jenis:
-                            {{ proposal.needType }}
-                        </p>
-                    </div>
+                        <div
+                            class="rounded-xl border border-gray-100 bg-gray-50/70 p-3"
+                        >
+                            <dt
+                                class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                            >
+                                <Tag class="size-3.5 text-gray-400" />
+                                Tema Proposal
+                            </dt>
+                            <dd class="mt-1 font-medium text-sm-navy">
+                                {{ proposal.tema || 'Tidak disebutkan' }}
+                            </dd>
+                        </div>
+                        <div
+                            class="rounded-xl border border-gray-100 bg-gray-50/70 p-3"
+                        >
+                            <dt
+                                class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                            >
+                                <FileText class="size-3.5 text-gray-400" />
+                                Kategori &amp; Jenis Kebutuhan
+                            </dt>
+                            <dd class="mt-1 font-medium text-sm-navy">
+                                {{ proposal.kategori || '-' }} ·
+                                {{ proposal.needType || '-' }}
+                            </dd>
+                        </div>
+                        <div
+                            class="rounded-xl border border-gray-100 bg-gray-50/70 p-3"
+                        >
+                            <dt
+                                class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                            >
+                                <MapPin class="size-3.5 text-gray-400" />
+                                Lokasi Event
+                            </dt>
+                            <dd class="mt-1 font-medium text-sm-navy">
+                                {{ proposal.location || '-' }}
+                            </dd>
+                        </div>
+                        <div
+                            class="rounded-xl border border-gray-100 bg-gray-50/70 p-3"
+                        >
+                            <dt
+                                class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                            >
+                                <CalendarDays class="size-3.5 text-gray-400" />
+                                Tanggal Pelaksanaan
+                            </dt>
+                            <dd class="mt-1 font-medium text-sm-navy">
+                                {{ formatDate(proposal.startDate) }} –
+                                {{ formatDate(proposal.endDate) }}
+                            </dd>
+                        </div>
+                        <div
+                            class="rounded-xl border border-gray-100 bg-gray-50/70 p-3 sm:col-span-2"
+                        >
+                            <dt
+                                class="flex items-center gap-1.5 text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                            >
+                                <Target class="size-3.5 text-gray-400" />
+                                Target Audiens
+                            </dt>
+                            <dd
+                                class="mt-1 leading-relaxed whitespace-pre-line text-sm-navy"
+                            >
+                                {{ proposal.targetAudience || '-' }}
+                            </dd>
+                        </div>
+                    </dl>
                 </section>
 
                 <section
                     class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
                 >
                     <h2 class="text-[15px] font-semibold text-sm-navy">
-                        Benefit yang Diinginkan
+                        Benefit untuk Sponsor
                     </h2>
-                    <ul class="mt-3 space-y-1.5 text-[12px] text-sm-card/75">
+                    <ul class="mt-3 space-y-1.5 text-[13px] text-sm-card/80">
                         <li
                             v-for="(benefit, i) in benefits"
                             :key="i"
                             class="flex items-start gap-2"
                         >
                             <span
-                                class="mt-1.5 size-1.5 shrink-0 rounded-full bg-sm-red"
+                                class="mt-2 size-1.5 shrink-0 rounded-full bg-sm-red"
                             ></span>
-                            <span>{{ benefit }}</span>
+                            <span class="leading-relaxed">{{ benefit }}</span>
                         </li>
                         <li v-if="benefits.length === 0" class="text-gray-400">
                             Tidak disebutkan
                         </li>
                     </ul>
+                </section>
+
+                <!-- Rangkaian Acara lengkap (semua isian EO) -->
+                <section
+                    class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
+                >
+                    <div
+                        class="flex flex-wrap items-center justify-between gap-2"
+                    >
+                        <h2
+                            class="flex items-center gap-2 text-[15px] font-semibold text-sm-navy"
+                        >
+                            <ListChecks class="size-4 text-sm-red" />
+                            Rangkaian Acara
+                            <span
+                                v-if="proposalEvents.length > 0"
+                                class="rounded-full bg-gray-100 px-2 py-0.5 text-[11px] font-semibold text-sm-navy"
+                            >
+                                {{ proposalEvents.length }} acara
+                            </span>
+                        </h2>
+                        <p
+                            v-if="
+                                proposal.eventsSummary &&
+                                proposal.eventsSummary.count > 0
+                            "
+                            class="text-xs text-gray-500"
+                        >
+                            Alokasi rangkaian:
+                            <strong class="text-sm-navy">{{
+                                formatRupiah(proposal.eventsSummary.totalBudget)
+                            }}</strong>
+                            · Dana umum:
+                            <strong class="text-sm-navy">{{
+                                formatRupiah(
+                                    proposal.eventsSummary.generalBudget,
+                                )
+                            }}</strong>
+                        </p>
+                    </div>
+
+                    <div
+                        v-if="proposalEvents.length > 0"
+                        class="mt-3 space-y-3"
+                    >
+                        <article
+                            v-for="(item, idx) in proposalEvents"
+                            :key="item.id"
+                            class="rounded-xl border border-gray-200 bg-gray-50/60 p-4"
+                        >
+                            <div
+                                class="flex flex-wrap items-start justify-between gap-2"
+                            >
+                                <div class="min-w-0">
+                                    <div
+                                        class="flex flex-wrap items-center gap-2"
+                                    >
+                                        <span
+                                            class="inline-flex size-5 items-center justify-center rounded-full bg-sm-navy text-[10px] font-semibold text-white"
+                                        >
+                                            {{ idx + 1 }}
+                                        </span>
+                                        <h3
+                                            class="text-sm font-semibold text-sm-navy"
+                                        >
+                                            {{ item.title }}
+                                        </h3>
+                                        <span
+                                            v-if="item.type"
+                                            class="rounded-full border border-gray-200 bg-white px-2 py-0.5 text-[10px] font-medium text-gray-600 capitalize"
+                                        >
+                                            {{ item.type }}
+                                        </span>
+                                    </div>
+                                </div>
+                                <p
+                                    v-if="item.budgetNeeded !== null"
+                                    class="text-xs font-semibold text-sm-navy"
+                                >
+                                    {{ formatRupiah(item.budgetNeeded) }}
+                                </p>
+                            </div>
+
+                            <p
+                                v-if="item.description"
+                                class="mt-2 text-xs leading-relaxed whitespace-pre-line text-sm-card/80"
+                            >
+                                {{ item.description }}
+                            </p>
+
+                            <div
+                                class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1.5 text-[11px] text-gray-600"
+                            >
+                                <span
+                                    v-if="item.startsAt || item.endsAt"
+                                    class="inline-flex items-center gap-1"
+                                >
+                                    <CalendarDays
+                                        class="size-3.5 text-gray-400"
+                                    />
+                                    {{ formatDate(item.startsAt) }}
+                                    <template
+                                        v-if="
+                                            item.endsAt &&
+                                            item.endsAt !== item.startsAt
+                                        "
+                                    >
+                                        – {{ formatDate(item.endsAt) }}
+                                    </template>
+                                </span>
+                                <span
+                                    v-if="item.location"
+                                    class="inline-flex items-center gap-1"
+                                >
+                                    <MapPin class="size-3.5 text-gray-400" />
+                                    {{ item.location }}
+                                </span>
+                                <span
+                                    v-if="item.expectedParticipants !== null"
+                                    class="inline-flex items-center gap-1"
+                                >
+                                    <Users class="size-3.5 text-gray-400" />
+                                    Perkiraan
+                                    {{
+                                        formatNumber(item.expectedParticipants)
+                                    }}
+                                    peserta
+                                </span>
+                            </div>
+
+                            <p
+                                v-if="item.target"
+                                class="mt-2 text-[11px] text-gray-600"
+                            >
+                                <span class="font-semibold text-sm-navy"
+                                    >Target rangkaian:</span
+                                >
+                                {{ item.target }}
+                            </p>
+                            <p
+                                v-if="item.sponsorBenefits"
+                                class="mt-1 text-[11px] text-gray-600"
+                            >
+                                <span class="font-semibold text-sm-navy"
+                                    >Benefit rangkaian:</span
+                                >
+                                {{ item.sponsorBenefits }}
+                            </p>
+                        </article>
+                    </div>
+                    <p v-else class="mt-2 text-xs text-gray-500">
+                        Proposal ini berupa satu acara tunggal (tidak dipecah ke
+                        rangkaian acara terpisah).
+                    </p>
                 </section>
 
                 <section
@@ -801,5 +1197,54 @@ const offerStatusStyle: Record<string, string> = {
                 </section>
             </div>
         </div>
+
+        <!-- Modal Pratinjau PDF Layar Penuh -->
+        <Dialog v-model:open="previewModalOpen">
+            <DialogContent
+                class="flex h-[90vh] w-[calc(100%-1.5rem)] max-w-5xl flex-col gap-3 overflow-hidden p-4 sm:max-w-5xl sm:p-5"
+            >
+                <DialogHeader class="shrink-0 pr-8">
+                    <DialogTitle class="truncate text-base text-sm-navy">
+                        {{ proposal.title }}
+                    </DialogTitle>
+                    <DialogDescription class="text-xs text-gray-500">
+                        Pratinjau dokumen proposal dari
+                        {{ proposal.eoName ?? 'Event Organizer' }}
+                    </DialogDescription>
+                </DialogHeader>
+
+                <div
+                    v-if="pdfPreviewUrl"
+                    class="min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-gray-100"
+                >
+                    <iframe
+                        :src="pdfPreviewUrl"
+                        :title="`Pratinjau penuh ${proposal.title}`"
+                        class="h-full w-full bg-white"
+                    />
+                </div>
+
+                <div class="flex shrink-0 flex-wrap justify-end gap-2">
+                    <a
+                        v-if="pdfPreviewUrl"
+                        :href="pdfPreviewUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-sm-navy hover:bg-gray-50"
+                    >
+                        <ExternalLink class="size-3.5" />
+                        Buka di Tab Baru
+                    </a>
+                    <button
+                        type="button"
+                        class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sm-red px-3.5 text-xs font-semibold text-white hover:bg-sm-red-dark"
+                        @click="download"
+                    >
+                        <Download class="size-3.5" />
+                        Unduh PDF
+                    </button>
+                </div>
+            </DialogContent>
+        </Dialog>
     </PageShell>
 </template>

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Sponsor;
 use App\Http\Controllers\Controller;
 use App\Models\Offer;
 use App\Models\Proposal;
+use App\Models\ProposalEvent;
 use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
@@ -117,17 +118,35 @@ class ProposalController extends Controller
             $tracking->refresh();
         }
 
+        $documentAvailable = $this->documentExists($proposal);
+        $events = $proposal->events->map(fn (ProposalEvent $event): array => [
+            'id' => (int) $event->id,
+            'title' => $event->title,
+            'type' => $event->type,
+            'description' => $event->description,
+            'target' => $event->target,
+            'location' => $event->location,
+            'startsAt' => $event->starts_at?->toDateString(),
+            'endsAt' => $event->ends_at?->toDateString(),
+            'expectedParticipants' => $event->expected_participants,
+            'budgetNeeded' => $event->budget_needed,
+            'sponsorBenefits' => $event->sponsor_benefits,
+        ])->values()->all();
+        $eventsBudgetTotal = (int) $proposal->events->sum('budget_needed');
+
         return Inertia::render('sponsor/proposals/Show', [
             'tracking' => [
                 'id' => $tracking->idTracking,
                 'stage' => $tracking->stage,
                 'stageLabel' => $this->stageLabel($tracking->stage),
                 'initiatedBy' => $tracking->initiatedBy,
+                'message' => $tracking->message,
                 'sentAt' => $tracking->createdAt?->toIso8601String(),
             ],
             'proposal' => [
                 'id' => $proposal->idProposal,
                 'title' => $proposal->title,
+                'tema' => $proposal->tema,
                 'description' => $proposal->desctiption,
                 'targetAudience' => $proposal->target_audience,
                 'location' => $proposal->location,
@@ -139,7 +158,23 @@ class ProposalController extends Controller
                 'endDate' => $proposal->end_date?->toDateString(),
                 'kategori' => $proposal->kategori?->name,
                 'eoName' => $eoName,
-                'documentAvailable' => $this->documentExists($proposal),
+                'eoAvatar' => $proposal->user?->avatar,
+                'eoProfileUrl' => $proposal->user !== null
+                    ? route('accounts.show', $proposal->user->id)
+                    : null,
+                'documentAvailable' => $documentAvailable,
+                'documentPreviewUrl' => $documentAvailable
+                    ? route('sponsor.proposals.dokumen', ['proposal' => $proposal->idProposal, 'preview' => 1])
+                    : null,
+                'documentDownloadUrl' => $documentAvailable
+                    ? route('sponsor.proposals.dokumen', ['proposal' => $proposal->idProposal])
+                    : null,
+                'events' => $events,
+                'eventsSummary' => [
+                    'count' => count($events),
+                    'totalBudget' => $eventsBudgetTotal,
+                    'generalBudget' => max(0, (int) $proposal->budgetMax - $eventsBudgetTotal),
+                ],
             ],
             'campaignTitle' => $tracking->campaign?->title,
             'support' => $support !== null
@@ -384,8 +419,20 @@ class ProposalController extends Controller
             return $this->error('Proposal ini belum memiliki dokumen.');
         }
 
+        $inlinePreview = $request->boolean('preview');
+        $safeFilename = preg_replace('/[^A-Za-z0-9._-]+/', '-', basename($path)) ?: 'proposal.pdf';
+
         foreach (['local', 'public'] as $disk) {
             if (Storage::disk($disk)->exists($path)) {
+                if ($inlinePreview) {
+                    return Storage::disk($disk)->response($path, $safeFilename, [
+                        'Content-Type' => 'application/pdf',
+                        'Content-Disposition' => 'inline; filename="'.$safeFilename.'"',
+                        'Cache-Control' => 'private, no-store, max-age=0',
+                        'X-Content-Type-Options' => 'nosniff',
+                    ]);
+                }
+
                 return Storage::disk($disk)->download($path);
             }
         }

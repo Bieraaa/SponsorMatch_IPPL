@@ -5,11 +5,13 @@ namespace Tests\Feature;
 use App\Models\Kategori;
 use App\Models\Offer;
 use App\Models\Proposal;
+use App\Models\ProposalEvent;
 use App\Models\ProposalViewLog;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Storage;
+use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
 
 /**
@@ -342,6 +344,88 @@ class ProposalLifecycleTest extends TestCase
             ->get(route('sponsor.proposals.dokumen', $proposal))
             ->assertOk()
             ->assertDownload('demo.pdf');
+    }
+
+    public function test_sponsor_can_view_complete_proposal_details_and_preview_pdf_inline(): void
+    {
+        Storage::fake('local');
+
+        $owner = User::factory()->create();
+        $sponsor = User::factory()->company()->create();
+        $otherSponsor = User::factory()->company()->create();
+
+        $proposal = $this->proposal($owner, [
+            'title' => 'Konferensi Inovasi Digital 2026',
+            'tema' => 'Sinergi Teknologi Masa Depan',
+            'desctiption' => 'Deskripsi lengkap konferensi inovasi nasional.',
+            'target_audience' => 'Mahasiswa dan praktisi IT',
+            'location' => 'Jakarta Convention Center',
+            'needType' => 'Dana & produk',
+            'budgetMin' => 25000000,
+            'budgetMax' => 50000000,
+            'benefits' => "Logo di panggung utama\nBooth eksklusif",
+            'file_path' => 'proposals/konferensi-lengkap.pdf',
+        ]);
+
+        ProposalEvent::create([
+            'proposal_id' => $proposal->idProposal,
+            'title' => 'Opening Keynote',
+            'type' => 'opening',
+            'description' => 'Pembukaan acara bersama pembicara utama.',
+            'target' => 'Peserta umum',
+            'starts_at' => '2026-11-15',
+            'ends_at' => '2026-11-15',
+            'location' => 'Hall Utama',
+            'expected_participants' => 800,
+            'budget_needed' => 15000000,
+            'sponsor_benefits' => 'Logo di backdrop utama',
+            'sort_order' => 0,
+        ]);
+
+        Storage::disk('local')->put('proposals/konferensi-lengkap.pdf', '%PDF-1.4 isi proposal');
+
+        $tracking = TrackingPipeline::create([
+            'idProposal' => $proposal->idProposal,
+            'company_user_id' => $sponsor->id,
+            'stage' => 'sent',
+            'initiatedBy' => 'Event_Organizer',
+            'message' => 'Halo, kami mengundang perusahaan Anda menjadi mitra utama.',
+        ]);
+
+        $this->actingAs($sponsor)
+            ->get(route('sponsor.proposals.show', $tracking))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('sponsor/proposals/Show')
+                ->where('tracking.message', 'Halo, kami mengundang perusahaan Anda menjadi mitra utama.')
+                ->where('proposal.title', 'Konferensi Inovasi Digital 2026')
+                ->where('proposal.tema', 'Sinergi Teknologi Masa Depan')
+                ->where('proposal.description', 'Deskripsi lengkap konferensi inovasi nasional.')
+                ->where('proposal.targetAudience', 'Mahasiswa dan praktisi IT')
+                ->where('proposal.location', 'Jakarta Convention Center')
+                ->where('proposal.needType', 'Dana & produk')
+                ->where('proposal.documentAvailable', true)
+                ->where('proposal.eventsSummary.count', 1)
+                ->where('proposal.eventsSummary.totalBudget', 15000000)
+                ->where('proposal.eventsSummary.generalBudget', 35000000)
+                ->has('proposal.events', 1)
+                ->where('proposal.events.0.title', 'Opening Keynote')
+                ->where('proposal.events.0.location', 'Hall Utama')
+                ->where('proposal.events.0.expectedParticipants', 800)
+                ->where('proposal.events.0.budgetNeeded', 15000000));
+
+        // Pratinjau PDF inline (tanpa wajib download)
+        $inline = $this->actingAs($sponsor)
+            ->get(route('sponsor.proposals.dokumen', ['proposal' => $proposal, 'preview' => 1]))
+            ->assertOk();
+
+        $this->assertStringContainsString('inline', (string) $inline->headers->get('Content-Disposition'));
+        $this->assertSame('application/pdf', (string) $inline->headers->get('Content-Type'));
+
+        // Perusahaan lain yang tidak menerima proposal tetap diblokir 403
+        $this->actingAs($otherSponsor)
+            ->get(route('sponsor.proposals.dokumen', ['proposal' => $proposal, 'preview' => 1]))
+            ->assertForbidden();
     }
 
     public function test_send_supports_more_than_two_companies_in_one_action(): void
