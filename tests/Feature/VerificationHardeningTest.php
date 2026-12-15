@@ -408,7 +408,7 @@ class VerificationHardeningTest extends TestCase
         $user = $this->makeUser();
         $submission = $this->submitCompany($user);
 
-        $resp = $this->actingAs($user)->get(route('verification.pending'));
+        $resp = $this->actingAs($user)->get(route('profile.edit'));
         $resp->assertOk();
         $content = $resp->getContent();
         $this->assertStringNotContainsString('verification-documents/', $content);

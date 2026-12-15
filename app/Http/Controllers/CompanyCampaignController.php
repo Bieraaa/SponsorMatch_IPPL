@@ -258,6 +258,15 @@ class CompanyCampaignController extends Controller
 
         $status = $data['status'] ?? 'draft';
 
+        if ($status === Campaign::STATUS_ACTIVE && ! $user->isVerifiedAccount()) {
+            Inertia::flash('toast', [
+                'type' => 'warning',
+                'message' => 'Lengkapi verifikasi identitas di halaman Profil untuk menerbitkan campaign.',
+            ]);
+
+            return redirect()->to(route('profile.edit').'#verifikasi-akun');
+        }
+
         if ($status === 'active' && $this->hasEnded($data['periodEnd'])) {
             return back()->withErrors([
                 'status' => 'Campaign tidak bisa diaktifkan karena tanggal berakhir sudah lewat.',
@@ -301,7 +310,9 @@ class CompanyCampaignController extends Controller
         Inertia::flash('toast', [
             'type' => 'success',
             'message' => $status === Campaign::STATUS_DRAFT
-                ? 'Campaign berhasil disimpan sebagai draft. Aktifkan dari kartu campaign saat siap ditayangkan.'
+                ? ($user->isVerifiedAccount()
+                    ? 'Campaign berhasil disimpan sebagai draft. Aktifkan dari kartu campaign saat siap ditayangkan.'
+                    : 'Campaign berhasil disimpan sebagai draft. Lengkapi verifikasi di halaman Profil agar campaign dapat diaktifkan.')
                 : 'Campaign berhasil dibuat.',
         ]);
 
@@ -315,6 +326,15 @@ class CompanyCampaignController extends Controller
         $data = $request->validated();
 
         if (($data['status'] ?? null) === Campaign::STATUS_ACTIVE) {
+            if (! $request->user()->isVerifiedAccount()) {
+                Inertia::flash('toast', [
+                    'type' => 'warning',
+                    'message' => 'Lengkapi verifikasi identitas di halaman Profil untuk mengaktifkan campaign.',
+                ]);
+
+                return redirect()->to(route('profile.edit').'#verifikasi-akun');
+            }
+
             $objectives = $data['objectives'] ?? $campaign->objectives ?? [];
             $eventCategories = $data['event_categories'] ?? $campaign->event_categories ?? [];
 

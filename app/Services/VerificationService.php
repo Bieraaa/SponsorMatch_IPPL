@@ -295,9 +295,7 @@ class VerificationService
                 'review_note' => $submission->review_note,
                 'rejection_reason' => $submission->rejection_reason,
             ] : null,
-            'verification_url' => $status === VerificationStatus::Verified
-                ? route('verification.pending', ['change' => 1])
-                : route('verification.pending'),
+            'verification_url' => route('profile.edit').'#verifikasi-akun',
         ];
     }
 
@@ -471,9 +469,7 @@ class VerificationService
                 'review_note' => $submission->review_note,
                 'rejection_reason' => $submission->rejection_reason,
             ] : null,
-            'verification_url' => $status === VerificationStatus::Verified
-                ? route('verification.pending', ['change' => 1])
-                : route('verification.pending'),
+            'verification_url' => route('profile.edit').'#verifikasi-akun',
         ];
     }
 

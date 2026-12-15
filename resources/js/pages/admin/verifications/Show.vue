@@ -2,9 +2,17 @@
 import axios from 'axios';
 import { toast } from 'vue-sonner';
 import { Head, Link, useForm } from '@inertiajs/vue3';
-import { ref } from 'vue';
+import { Download, ExternalLink, Eye } from '@lucide/vue';
+import { computed, ref } from 'vue';
 import PageHeader from '@/components/layout/PageHeader.vue';
 import PageShell from '@/components/layout/PageShell.vue';
+import {
+    Dialog,
+    DialogContent,
+    DialogDescription,
+    DialogHeader,
+    DialogTitle,
+} from '@/components/ui/dialog';
 
 type Doc = {
     id: number;
@@ -64,6 +72,50 @@ const props = defineProps<{
 }>();
 
 const revealed = ref<Record<string, string>>({});
+const previewDoc = ref<Doc | null>(null);
+const previewOpen = ref(false);
+
+const documentTypeLabels: Record<string, string> = {
+    ktp: 'KTP Penanggung Jawab',
+    nib_document: 'Dokumen NIB',
+    npwp_document: 'Dokumen NPWP',
+    legalitas: 'Akta / Legalitas Badan Usaha',
+    company_document: 'Dokumen Perusahaan Pendukung',
+    surat_kuasa: 'Surat Kuasa',
+    assignment_letter: 'Surat Tugas / SK',
+};
+
+function documentInlineUrl(docId: number): string {
+    return `/admin/verifications/${props.submission.id}/documents/${docId}`;
+}
+
+function documentDownloadUrl(docId: number): string {
+    return `/admin/verifications/${props.submission.id}/documents/${docId}?download=1`;
+}
+
+function isImageMime(mime: string | null): boolean {
+    return Boolean(mime && mime.toLowerCase().startsWith('image/'));
+}
+
+function isPdfMime(mime: string | null): boolean {
+    return Boolean(mime && mime.toLowerCase() === 'application/pdf');
+}
+
+const previewUrl = computed(() =>
+    previewDoc.value ? documentInlineUrl(previewDoc.value.id) : '',
+);
+
+function openPreview(doc: Doc): void {
+    previewDoc.value = doc;
+    previewOpen.value = true;
+}
+
+function closePreview(open: boolean): void {
+    previewOpen.value = open;
+    if (!open) {
+        previewDoc.value = null;
+    }
+}
 const docStatuses = ref<Record<string, string>>(
     Object.fromEntries(
         props.submission.documents.map((d) => [
@@ -226,7 +278,10 @@ function submitReview(decision: string) {
                         >
                             <div>
                                 <p class="font-medium text-sm-navy">
-                                    {{ doc.document_type }}
+                                    {{
+                                        documentTypeLabels[doc.document_type] ??
+                                        doc.document_type
+                                    }}
                                     <span class="text-xs text-sm-card/60"
                                         >v{{ doc.version }}</span
                                     >
@@ -236,12 +291,38 @@ function submitReview(decision: string) {
                                     {{ doc.mime_type }}
                                 </p>
                             </div>
-                            <a
-                                :href="`/admin/verifications/${props.submission.id}/documents/${doc.id}`"
-                                class="font-semibold text-sm-red underline"
-                                target="_blank"
-                                >Buka dokumen</a
-                            >
+                            <div class="flex flex-wrap items-center gap-2">
+                                <button
+                                    type="button"
+                                    class="inline-flex h-8 items-center gap-1.5 rounded-lg bg-sm-navy px-3 text-xs font-semibold text-white transition-colors hover:bg-sm-card"
+                                    @click="openPreview(doc)"
+                                >
+                                    <Eye class="size-3.5" aria-hidden="true" />
+                                    Pratinjau
+                                </button>
+                                <a
+                                    :href="documentInlineUrl(doc.id)"
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                                >
+                                    <ExternalLink
+                                        class="size-3.5"
+                                        aria-hidden="true"
+                                    />
+                                    Tab Baru
+                                </a>
+                                <a
+                                    :href="documentDownloadUrl(doc.id)"
+                                    class="inline-flex h-8 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-sm-card/80 transition-colors hover:bg-gray-50"
+                                >
+                                    <Download
+                                        class="size-3.5"
+                                        aria-hidden="true"
+                                    />
+                                    Unduh
+                                </a>
+                            </div>
                         </div>
                         <div class="mt-2">
                             <label class="text-xs text-sm-card/60"
@@ -251,10 +332,12 @@ function submitReview(decision: string) {
                                 v-model="docStatuses[String(doc.id)]"
                                 class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
                             >
-                                <option value="pending">pending</option>
-                                <option value="approved">approved</option>
-                                <option value="revision">revision</option>
-                                <option value="rejected">rejected</option>
+                                <option value="pending">
+                                    Menunggu tinjauan
+                                </option>
+                                <option value="approved">Disetujui</option>
+                                <option value="revision">Perlu revisi</option>
+                                <option value="rejected">Ditolak</option>
                             </select>
                         </div>
                     </div>
@@ -356,5 +439,76 @@ function submitReview(decision: string) {
                 </div>
             </div>
         </div>
+
+        <Dialog :open="previewOpen" @update:open="closePreview">
+            <DialogContent
+                class="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-4xl"
+            >
+                <DialogHeader>
+                    <DialogTitle class="text-base font-semibold text-sm-navy">
+                        {{
+                            previewDoc
+                                ? (documentTypeLabels[
+                                      previewDoc.document_type
+                                  ] ?? previewDoc.document_type)
+                                : 'Pratinjau Dokumen'
+                        }}
+                    </DialogTitle>
+                    <DialogDescription
+                        v-if="previewDoc"
+                        class="flex flex-wrap items-center justify-between gap-2 text-xs text-sm-card/70"
+                    >
+                        <span>
+                            {{ previewDoc.original_name }} ·
+                            {{ previewDoc.mime_type }}
+                        </span>
+                        <span class="flex items-center gap-3">
+                            <a
+                                :href="previewUrl"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                class="font-semibold text-sm-navy hover:underline"
+                            >
+                                Buka di tab baru
+                            </a>
+                            <a
+                                :href="documentDownloadUrl(previewDoc.id)"
+                                class="font-semibold text-sm-red hover:underline"
+                            >
+                                Unduh berkas
+                            </a>
+                        </span>
+                    </DialogDescription>
+                </DialogHeader>
+
+                <div
+                    v-if="previewDoc"
+                    class="mt-2 flex-1 overflow-auto rounded-xl border border-gray-200 bg-gray-50"
+                >
+                    <img
+                        v-if="isImageMime(previewDoc.mime_type)"
+                        :src="previewUrl"
+                        :alt="previewDoc.original_name || 'Pratinjau dokumen'"
+                        class="mx-auto max-h-[72vh] w-auto object-contain p-2"
+                    />
+                    <iframe
+                        v-else-if="isPdfMime(previewDoc.mime_type)"
+                        :src="previewUrl"
+                        :title="previewDoc.original_name || 'Pratinjau PDF'"
+                        class="h-[72vh] w-full border-0"
+                    />
+                    <div v-else class="p-6 text-center text-sm text-sm-card/75">
+                        Format berkas ini tidak dapat dipratinjau langsung di
+                        browser.
+                        <a
+                            :href="documentDownloadUrl(previewDoc.id)"
+                            class="ml-1 font-semibold text-sm-red underline"
+                        >
+                            Unduh berkas
+                        </a>
+                    </div>
+                </div>
+            </DialogContent>
+        </Dialog>
     </PageShell>
 </template>

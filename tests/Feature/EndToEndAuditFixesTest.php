@@ -48,15 +48,21 @@ class EndToEndAuditFixesTest extends TestCase
             'eo_type' => null,
         ]);
 
+        // Route /verification lama diarahkan ke bagian verifikasi di halaman Profil.
         $this->actingAs($eo)
             ->get(route('verification.pending'))
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
+
+        $this->actingAs($eo)
+            ->get(route('profile.edit'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('verification/Pending')
-                ->has('eo_matrices.individu')
-                ->has('eo_matrices.organisasi')
-                ->has('eo_matrices.badan_usaha')
-                ->where('identity.eo_type', null));
+                ->component('profile/Index')
+                ->where('ownerVerification.role', 'eo')
+                ->has('ownerVerification.eo_matrices.individu')
+                ->has('ownerVerification.eo_matrices.organisasi')
+                ->has('ownerVerification.eo_matrices.badan_usaha')
+                ->where('ownerVerification.eo_type', null));
 
         $ktp = UploadedFile::fake()->createWithContent(
             'ktp.pdf',
@@ -77,7 +83,7 @@ class EndToEndAuditFixesTest extends TestCase
                     'ktp' => $ktp,
                 ],
             ])
-            ->assertRedirect(route('verification.pending'));
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
 
         $this->assertSame(
             VerificationStatus::Pending,

@@ -209,11 +209,29 @@ class VerificationController extends Controller
         $disk = (string) config('verification.documents.disk', 'local');
         abort_unless(Storage::disk($disk)->exists($document->file_path), 404);
 
-        return Storage::disk($disk)->download($document->file_path, $document->original_name ?: basename($document->file_path), [
+        $filename = $document->original_name ?: basename($document->file_path);
+        $mimeType = strtolower((string) ($document->mime_type ?: Storage::disk($disk)->mimeType($document->file_path) ?: 'application/octet-stream'));
+        $headers = [
             'Cache-Control' => 'no-store, no-cache, must-revalidate, max-age=0',
             'Pragma' => 'no-cache',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ];
+
+        $inlineAllowed = in_array($mimeType, [
+            'application/pdf',
+            'image/jpeg',
+            'image/png',
+            'image/webp',
+        ], true);
+
+        if ($request->boolean('download') || ! $inlineAllowed) {
+            return Storage::disk($disk)->download($document->file_path, $filename, $headers);
+        }
+
+        return Storage::disk($disk)->response($document->file_path, $filename, array_merge($headers, [
+            'Content-Type' => $mimeType,
+            'Content-Disposition' => 'inline; filename="'.addslashes($filename).'"',
+        ]));
     }
 
     public function revealNumber(Request $request, VerificationSubmission $submission)

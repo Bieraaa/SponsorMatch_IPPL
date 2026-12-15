@@ -788,7 +788,9 @@ class ProposalController extends Controller
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => 'Proposal "'.$proposal->title.'" dibuat dan disimpan sebagai draft.',
+            'message' => $request->user()->isVerifiedAccount()
+                ? 'Proposal "'.$proposal->title.'" dibuat dan disimpan sebagai draft.'
+                : 'Proposal "'.$proposal->title.'" disimpan sebagai draft. Lengkapi verifikasi di halaman Profil untuk menerbitkan dan mengirimnya.',
         ]);
 
         return to_route('proposals.index', ['status' => 'draft', 'selected' => $proposal->idProposal]);

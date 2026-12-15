@@ -2,10 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Models\Campaign;
 use App\Models\CompanyProfile;
 use App\Models\EoProfile;
 use App\Models\IdentityNumber;
+use App\Models\Kategori;
+use App\Models\Proposal;
+use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Models\VerificationAccessLog;
 use App\Models\VerificationDocument;
 use App\Models\VerificationSubmission;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -52,18 +57,83 @@ class CompanyVerificationFlowTest extends TestCase
         }
     }
 
-    public function test_unverified_company_cannot_perform_write_actions(): void
+    public function test_unverified_company_can_save_draft_campaign_but_cannot_activate_or_accept_proposals(): void
     {
         $company = User::factory()->company()->unsubmitted()->create();
+        $eo = User::factory()->create();
+        $kategori = Kategori::create([
+            'name' => 'Teknologi',
+            'deskripsiKategori' => 'Kategori teknologi',
+        ]);
 
-        foreach ([
-            route('company.campaigns.store'),
-            route('proposals.store'),
-        ] as $url) {
-            $this->actingAs($company)
-                ->post($url, [])
-                ->assertRedirect(route('verification.pending'));
-        }
+        // 1. Boleh membuat draft campaign (default status = draft)
+        $this->actingAs($company)
+            ->post(route('company.campaigns.store'), [
+                'title' => 'Campaign Draft Uji',
+                'description' => 'Deskripsi singkat campaign draft.',
+                'idKategori' => $kategori->idKategori,
+                'budgetMin' => 5000000,
+                'budgetMax' => 15000000,
+                'periodStart' => now()->addWeek()->toDateString(),
+                'periodEnd' => now()->addMonth()->toDateString(),
+            ])
+            ->assertRedirect(route('company.campaigns.index'));
+
+        $campaign = Campaign::query()->where('idUser', $company->id)->firstOrFail();
+        $this->assertSame(Campaign::STATUS_DRAFT, $campaign->status);
+
+        // 2. Ditolak saat mencoba mengaktifkan/menerbitkan campaign
+        $this->actingAs($company)
+            ->post(route('company.campaigns.status', $campaign), ['status' => Campaign::STATUS_ACTIVE])
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
+        $this->assertSame(Campaign::STATUS_DRAFT, $campaign->fresh()->status);
+
+        // 3. Ditolak saat mencoba membuat campaign langsung berstatus aktif
+        $this->actingAs($company)
+            ->post(route('company.campaigns.store'), [
+                'title' => 'Campaign Aktif Ditolak',
+                'description' => 'Harus ditolak karena belum terverifikasi.',
+                'idKategori' => $kategori->idKategori,
+                'budgetMin' => 5000000,
+                'budgetMax' => 15000000,
+                'periodStart' => now()->addWeek()->toDateString(),
+                'periodEnd' => now()->addMonth()->toDateString(),
+                'status' => Campaign::STATUS_ACTIVE,
+            ])
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
+
+        // 4. Ditolak saat mencoba menerima atau menawar proposal masuk
+        $proposal = Proposal::create([
+            'idUser' => $eo->id,
+            'idKategori' => $kategori->idKategori,
+            'title' => 'Proposal Masuk Uji',
+            'desctiption' => 'Acara teknologi.',
+            'target_audience' => 'Umum',
+            'location' => 'Jakarta',
+            'needType' => 'Dana',
+            'budgetMin' => 10000000,
+            'budgetMax' => 20000000,
+            'benefits' => 'Logo sponsor',
+            'file_path' => 'proposals/masuk.pdf',
+            'status' => 'published',
+            'start_date' => now()->addMonth()->toDateString(),
+            'end_date' => now()->addMonth()->addDay()->toDateString(),
+        ]);
+
+        $tracking = TrackingPipeline::create([
+            'idProposal' => $proposal->idProposal,
+            'company_user_id' => $company->id,
+            'stage' => 'sent',
+            'updatedAt' => now(),
+        ]);
+
+        $this->actingAs($company)
+            ->post(route('sponsor.proposals.respond', $tracking), ['action' => 'accept'])
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
+
+        $this->actingAs($company)
+            ->post(route('sponsor.proposals.offer', $tracking), ['support_type' => 'Dana', 'amount' => 10000000])
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
     }
 
     public function test_verified_company_reaches_write_validation_instead_of_verification_redirect(): void
@@ -92,9 +162,15 @@ class CompanyVerificationFlowTest extends TestCase
         $this->assertAuthenticatedAs($company);
     }
 
-    public function test_unverified_eo_login_lands_on_dashboard_and_blocks_write_actions(): void
+    public function test_unverified_eo_login_lands_on_dashboard_can_save_draft_and_blocks_publish_or_send(): void
     {
+        Storage::fake('local');
         $eo = User::factory()->unsubmitted()->create();
+        $company = User::factory()->company()->create();
+        $kategori = Kategori::create([
+            'name' => 'Pendidikan',
+            'deskripsiKategori' => 'Kategori pendidikan',
+        ]);
 
         $this->post(route('login.store'), [
             'email' => $eo->email,
@@ -108,7 +184,9 @@ class CompanyVerificationFlowTest extends TestCase
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
                 ->component('dashboard/Index')
-                ->where('dashboardEo.can_use_features', false));
+                ->where('dashboardEo.can_use_features', false)
+                ->where('onboarding.is_verified', false)
+                ->where('onboarding.verification_url', route('profile.edit', absolute: false).'#verifikasi-akun'));
 
         foreach ([
             route('proposals.index'),
@@ -118,9 +196,95 @@ class CompanyVerificationFlowTest extends TestCase
             $this->actingAs($eo)->get($url)->assertOk();
         }
 
+        // Boleh membuat proposal sebagai DRAFT
+        $pdf = UploadedFile::fake()->createWithContent('draft.pdf', "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF");
         $this->actingAs($eo)
-            ->post(route('proposals.store'), [])
-            ->assertRedirect(route('verification.pending'));
+            ->post(route('proposals.store'), [
+                'title' => 'Proposal Draft EO',
+                'idKategori' => $kategori->idKategori,
+                'location' => 'Bandung',
+                'needType' => 'Dana',
+                'desctiption' => 'Deskripsi acara seminar.',
+                'target_audience' => 'Mahasiswa',
+                'budgetMin' => 5000000,
+                'budgetMax' => 10000000,
+                'start_date' => now()->addMonth()->toDateString(),
+                'end_date' => now()->addMonth()->addDay()->toDateString(),
+                'file' => $pdf,
+            ])
+            ->assertRedirect();
+
+        $proposal = Proposal::query()->where('idUser', $eo->id)->firstOrFail();
+        $this->assertSame('draft', $proposal->status);
+
+        // Ditolak saat mencoba menerbitkan atau mengirim proposal
+        $this->actingAs($eo)
+            ->post(route('proposals.publish', $proposal))
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
+        $this->assertSame('draft', $proposal->fresh()->status);
+
+        $this->actingAs($eo)
+            ->post(route('proposals.send.store', $proposal), ['company_ids' => [$company->id]])
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
+    }
+
+    public function test_admin_can_preview_verification_document_inline_without_downloading(): void
+    {
+        Storage::fake('local');
+
+        $admin = User::factory()->admin()->create();
+        $eo = User::factory()->unsubmitted()->create();
+        $docPath = 'verification-documents/ktp-preview.pdf';
+        Storage::disk('local')->put($docPath, '%PDF-1.4 pratinjau admin');
+
+        $submission = VerificationSubmission::create([
+            'user_id' => $eo->id,
+            'type' => VerificationSubmission::TYPE_INITIAL,
+            'status' => VerificationSubmission::STATUS_PENDING,
+            'version' => 1,
+            'submitted_at' => now(),
+            'payload' => ['proposed_identity' => ['eo_type' => 'individu']],
+        ]);
+
+        $document = VerificationDocument::create([
+            'verification_submission_id' => $submission->id,
+            'document_type' => 'ktp',
+            'file_path' => $docPath,
+            'original_name' => 'ktp-preview.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => 64,
+            'version' => 1,
+            'review_status' => 'pending',
+        ]);
+
+        // Default: inline preview (tanpa paksa download)
+        $inlineResponse = $this->actingAs($admin)
+            ->get(route('admin.verifications.documents.show', [$submission, $document]))
+            ->assertOk();
+
+        $this->assertStringContainsString(
+            'inline',
+            (string) $inlineResponse->headers->get('Content-Disposition'),
+        );
+        $this->assertSame(
+            'application/pdf',
+            (string) $inlineResponse->headers->get('Content-Type'),
+        );
+        $this->assertDatabaseHas('admin_activity_logs', [
+            'admin_user_id' => $admin->id,
+            'verification_document_id' => $document->id,
+            'action' => VerificationAccessLog::ACTION_VIEW_DOCUMENT,
+        ]);
+
+        // Dengan ?download=1: attachment download
+        $downloadResponse = $this->actingAs($admin)
+            ->get(route('admin.verifications.documents.show', [$submission, $document, 'download' => 1]))
+            ->assertOk();
+
+        $this->assertStringContainsString(
+            'attachment',
+            (string) $downloadResponse->headers->get('Content-Disposition'),
+        );
     }
 
     public function test_eo_registration_and_verification_info_is_visible_only_to_owner_never_other_users(): void
@@ -383,7 +547,7 @@ class CompanyVerificationFlowTest extends TestCase
                     'npwp_document' => $pdf('npwp.pdf'),
                 ],
             ])
-            ->assertRedirect(route('verification.pending'))
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun')
             ->assertSessionHasNoErrors();
 
         $this->assertSame('pending', $companyB->fresh()->verification_status?->value);

@@ -45,12 +45,53 @@ class HandleInertiaRequests extends Middleware
 
         $isPremium = false;
         $planEndsAt = null;
+        $onboarding = null;
         if ($user !== null) {
             $subscriptions = app(SubscriptionService::class);
             $isPremium = $subscriptions->isPremium($user);
             $planEndsAt = $isPremium
                 ? $subscriptions->endsAt($user)?->toIso8601String()
                 : null;
+
+            if ($user->isCompany() || $user->isEventOrganizer()) {
+                $missingProfile = [];
+                if ($user->isCompany()) {
+                    $user->loadMissing('companyProfile');
+                    $cp = $user->companyProfile;
+                    if (blank($cp?->companyName)) {
+                        $missingProfile[] = 'nama perusahaan';
+                    }
+                    if (blank($cp?->industry)) {
+                        $missingProfile[] = 'industri';
+                    }
+                    if (blank($cp?->description)) {
+                        $missingProfile[] = 'deskripsi perusahaan';
+                    }
+                    if (blank($user->nomor_telepon)) {
+                        $missingProfile[] = 'nomor telepon';
+                    }
+                } else {
+                    $user->loadMissing('eoProfile');
+                    $eo = $user->eoProfile;
+                    if (blank($eo?->eo_name)) {
+                        $missingProfile[] = 'nama EO';
+                    }
+                    if (blank($eo?->eo_field)) {
+                        $missingProfile[] = 'bidang EO';
+                    }
+                    if (blank($user->nomor_telepon)) {
+                        $missingProfile[] = 'nomor telepon';
+                    }
+                }
+
+                $onboarding = [
+                    'is_verified' => $user->isVerifiedAccount(),
+                    'profile_incomplete' => $missingProfile !== [],
+                    'missing_profile_fields' => $missingProfile,
+                    'profile_url' => route('profile.edit', absolute: false),
+                    'verification_url' => route('profile.edit', absolute: false).'#verifikasi-akun',
+                ];
+            }
         }
 
         return [
@@ -62,6 +103,7 @@ class HandleInertiaRequests extends Middleware
                     ? $user->unreadNotifications()->count()
                     : 0,
             ],
+            'onboarding' => $onboarding,
             // Label paket mengikuti sumber kebenaran di SubscriptionService,
             // bukan kolom status_subscription yang bisa tertinggal.
             'plan' => [

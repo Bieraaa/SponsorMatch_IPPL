@@ -604,11 +604,11 @@ class CrossOwnerAccessTest extends TestCase
         $submission = $this->submission($owner);
 
         $this->actingAs($attacker)
-            ->get(route('verification.pending'))
+            ->get(route('profile.edit'))
             ->assertOk()
             ->assertInertia(fn (Assert $page) => $page
-                ->component('verification/Pending')
-                ->where('submission', null));
+                ->component('profile/Index')
+                ->where('ownerVerification.submission', null));
 
         $this->assertSame(1, VerificationSubmission::query()->count());
         $this->assertDatabaseHas('verification_submissions', [

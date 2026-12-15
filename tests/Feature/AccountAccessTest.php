@@ -26,7 +26,7 @@ class AccountAccessTest extends TestCase
             ->assertRedirect(route('account.status'));
     }
 
-    public function test_unsubmitted_account_can_read_features_but_write_is_sent_to_verification_page(): void
+    public function test_unsubmitted_account_can_read_features_but_publish_and_non_draft_write_redirect_to_profile_verification(): void
     {
         $user = User::factory()->unsubmitted()->create();
 
@@ -35,8 +35,8 @@ class AccountAccessTest extends TestCase
             ->assertOk();
 
         $this->actingAs($user)
-            ->post(route('proposals.store'), [])
-            ->assertRedirect(route('verification.pending'));
+            ->post(route('saved-filters.store'), [])
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
     }
 
     public function test_verified_active_account_can_open_main_features(): void

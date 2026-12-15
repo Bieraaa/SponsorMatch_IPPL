@@ -49,7 +49,7 @@ class VerificationResultNotification extends Notification
             'result' => $this->result,
             'title' => $title,
             'message' => $body,
-            'url' => route('verification.pending', absolute: false),
+            'url' => route('profile.edit', absolute: false).'#verifikasi-akun',
         ];
     }
 }
