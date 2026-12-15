@@ -91,6 +91,8 @@ const props = withDefaults(
         };
         /** Ringkasan data registrasi & verifikasi khusus pemilik akun perusahaan. */
         companyVerification?: OwnerCompanyVerification | null;
+        /** Ringkasan data registrasi & verifikasi khusus pemilik akun (perusahaan & EO). */
+        ownerVerification?: OwnerCompanyVerification | null;
     }>(),
     {
         mustVerifyEmail: false,
@@ -102,6 +104,7 @@ const props = withDefaults(
             is_verified: false,
         }),
         companyVerification: null,
+        ownerVerification: null,
         companyProfile: null,
         companyCategories: () => [],
         companyLogoConfig: null,
@@ -124,6 +127,10 @@ const props = withDefaults(
 
 const page = usePage();
 const user = computed(() => page.props.auth.user);
+
+const activeOwnerVerification = computed(
+    () => props.ownerVerification ?? props.companyVerification ?? null,
+);
 
 const roleValue = computed(() =>
     user.value.role === 'sponsor' ? 'sponsor' : 'eo',
@@ -746,12 +753,12 @@ const inputClass =
                 :identity-locked="identityLocked"
             />
 
-            <!-- ===================== Kebutuhan Registrasi & Verifikasi (khusus pemilik perusahaan) ===================== -->
+            <!-- ===================== Kebutuhan Registrasi & Verifikasi (khusus pemilik akun perusahaan & EO) ===================== -->
             <CompanyVerificationSummaryCard
-                v-if="companyVerification"
-                id="verifikasi-perusahaan"
+                v-if="activeOwnerVerification"
+                id="verifikasi-akun"
                 class="mt-6"
-                :verification="companyVerification"
+                :verification="activeOwnerVerification"
                 :editable="true"
             />
 

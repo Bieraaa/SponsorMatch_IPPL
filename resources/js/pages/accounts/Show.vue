@@ -14,6 +14,9 @@ import {
 } from '@lucide/vue';
 import { computed } from 'vue';
 import InputError from '@/components/InputError.vue';
+import CompanyVerificationSummaryCard, {
+    type OwnerCompanyVerification,
+} from '@/components/company/CompanyVerificationSummaryCard.vue';
 import RatingBreakdown from '@/components/RatingBreakdown.vue';
 import ReportForm from '@/components/reports/ReportForm.vue';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
@@ -57,6 +60,7 @@ type ReviewItem = {
 const props = defineProps<{
     account: Account;
     reviews: ReviewItem[];
+    ownerVerification?: OwnerCompanyVerification | null;
 }>();
 
 const reviewForm = useForm({ rating: 5, comment: '' });
@@ -321,6 +325,12 @@ function formatDate(value: string | null): string {
                     </div>
                 </div>
             </section>
+
+            <div v-if="account.is_self && ownerVerification" class="mt-5">
+                <CompanyVerificationSummaryCard
+                    :verification="ownerVerification"
+                />
+            </div>
 
             <section
                 class="mt-5 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"

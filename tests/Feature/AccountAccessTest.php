@@ -26,12 +26,16 @@ class AccountAccessTest extends TestCase
             ->assertRedirect(route('account.status'));
     }
 
-    public function test_unsubmitted_account_is_sent_to_verification_page_from_main_features(): void
+    public function test_unsubmitted_account_can_read_features_but_write_is_sent_to_verification_page(): void
     {
         $user = User::factory()->unsubmitted()->create();
 
         $this->actingAs($user)
             ->get(route('offers.index'))
+            ->assertOk();
+
+        $this->actingAs($user)
+            ->post(route('proposals.store'), [])
             ->assertRedirect(route('verification.pending'));
     }
 

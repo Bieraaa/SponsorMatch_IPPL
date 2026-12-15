@@ -38,13 +38,32 @@ export type OwnerVerificationDocument = {
     download_url: string | null;
 };
 
+export type OwnerVerificationTextField = {
+    name: string;
+    label: string;
+    required: boolean;
+    value: string | null;
+};
+
+export type OwnerVerificationEoMatrix = {
+    label: string;
+    numbers: OwnerVerificationNumber[];
+    text_fields: OwnerVerificationTextField[];
+    documents: OwnerVerificationDocument[];
+};
+
 export type OwnerCompanyVerification = {
+    role?: 'company' | 'eo';
     status: string;
     status_label: string;
     is_verified: boolean;
     is_pending: boolean;
     is_revision: boolean;
     is_rejected: boolean;
+    eo_type?: string | null;
+    eo_type_label?: string | null;
+    eo_matrices?: Record<string, OwnerVerificationEoMatrix> | null;
+    text_fields?: OwnerVerificationTextField[];
     business_form: string | null;
     business_form_label: string;
     is_authorized_representative: boolean;
@@ -79,6 +98,17 @@ function toggleReveal(type: string): void {
     revealedNumbers.value[type] = !revealedNumbers.value[type];
 }
 
+const isEo = computed(() => props.verification.role === 'eo');
+
+const eoTypeOptions = [
+    { value: 'individu', label: 'EO Individu (Perorangan)' },
+    { value: 'organisasi', label: 'EO Organisasi / Komunitas / UKM' },
+    {
+        value: 'badan_usaha',
+        label: 'EO Badan Usaha (PT / CV / Yayasan / dll.)',
+    },
+];
+
 const businessFormOptions = [
     { value: 'pt', label: 'PT (Perseroan Terbatas)' },
     { value: 'cv', label: 'CV (Persekutuan Komanditer)' },
@@ -88,22 +118,71 @@ const businessFormOptions = [
     { value: 'other', label: 'Lainnya' },
 ];
 
+const allNumberItems = computed<OwnerVerificationNumber[]>(() => {
+    const map = new Map<string, OwnerVerificationNumber>();
+    for (const item of props.verification.numbers) {
+        map.set(item.type, item);
+    }
+    for (const matrix of Object.values(props.verification.eo_matrices ?? {})) {
+        for (const item of matrix.numbers) {
+            if (!map.has(item.type)) {
+                map.set(item.type, item);
+            }
+        }
+    }
+
+    return Array.from(map.values());
+});
+
+const allTextFieldItems = computed<OwnerVerificationTextField[]>(() => {
+    const map = new Map<string, OwnerVerificationTextField>();
+    for (const item of props.verification.text_fields ?? []) {
+        map.set(item.name, item);
+    }
+    for (const matrix of Object.values(props.verification.eo_matrices ?? {})) {
+        for (const item of matrix.text_fields) {
+            if (!map.has(item.name)) {
+                map.set(item.name, item);
+            }
+        }
+    }
+
+    return Array.from(map.values());
+});
+
+const allDocumentItems = computed<OwnerVerificationDocument[]>(() => {
+    const map = new Map<string, OwnerVerificationDocument>();
+    for (const doc of props.verification.documents) {
+        map.set(doc.type, doc);
+    }
+    for (const matrix of Object.values(props.verification.eo_matrices ?? {})) {
+        for (const doc of matrix.documents) {
+            if (!map.has(doc.type)) {
+                map.set(doc.type, doc);
+            }
+        }
+    }
+
+    return Array.from(map.values());
+});
+
 const form = useForm({
     type: (props.verification.is_verified ? 'change' : 'initial') as
         | 'initial'
         | 'change',
+    eo_type: (props.verification.eo_type ?? '').toLowerCase(),
     business_form: (props.verification.business_form ?? '').toLowerCase(),
     is_authorized_representative: Boolean(
         props.verification.is_authorized_representative,
     ),
     numbers: Object.fromEntries(
-        props.verification.numbers.map((item) => [item.type, item.value ?? '']),
+        allNumberItems.value.map((item) => [item.type, item.value ?? '']),
+    ) as Record<string, string>,
+    text_fields: Object.fromEntries(
+        allTextFieldItems.value.map((item) => [item.name, item.value ?? '']),
     ) as Record<string, string>,
     documents: Object.fromEntries(
-        props.verification.documents.map((doc) => [
-            doc.type,
-            null as File | null,
-        ]),
+        allDocumentItems.value.map((doc) => [doc.type, null as File | null]),
     ) as Record<string, File | null>,
 });
 
@@ -121,11 +200,60 @@ const showInlineForm = computed(() => {
     return true;
 });
 
+const showBusinessEntityFields = computed(
+    () => !isEo.value || form.eo_type === 'badan_usaha',
+);
+
+const activeEoMatrix = computed<OwnerVerificationEoMatrix | null>(() => {
+    if (!isEo.value || !props.verification.eo_matrices) {
+        return null;
+    }
+
+    const key = showInlineForm.value
+        ? form.eo_type
+        : (props.verification.eo_type ?? '');
+
+    return props.verification.eo_matrices[key] ?? null;
+});
+
+const activeNumbers = computed<OwnerVerificationNumber[]>(() => {
+    if (!isEo.value) {
+        return props.verification.numbers;
+    }
+
+    if (showInlineForm.value && form.eo_type === '') {
+        return [];
+    }
+
+    return activeEoMatrix.value?.numbers ?? props.verification.numbers;
+});
+
+const activeTextFields = computed<OwnerVerificationTextField[]>(() => {
+    if (!isEo.value) {
+        return props.verification.text_fields ?? [];
+    }
+
+    if (showInlineForm.value && form.eo_type === '') {
+        return [];
+    }
+
+    return (
+        activeEoMatrix.value?.text_fields ??
+        props.verification.text_fields ??
+        []
+    );
+});
+
 const dynamicDocuments = computed(() => {
     const legalForms = ['pt', 'cv', 'koperasi', 'yayasan'];
+    const baseDocs = !isEo.value
+        ? props.verification.documents
+        : showInlineForm.value && form.eo_type === ''
+          ? []
+          : (activeEoMatrix.value?.documents ?? props.verification.documents);
 
-    return props.verification.documents.map((doc) => {
-        if (!showInlineForm.value) {
+    return baseDocs.map((doc) => {
+        if (!showInlineForm.value || !showBusinessEntityFields.value) {
             return doc;
         }
 
@@ -152,6 +280,7 @@ const topLevelError = computed(() => {
 
     return (
         errors.verification ??
+        errors.eo_type ??
         errors.business_form ??
         errors.is_authorized_representative ??
         null
@@ -229,7 +358,11 @@ function docReviewLabel(status: string | null): string | null {
 
 <template>
     <section
-        aria-label="Data registrasi dan verifikasi perusahaan"
+        :aria-label="
+            isEo
+                ? 'Data registrasi dan verifikasi Event Organizer'
+                : 'Data registrasi dan verifikasi perusahaan'
+        "
         class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm sm:p-6"
     >
         <div
@@ -244,7 +377,11 @@ function docReviewLabel(status: string | null): string | null {
                             class="size-5 shrink-0 text-sm-red"
                             aria-hidden="true"
                         />
-                        Kebutuhan Registrasi &amp; Verifikasi Perusahaan
+                        {{
+                            isEo
+                                ? 'Kebutuhan Registrasi & Verifikasi Event Organizer'
+                                : 'Kebutuhan Registrasi & Verifikasi Perusahaan'
+                        }}
                     </h2>
                     <span
                         class="inline-flex items-center gap-1 rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600"
@@ -342,12 +479,54 @@ function docReviewLabel(status: string | null): string | null {
                 <span>{{ topLevelError }}</span>
             </div>
 
-            <!-- Badan usaha & perwakilan -->
-            <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+            <!-- Tipe EO (khusus Event Organizer) -->
+            <div
+                v-if="isEo"
+                class="rounded-xl border border-gray-200 bg-gray-50/60 p-4"
+            >
                 <p
                     class="text-xs font-semibold tracking-wide text-sm-navy uppercase"
                 >
-                    1. Bentuk Badan Usaha &amp; Status Penanggung Jawab
+                    Tipe Event Organizer
+                </p>
+                <div class="mt-3">
+                    <label
+                        for="profile-eo-type"
+                        class="block text-xs font-semibold text-sm-navy"
+                    >
+                        Jenis entitas EO <span class="text-sm-red">*</span>
+                    </label>
+                    <select
+                        id="profile-eo-type"
+                        v-model="form.eo_type"
+                        required
+                        class="mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-sm-navy outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                    >
+                        <option value="">Pilih tipe Event Organizer</option>
+                        <option
+                            v-for="opt in eoTypeOptions"
+                            :key="opt.value"
+                            :value="opt.value"
+                        >
+                            {{ opt.label }}
+                        </option>
+                    </select>
+                    <p class="mt-1 text-[11px] text-gray-500">
+                        Kebutuhan nomor identitas dan berkas verifikasi akan
+                        menyesuaikan tipe EO yang dipilih.
+                    </p>
+                </div>
+            </div>
+
+            <!-- Badan usaha & perwakilan -->
+            <div
+                v-if="showBusinessEntityFields"
+                class="rounded-xl border border-gray-200 bg-gray-50/60 p-4"
+            >
+                <p
+                    class="text-xs font-semibold tracking-wide text-sm-navy uppercase"
+                >
+                    Bentuk Badan Usaha &amp; Status Penanggung Jawab
                 </p>
                 <div class="mt-3 grid gap-3 sm:grid-cols-2">
                     <div>
@@ -402,15 +581,26 @@ function docReviewLabel(status: string | null): string | null {
                 </div>
             </div>
 
+            <div
+                v-if="isEo && form.eo_type === ''"
+                class="rounded-xl border border-dashed border-gray-300 bg-gray-50 p-4 text-xs text-sm-card/75"
+            >
+                Pilih tipe Event Organizer terlebih dahulu untuk menampilkan
+                kolom nomor identitas dan berkas yang perlu diunggah.
+            </div>
+
             <!-- Input nomor identitas (NIK, NIB, NPWP) -->
-            <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+            <div
+                v-if="activeNumbers.length"
+                class="rounded-xl border border-gray-200 bg-gray-50/60 p-4"
+            >
                 <p
                     class="text-xs font-semibold tracking-wide text-sm-navy uppercase"
                 >
-                    2. Nomor Identitas (Wajib)
+                    Nomor Identitas (Wajib)
                 </p>
                 <div class="mt-3 grid gap-3 sm:grid-cols-3">
-                    <div v-for="item in verification.numbers" :key="item.type">
+                    <div v-for="item in activeNumbers" :key="item.type">
                         <label
                             :for="`profile-num-${item.type}`"
                             class="block text-xs font-semibold text-sm-navy"
@@ -436,13 +626,55 @@ function docReviewLabel(status: string | null): string | null {
                 </div>
             </div>
 
+            <!-- Informasi pendukung (mis. tautan portofolio EO Individu) -->
+            <div
+                v-if="activeTextFields.length"
+                class="rounded-xl border border-gray-200 bg-gray-50/60 p-4"
+            >
+                <p
+                    class="text-xs font-semibold tracking-wide text-sm-navy uppercase"
+                >
+                    Informasi Pendukung
+                </p>
+                <div class="mt-3 space-y-3">
+                    <div v-for="field in activeTextFields" :key="field.name">
+                        <label
+                            :for="`profile-tf-${field.name}`"
+                            class="block text-xs font-semibold text-sm-navy"
+                        >
+                            {{ field.label }}
+                            <span v-if="field.required" class="text-sm-red"
+                                >*</span
+                            >
+                        </label>
+                        <input
+                            :id="`profile-tf-${field.name}`"
+                            v-model="form.text_fields[field.name]"
+                            type="text"
+                            :required="field.required"
+                            placeholder="https://instagram.com/akun-eo atau tautan portofolio"
+                            class="mt-1.5 h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-sm-navy outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                        />
+                        <p
+                            v-if="form.errors[`text_fields.${field.name}`]"
+                            class="mt-1 text-xs text-sm-red"
+                        >
+                            {{ form.errors[`text_fields.${field.name}`] }}
+                        </p>
+                    </div>
+                </div>
+            </div>
+
             <!-- Input upload dokumen (KTP, NIB, NPWP, Legalitas, Surat Kuasa, Pendukung) -->
-            <div class="rounded-xl border border-gray-200 bg-gray-50/60 p-4">
+            <div
+                v-if="dynamicDocuments.length"
+                class="rounded-xl border border-gray-200 bg-gray-50/60 p-4"
+            >
                 <div class="flex flex-wrap items-center justify-between gap-2">
                     <p
                         class="text-xs font-semibold tracking-wide text-sm-navy uppercase"
                     >
-                        3. Unggah Dokumen Verifikasi
+                        Unggah Dokumen Verifikasi
                     </p>
                     <p class="text-[11px] text-gray-500">
                         Format PDF, JPG, atau PNG · Maksimal 5 MB per berkas
@@ -560,7 +792,9 @@ function docReviewLabel(status: string | null): string | null {
                             ? 'Mengirim pengajuan...'
                             : verification.is_verified
                               ? 'Kirim Perubahan Data'
-                              : 'Ajukan Verifikasi Perusahaan'
+                              : isEo
+                                ? 'Ajukan Verifikasi EO'
+                                : 'Ajukan Verifikasi Perusahaan'
                     }}
                 </button>
             </div>
@@ -568,9 +802,23 @@ function docReviewLabel(status: string | null): string | null {
 
         <!-- ===================== MODE RINGKASAN READ-ONLY (Pending / Verified / Preview Profil Publik Milik Sendiri) ===================== -->
         <template v-else>
-            <!-- Ringkasan badan usaha & perwakilan -->
+            <!-- Ringkasan entitas / badan usaha & perwakilan -->
             <div class="mt-4 grid gap-3 sm:grid-cols-2">
                 <div
+                    v-if="isEo"
+                    class="rounded-xl border border-gray-100 bg-gray-50/70 p-3.5"
+                >
+                    <p
+                        class="text-[11px] font-semibold tracking-wide text-gray-500 uppercase"
+                    >
+                        Tipe Event Organizer
+                    </p>
+                    <p class="mt-1 text-sm font-semibold text-sm-navy">
+                        {{ verification.eo_type_label ?? 'Belum dipilih' }}
+                    </p>
+                </div>
+                <div
+                    v-if="!isEo || verification.eo_type === 'badan_usaha'"
                     class="rounded-xl border border-gray-100 bg-gray-50/70 p-3.5"
                 >
                     <p
@@ -583,6 +831,7 @@ function docReviewLabel(status: string | null): string | null {
                     </p>
                 </div>
                 <div
+                    v-if="!isEo || verification.eo_type === 'badan_usaha'"
                     class="rounded-xl border border-gray-100 bg-gray-50/70 p-3.5"
                 >
                     <p
@@ -601,7 +850,7 @@ function docReviewLabel(status: string | null): string | null {
             </div>
 
             <!-- Nomor identitas -->
-            <div class="mt-5">
+            <div v-if="activeNumbers.length" class="mt-5">
                 <h3
                     class="text-xs font-semibold tracking-wide text-gray-500 uppercase"
                 >
@@ -609,7 +858,7 @@ function docReviewLabel(status: string | null): string | null {
                 </h3>
                 <div class="mt-2 grid gap-2.5 sm:grid-cols-3">
                     <div
-                        v-for="item in verification.numbers"
+                        v-for="item in activeNumbers"
                         :key="item.type"
                         class="rounded-xl border border-gray-200 bg-white p-3"
                     >

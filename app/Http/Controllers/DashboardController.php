@@ -37,11 +37,8 @@ class DashboardController extends Controller
             return to_route('account.status');
         }
 
-        // Perusahaan yang belum terverifikasi tetap boleh masuk dashboard
-        // dalam mode lihat saja; EO tetap diarahkan menyelesaikan verifikasi.
-        if (! $user->isVerifiedAccount() && ! $user->isCompany()) {
-            return to_route('verification.pending');
-        }
+        // Perusahaan dan EO yang belum terverifikasi tetap boleh masuk dashboard
+        // dalam mode lihat saja dan diarahkan melengkapi verifikasi.
 
         // Dashboard perusahaan memakai data nyata: campaign miliknya dan
         // proposal yang masuk. Campaign TIDAK wajib — perusahaan tanpa
@@ -145,6 +142,7 @@ class DashboardController extends Controller
                     ])
                     ->values(),
                 'recommendations' => $this->eoRecommendationHighlights($user),
+                'can_use_features' => $user->isVerifiedAccount(),
             ],
         ]);
     }

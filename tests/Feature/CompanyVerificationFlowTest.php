@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\CompanyProfile;
+use App\Models\EoProfile;
 use App\Models\IdentityNumber;
 use App\Models\User;
 use App\Models\VerificationDocument;
@@ -91,16 +92,131 @@ class CompanyVerificationFlowTest extends TestCase
         $this->assertAuthenticatedAs($company);
     }
 
-    public function test_unverified_eo_login_still_lands_on_verification_page(): void
+    public function test_unverified_eo_login_lands_on_dashboard_and_blocks_write_actions(): void
     {
         $eo = User::factory()->unsubmitted()->create();
 
         $this->post(route('login.store'), [
             'email' => $eo->email,
             'password' => 'password',
-        ])->assertRedirect(route('verification.pending'));
+        ])->assertRedirect(route('dashboard'));
 
         $this->assertAuthenticatedAs($eo);
+
+        $this->actingAs($eo)
+            ->get(route('dashboard'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('dashboard/Index')
+                ->where('dashboardEo.can_use_features', false));
+
+        foreach ([
+            route('proposals.index'),
+            route('recommendations.index'),
+            route('offers.index'),
+        ] as $url) {
+            $this->actingAs($eo)->get($url)->assertOk();
+        }
+
+        $this->actingAs($eo)
+            ->post(route('proposals.store'), [])
+            ->assertRedirect(route('verification.pending'));
+    }
+
+    public function test_eo_registration_and_verification_info_is_visible_only_to_owner_never_other_users(): void
+    {
+        Http::preventStrayRequests();
+        Storage::fake('local');
+
+        $secretNik = '3273010101909988';
+        $eo = User::factory()->create();
+        EoProfile::create([
+            'idUser' => $eo->id,
+            'eo_name' => 'EO Rahasia Terjaga',
+            'eo_type' => 'individu',
+        ]);
+
+        IdentityNumber::create([
+            'user_id' => $eo->id,
+            'type' => 'nik',
+            'number_hash' => IdentityNumber::hashFor($secretNik),
+            'number_encrypted' => $secretNik,
+            'verified_at' => now(),
+        ]);
+
+        $docPath = 'verification-documents/ktp-eo-rahasia.pdf';
+        Storage::disk('local')->put($docPath, '%PDF-1.4 dokumen rahasia eo');
+
+        $submission = VerificationSubmission::create([
+            'user_id' => $eo->id,
+            'type' => VerificationSubmission::TYPE_INITIAL,
+            'status' => VerificationSubmission::STATUS_APPROVED,
+            'version' => 1,
+            'submitted_at' => now()->subDay(),
+            'payload' => [
+                'proposed_identity' => ['eo_type' => 'individu'],
+                'text_fields' => ['social_portfolio_links' => 'https://instagram.com/eo.rahasia'],
+            ],
+        ]);
+
+        $document = VerificationDocument::create([
+            'verification_submission_id' => $submission->id,
+            'document_type' => 'ktp',
+            'file_path' => $docPath,
+            'original_name' => 'ktp-ketua-eo-rahasia.pdf',
+            'mime_type' => 'application/pdf',
+            'file_size' => 128,
+            'version' => 1,
+            'review_status' => 'approved',
+        ]);
+
+        // 1. Pemilik EO MELIHAT kebutuhan & berkas verifikasi di /settings/profile dan /accounts/{id}.
+        $this->actingAs($eo)
+            ->get(route('profile.edit'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('profile/Index')
+                ->where('ownerVerification.role', 'eo')
+                ->where('ownerVerification.status', 'verified')
+                ->where('ownerVerification.eo_type', 'individu')
+                ->has('ownerVerification.numbers', 1)
+                ->has('ownerVerification.documents', 1));
+
+        $this->actingAs($eo)
+            ->get(route('accounts.show', $eo->id))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('accounts/Show')
+                ->where('account.is_self', true)
+                ->where('ownerVerification.role', 'eo')
+                ->where('ownerVerification.status', 'verified')
+                ->where('ownerVerification.eo_type', 'individu'));
+
+        $this->actingAs($eo)
+            ->get(route('verification.documents.show', [$submission, $document]))
+            ->assertOk();
+
+        // 2. User lain (perusahaan & EO lain) TIDAK BOLEH melihat berkas/data verifikasi EO.
+        $otherCompany = User::factory()->company()->create();
+        $otherEo = User::factory()->create();
+
+        foreach ([$otherCompany, $otherEo] as $viewer) {
+            $response = $this->actingAs($viewer)
+                ->get(route('accounts.show', $eo->id))
+                ->assertOk()
+                ->assertInertia(fn (Assert $page) => $page
+                    ->component('accounts/Show')
+                    ->where('account.is_self', false)
+                    ->where('ownerVerification', null));
+
+            $raw = json_encode($response->viewData('page')['props'], JSON_UNESCAPED_UNICODE) ?: '';
+            $this->assertStringNotContainsString($secretNik, $raw);
+            $this->assertStringNotContainsString('ktp-ketua-eo-rahasia.pdf', $raw);
+
+            $this->actingAs($viewer)
+                ->get(route('verification.documents.show', [$submission, $document]))
+                ->assertForbidden();
+        }
     }
 
     public function test_company_registration_and_verification_info_is_visible_only_to_owner_never_other_users(): void

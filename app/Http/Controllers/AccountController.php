@@ -9,6 +9,7 @@ use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\ReportService;
 use App\Services\SubscriptionService;
+use App\Services\VerificationService;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -122,6 +123,11 @@ class AccountController extends Controller
                 'can_report' => $viewer !== null && ! $isSelf,
             ],
             'reviews' => $reviews,
+            // Kebutuhan registrasi & verifikasi EO HANYA dikirim saat pemilik
+            // akun membuka profilnya sendiri. Untuk user lain: selalu null.
+            'ownerVerification' => $isSelf
+                ? app(VerificationService::class)->ownerEoVerificationSummary($user)
+                : null,
         ]);
     }
 

@@ -269,12 +269,17 @@ class VerificationService
             : (is_string($rawSubmittedAt) ? $rawSubmittedAt : null);
 
         return [
+            'role' => 'company',
             'status' => $status->value,
             'status_label' => $status->label(),
             'is_verified' => $status === VerificationStatus::Verified,
             'is_pending' => $status === VerificationStatus::Pending,
             'is_revision' => $status === VerificationStatus::Revision,
             'is_rejected' => $status === VerificationStatus::Rejected,
+            'eo_type' => null,
+            'eo_type_label' => null,
+            'eo_matrices' => null,
+            'text_fields' => [],
             'business_form' => $businessForm,
             'business_form_label' => $businessForm !== null
                 ? ($businessFormLabels[$businessForm] ?? strtoupper($businessForm))
@@ -282,6 +287,182 @@ class VerificationService
             'is_authorized_representative' => $isAuthorizedRep,
             'numbers' => $numbers,
             'documents' => $documents,
+            'submission' => $submission !== null ? [
+                'id' => $submission->id,
+                'status' => $submission->status,
+                'version' => $submission->version,
+                'submitted_at' => $submittedAtIso,
+                'review_note' => $submission->review_note,
+                'rejection_reason' => $submission->rejection_reason,
+            ] : null,
+            'verification_url' => $status === VerificationStatus::Verified
+                ? route('verification.pending', ['change' => 1])
+                : route('verification.pending'),
+        ];
+    }
+
+    /**
+     * Ringkasan data registrasi & kebutuhan verifikasi khusus untuk PEMILIK AKUN
+     * Event Organizer. TIDAK BOLEH pernah dikirim ke props publik untuk user lain.
+     *
+     * @return array<string, mixed>|null
+     */
+    public function ownerEoVerificationSummary(User $user): ?array
+    {
+        if (! $user->isEventOrganizer()) {
+            return null;
+        }
+
+        $user->loadMissing(['eoProfile', 'identityNumbers']);
+        $profile = $user->eoProfile;
+        $submission = $this->latestSubmission($user);
+        $rawPayload = $submission?->getAttribute('payload');
+        $proposed = is_array($rawPayload) && is_array($rawPayload['proposed_identity'] ?? null)
+            ? $rawPayload['proposed_identity']
+            : [];
+        $storedTextFields = is_array($rawPayload) && is_array($rawPayload['text_fields'] ?? null)
+            ? $rawPayload['text_fields']
+            : [];
+
+        $rawEoType = $proposed['eo_type'] ?? $profile?->eo_type;
+        $eoType = is_string($rawEoType) && trim($rawEoType) !== '' ? strtolower(trim($rawEoType)) : null;
+
+        $eoTypeLabels = [
+            'individu' => 'EO Individu (Perorangan)',
+            'organisasi' => 'EO Organisasi / Komunitas / UKM',
+            'badan_usaha' => 'EO Badan Usaha (PT / CV / Yayasan / dll.)',
+        ];
+
+        $businessForm = $this->businessForm($user, $proposed ?: null);
+        $isAuthorizedRep = $this->isAuthorizedRepresentative($user, $proposed ?: null);
+
+        $businessFormLabels = [
+            'pt' => 'PT (Perseroan Terbatas)',
+            'cv' => 'CV (Persekutuan Komanditer)',
+            'ud' => 'UD (Usaha Dagang)',
+            'koperasi' => 'Koperasi',
+            'yayasan' => 'Yayasan',
+            'other' => 'Lainnya',
+        ];
+
+        $numberLabels = [
+            'nik' => 'NIK Penanggung Jawab',
+            'nib' => 'NIB (Nomor Induk Berusaha)',
+            'npwp' => 'NPWP Badan Usaha',
+        ];
+
+        $identityByType = $user->identityNumbers->keyBy('type');
+        $docsByType = $submission?->documents?->keyBy('document_type') ?? collect();
+
+        $buildNumbers = function (array $numberTypes) use ($identityByType, $proposed, $numberLabels): array {
+            $out = [];
+            foreach ($numberTypes as $type) {
+                $typeStr = (string) $type;
+                $record = $identityByType->get($typeStr);
+                $rawValue = $record instanceof IdentityNumber && filled($record->number_encrypted)
+                    ? $record->number_encrypted
+                    : (data_get($proposed, "numbers.{$typeStr}") ?? data_get($proposed, $typeStr));
+                $value = is_string($rawValue) && trim($rawValue) !== '' ? trim($rawValue) : null;
+
+                $out[] = [
+                    'type' => $typeStr,
+                    'label' => $numberLabels[$typeStr] ?? strtoupper($typeStr),
+                    'filled' => $value !== null,
+                    'value' => $value,
+                    'masked' => $value !== null ? $this->maskIdentityValue($value) : null,
+                    'verified' => $record instanceof IdentityNumber && $record->verified_at !== null,
+                ];
+            }
+
+            return $out;
+        };
+
+        $buildDocuments = function (array $ctx) use ($user, $docsByType, $submission): array {
+            $out = [];
+            foreach ($this->documentRequirements($user, $ctx) as $req) {
+                $docType = (string) $req['type'];
+                /** @var VerificationDocument|null $uploadedDoc */
+                $uploadedDoc = $docsByType->get($docType);
+
+                $out[] = [
+                    'type' => $docType,
+                    'label' => (string) $req['label'],
+                    'required' => (bool) $req['required'],
+                    'uploaded' => $uploadedDoc !== null,
+                    'original_name' => $uploadedDoc?->original_name,
+                    'review_status' => $uploadedDoc?->review_status,
+                    'review_note' => $uploadedDoc?->review_note,
+                    'download_url' => $uploadedDoc !== null && $submission !== null
+                        ? route('verification.documents.show', [$submission->id, $uploadedDoc->id])
+                        : null,
+                ];
+            }
+
+            return $out;
+        };
+
+        $buildTextFields = function (array $ctx) use ($user, $storedTextFields): array {
+            $out = [];
+            foreach ($this->textFieldRequirements($user, $ctx) as $field) {
+                $name = (string) $field['name'];
+                $rawVal = $storedTextFields[$name] ?? null;
+                $val = is_string($rawVal) && trim($rawVal) !== '' ? trim($rawVal) : null;
+
+                $out[] = [
+                    'name' => $name,
+                    'label' => (string) $field['label'],
+                    'required' => (bool) $field['required'],
+                    'value' => $val,
+                ];
+            }
+
+            return $out;
+        };
+
+        $eoMatrices = [];
+        foreach (['individu', 'organisasi', 'badan_usaha'] as $typeOption) {
+            $ctx = array_merge($proposed, ['eo_type' => $typeOption]);
+            $m = $this->matrixFor($user, $ctx);
+            $eoMatrices[$typeOption] = [
+                'label' => $eoTypeLabels[$typeOption],
+                'numbers' => $buildNumbers(array_values($m['numbers'] ?? [])),
+                'text_fields' => $buildTextFields($ctx),
+                'documents' => $buildDocuments($ctx),
+            ];
+        }
+
+        $effectiveType = $eoType ?? 'individu';
+        $activeMatrix = $eoMatrices[$effectiveType];
+
+        $rawStatus = $user->getAttribute('verification_status');
+        $status = $rawStatus instanceof VerificationStatus
+            ? $rawStatus
+            : (VerificationStatus::tryFrom((string) $rawStatus) ?? VerificationStatus::Unsubmitted);
+
+        $rawSubmittedAt = $submission?->getAttribute('submitted_at');
+        $submittedAtIso = $rawSubmittedAt instanceof CarbonInterface
+            ? $rawSubmittedAt->toIso8601String()
+            : (is_string($rawSubmittedAt) ? $rawSubmittedAt : null);
+
+        return [
+            'role' => 'eo',
+            'status' => $status->value,
+            'status_label' => $status->label(),
+            'is_verified' => $status === VerificationStatus::Verified,
+            'is_pending' => $status === VerificationStatus::Pending,
+            'is_revision' => $status === VerificationStatus::Revision,
+            'is_rejected' => $status === VerificationStatus::Rejected,
+            'eo_type' => $eoType,
+            'eo_type_label' => $eoType !== null ? ($eoTypeLabels[$eoType] ?? ucfirst($eoType)) : 'Belum dipilih',
+            'eo_matrices' => $eoMatrices,
+            'text_fields' => $activeMatrix['text_fields'],
+            'business_form' => $businessForm,
+            'business_form_label' => $businessForm !== null
+                ? ($businessFormLabels[$businessForm] ?? strtoupper($businessForm))
+                : 'Belum dipilih',
+            'is_authorized_representative' => $isAuthorizedRep,
+            'numbers' => $activeMatrix['numbers'],
+            'documents' => $activeMatrix['documents'],
             'submission' => $submission !== null ? [
                 'id' => $submission->id,
                 'status' => $submission->status,

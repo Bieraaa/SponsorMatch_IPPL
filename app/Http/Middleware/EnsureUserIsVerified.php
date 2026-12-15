@@ -9,10 +9,10 @@ use Symfony\Component\HttpFoundation\Response;
 /**
  * Fitur utama hanya untuk akun yang identitasnya sudah `verified`.
  *
- * Pengecualian: akun PERUSAHAAN yang belum terverifikasi tetap boleh
- * MEMBACA fitur utama (GET/HEAD) supaya bisa mengenal aplikasi setelah
- * mendaftar. Semua aksi tulis (POST/PUT/PATCH/DELETE) tetap diblokir
- * sampai admin menyetujui verifikasi. Akun EO tetap harus terverifikasi.
+ * Pengecualian: akun PERUSAHAAN dan EVENT ORGANIZER yang belum terverifikasi
+ * tetap boleh MEMBACA fitur utama (GET/HEAD) supaya bisa mengenal aplikasi
+ * setelah mendaftar. Semua aksi tulis (POST/PUT/PATCH/DELETE) tetap diblokir
+ * sampai admin menyetujui verifikasi.
  */
 class EnsureUserIsVerified
 {
@@ -28,8 +28,8 @@ class EnsureUserIsVerified
             return $next($request);
         }
 
-        // Perusahaan belum terverifikasi: mode lihat saja.
-        if ($user->isCompany() && $request->isMethodSafe()) {
+        // Perusahaan dan EO belum terverifikasi: mode lihat saja.
+        if (($user->isCompany() || $user->isEventOrganizer()) && $request->isMethodSafe()) {
             return $next($request);
         }
 

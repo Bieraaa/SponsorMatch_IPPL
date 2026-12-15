@@ -4,11 +4,12 @@ import { ArrowRight, CircleAlert } from '@lucide/vue';
 import { computed } from 'vue';
 
 /**
- * Banner mode lihat-saja untuk perusahaan yang belum terverifikasi.
+ * Banner mode lihat-saja untuk perusahaan dan Event Organizer yang belum
+ * terverifikasi.
  *
- * Akun perusahaan boleh masuk dashboard dan membuka halaman fitur, tetapi
- * semua aksi tulis diblokir backend sampai admin menyetujui verifikasi.
- * Banner ini mengarahkan pengguna langsung ke halaman verifikasi (1 klik).
+ * Akun boleh masuk dashboard dan membuka halaman fitur, tetapi semua aksi
+ * tulis diblokir backend sampai admin menyetujui verifikasi. Banner ini
+ * mengarahkan pengguna ke bagian verifikasi pada halaman Profil mereka.
  */
 const page = usePage();
 
@@ -22,7 +23,7 @@ const shouldShow = computed(() => {
     const user = page.props.auth.user;
 
     return (
-        user?.role === 'sponsor' &&
+        (user?.role === 'sponsor' || user?.role === 'eo') &&
         user?.verification_status !== 'verified' &&
         !currentPath.value.startsWith('/verification')
     );
@@ -57,7 +58,7 @@ const ctaLabel = computed(() =>
             </p>
 
             <Link
-                href="/verification"
+                href="/settings/profile#verifikasi-akun"
                 class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-950"
             >
                 {{ ctaLabel }}

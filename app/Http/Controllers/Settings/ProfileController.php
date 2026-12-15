@@ -119,11 +119,16 @@ class ProfileController extends Controller
                 'label' => $user->verification_status?->label(),
                 'is_verified' => $user->isVerifiedAccount(),
             ],
-            // Data registrasi & kebutuhan verifikasi perusahaan hanya dikirim
-            // ke halaman pengaturan milik pemilik akun sendiri.
+            // Data registrasi & kebutuhan verifikasi hanya dikirim ke halaman
+            // pengaturan milik pemilik akun sendiri (perusahaan maupun EO).
             'companyVerification' => $user->isCompany()
                 ? app(VerificationService::class)->ownerCompanyVerificationSummary($user)
                 : null,
+            'ownerVerification' => $user->isCompany()
+                ? app(VerificationService::class)->ownerCompanyVerificationSummary($user)
+                : ($user->isEventOrganizer()
+                    ? app(VerificationService::class)->ownerEoVerificationSummary($user)
+                    : null),
             'companyProfile' => $companyProfile,
             'companyCategories' => $companyCategories,
             'companyLogoConfig' => $companyLogoConfig,
