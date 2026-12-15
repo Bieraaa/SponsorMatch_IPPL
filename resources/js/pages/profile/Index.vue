@@ -9,7 +9,7 @@ import {
     Star,
     Upload,
 } from '@lucide/vue';
-import { computed, onBeforeUnmount, ref } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import CompanyProfileForm from '@/components/company/CompanyProfileForm.vue';
 import CompanyVerificationSummaryCard, {
     type OwnerCompanyVerification,
@@ -142,8 +142,20 @@ const roleLabel = computed(() =>
 const form = useForm({
     name: user.value.name ?? '',
     nomor_telepon: (user.value.nomor_telepon as string | null) ?? '',
-    avatar: null as File | null,
 });
+
+/** File foto mentah disimpan di luar reactive() agar tidak dibungkus Proxy Vue. */
+const pendingAvatarFile = shallowRef<File | null>(null);
+
+watch(
+    () => [user.value.name, user.value.nomor_telepon] as const,
+    ([nextName, nextPhone]) => {
+        if (!form.processing) {
+            form.name = nextName ?? '';
+            form.nomor_telepon = (nextPhone as string | null) ?? '';
+        }
+    },
+);
 
 /** Error validasi file dari sisi browser (sebelum request dikirim). */
 const clientError = ref<string | null>(null);
@@ -176,7 +188,15 @@ const maxSizeLabel = computed(() => {
 
 const avatarSrc = computed(() => previewUrl.value ?? user.value.avatar ?? null);
 const initials = computed(() => getInitials(user.value.name));
-const hasPendingAvatar = computed(() => form.avatar !== null);
+const hasPendingAvatar = computed(() => pendingAvatarFile.value !== null);
+const avatarError = computed(
+    () => (form.errors as Record<string, string | undefined>).avatar,
+);
+const profileFormErrors = computed(() =>
+    Object.values(form.errors as Record<string, string | undefined>).filter(
+        (msg): msg is string => typeof msg === 'string' && msg.trim() !== '',
+    ),
+);
 
 function roundedRating(value: number | null): number {
     return value === null ? 0 : Math.round(value);
@@ -213,17 +233,11 @@ function revokePreview(): void {
     }
 }
 
-/** Validasi file di browser — server tetap memvalidasi ulang. */
+/** Validasi file di browser — server tetap memvalidasi ulang isi binary asli. */
 function validateFile(file: File): string | null {
     const extension = file.name.split('.').pop()?.toLowerCase() ?? '';
 
     if (!allowedExtensions.value.includes(extension)) {
-        return 'Format foto harus JPG, JPEG, atau PNG.';
-    }
-
-    // `file.type` berasal dari browser dan bisa saja kosong/diubah, jadi
-    // server tetap memeriksa MIME asli file (aturan `image` + `mimetypes`).
-    if (file.type !== '' && !props.profilePhoto.mimetypes.includes(file.type)) {
         return 'Format foto harus JPG, JPEG, atau PNG.';
     }
 
@@ -249,7 +263,7 @@ function onFileChange(event: Event): void {
     if (error) {
         clientError.value = error;
         // File tidak valid: JANGAN mengganti foto yang sedang tampil.
-        form.avatar = null;
+        pendingAvatarFile.value = null;
         selectedFileName.value = null;
         revokePreview();
         input.value = '';
@@ -259,17 +273,17 @@ function onFileChange(event: Event): void {
 
     revokePreview();
     previewUrl.value = URL.createObjectURL(file);
-    form.avatar = file;
+    pendingAvatarFile.value = file;
     selectedFileName.value = file.name;
-    form.clearErrors('avatar');
+    form.clearErrors('avatar' as never);
 }
 
 function cancelPhoto(): void {
     revokePreview();
-    form.avatar = null;
+    pendingAvatarFile.value = null;
     selectedFileName.value = null;
     clientError.value = null;
-    form.clearErrors('avatar');
+    form.clearErrors('avatar' as never);
 
     if (fileInput.value) {
         fileInput.value.value = '';
@@ -281,7 +295,8 @@ function resetForm(): void {
         return;
     }
 
-    form.reset();
+    form.name = user.value.name ?? '';
+    form.nomor_telepon = (user.value.nomor_telepon as string | null) ?? '';
     form.clearErrors();
     cancelPhoto();
     serverError.value = null;
@@ -295,38 +310,17 @@ function submit(): void {
     serverError.value = null;
     form.clearErrors();
 
-    form.transform((data) => {
-        const payload: Record<string, unknown> = {
-            _method: 'patch',
-            name: data.name,
-            nomor_telepon: data.nomor_telepon,
-        };
-
-        if (data.avatar instanceof File) {
-            payload.avatar = data.avatar;
-        }
-
-        return payload;
-    }).post(updateProfile.url(), {
+    const commonOptions = {
         preserveScroll: true,
-        forceFormData: true,
         onSuccess: () => {
-            // Foto baru sudah diterima server: buang preview lokal, lalu
-            // jadikan nilai sekarang sebagai baseline tombol "Batal".
             revokePreview();
-            form.avatar = null;
+            pendingAvatarFile.value = null;
             selectedFileName.value = null;
             clientError.value = null;
 
             if (fileInput.value) {
                 fileInput.value.value = '';
             }
-
-            form.defaults({
-                name: form.name,
-                nomor_telepon: form.nomor_telepon,
-                avatar: null,
-            });
         },
         onHttpException: () => {
             serverError.value =
@@ -336,7 +330,27 @@ function submit(): void {
             serverError.value =
                 'Tidak dapat terhubung ke server. Periksa koneksi kamu lalu coba lagi.';
         },
-    });
+    };
+
+    const avatarFile = pendingAvatarFile.value;
+
+    if (avatarFile instanceof File) {
+        const fd = new FormData();
+        fd.append('_method', 'PATCH');
+        fd.append('name', form.name);
+        fd.append('nomor_telepon', form.nomor_telepon ?? '');
+        fd.append('avatar', avatarFile, avatarFile.name);
+
+        form.transform(() => fd as unknown as Record<string, unknown>).post(
+            updateProfile.url(),
+            commonOptions,
+        );
+    } else {
+        form.transform((data) => ({
+            name: data.name,
+            nomor_telepon: data.nomor_telepon,
+        })).patch(updateProfile.url(), commonOptions);
+    }
 }
 
 const removeHttpExceptionListener = router.on('httpException', () => {
@@ -538,7 +552,7 @@ const inputClass =
                         </p>
                         <InputError
                             v-else
-                            :message="form.errors.avatar"
+                            :message="avatarError"
                             class="mt-2"
                         />
 
@@ -547,7 +561,7 @@ const inputClass =
                             id="avatar-input"
                             ref="fileInput"
                             type="file"
-                            class="sr-only"
+                            class="hidden"
                             :accept="acceptTypes"
                             aria-label="Pilih foto profil (JPG, JPEG, atau PNG)"
                             @change="onFileChange"
@@ -572,6 +586,28 @@ const inputClass =
                     </div>
 
                     <div
+                        v-if="profileFormErrors.length > 0"
+                        class="mb-6 rounded-xl border border-sm-red/30 bg-red-50 px-4 py-3 text-sm text-sm-red"
+                        role="alert"
+                    >
+                        <p class="flex items-center gap-2 font-semibold">
+                            <CircleAlert
+                                class="size-4 shrink-0"
+                                aria-hidden="true"
+                            />
+                            Perubahan profil belum tersimpan
+                        </p>
+                        <ul class="mt-1 list-disc space-y-0.5 pl-6 text-xs">
+                            <li
+                                v-for="(msg, idx) in profileFormErrors"
+                                :key="idx"
+                            >
+                                {{ msg }}
+                            </li>
+                        </ul>
+                    </div>
+
+                    <div
                         class="grid items-start gap-x-6 gap-y-5 md:grid-cols-2"
                     >
                         <!-- Nama Lengkap -->
@@ -582,9 +618,9 @@ const inputClass =
                             >
                                 Nama Lengkap
                             </Label>
-                            <Input
+                            <input
                                 id="name"
-                                :model-value="form.name"
+                                v-model="form.name"
                                 name="name"
                                 type="text"
                                 autocomplete="name"
@@ -593,6 +629,7 @@ const inputClass =
                                 maxlength="255"
                                 placeholder="Masukkan nama lengkap"
                                 :class="[
+                                    'w-full border outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/20',
                                     inputClass,
                                     identityLocked
                                         ? 'cursor-not-allowed bg-gray-100'
@@ -600,9 +637,6 @@ const inputClass =
                                 ]"
                                 :aria-invalid="!!form.errors.name"
                                 aria-describedby="name-error"
-                                @update:model-value="
-                                    (value) => (form.name = String(value))
-                                "
                             />
                             <div id="name-error">
                                 <InputError :message="form.errors.name" />
@@ -664,22 +698,21 @@ const inputClass =
                             >
                                 Nomor Telepon
                             </Label>
-                            <Input
+                            <input
                                 id="nomor_telepon"
-                                :model-value="form.nomor_telepon"
+                                v-model="form.nomor_telepon"
                                 name="nomor_telepon"
                                 type="tel"
                                 inputmode="tel"
                                 autocomplete="tel"
                                 maxlength="30"
                                 placeholder="+62 812-3456-7890"
-                                :class="inputClass"
+                                :class="[
+                                    'w-full border outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/20',
+                                    inputClass,
+                                ]"
                                 :aria-invalid="!!form.errors.nomor_telepon"
                                 aria-describedby="nomor_telepon-error"
-                                @update:model-value="
-                                    (value) =>
-                                        (form.nomor_telepon = String(value))
-                                "
                             />
                             <div id="nomor_telepon-error">
                                 <InputError
@@ -731,7 +764,7 @@ const inputClass =
                         <Button
                             type="submit"
                             class="h-11 rounded-lg bg-sm-red px-6 font-semibold text-white hover:bg-sm-red-dark focus-visible:ring-sm-red/30"
-                            :disabled="form.processing || !form.isDirty"
+                            :disabled="form.processing"
                         >
                             <Spinner
                                 v-if="form.processing"
@@ -748,7 +781,7 @@ const inputClass =
                             type="button"
                             variant="outline"
                             class="h-11 rounded-lg border-sm-red/50 px-6 font-semibold text-sm-red hover:bg-sm-red/5 hover:text-sm-red-dark"
-                            :disabled="form.processing || !form.isDirty"
+                            :disabled="form.processing"
                             @click="resetForm"
                         >
                             Batal

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { Link, usePage } from '@inertiajs/vue3';
+import { Link } from '@inertiajs/vue3';
 import { Menu, X } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { ref } from 'vue';
 
 const links = [
     { label: 'Beranda', href: '#beranda' },
@@ -10,18 +10,7 @@ const links = [
     { label: 'FAQ', href: '#faq' },
 ];
 
-const page = usePage();
 const mobileOpen = ref(false);
-
-const authUser = computed(
-    () =>
-        (page.props.auth as { user?: { role?: string } | null } | undefined)
-            ?.user ?? null,
-);
-
-const dashboardHref = computed(() =>
-    authUser.value?.role === 'admin' ? '/admin/dashboard' : '/dashboard',
-);
 
 function closeMobile(): void {
     mobileOpen.value = false;
@@ -55,38 +44,23 @@ function closeMobile(): void {
             </ul>
 
             <div class="flex shrink-0 items-center gap-3 sm:gap-5">
-                <template v-if="authUser">
-                    <Link
-                        :href="dashboardHref"
-                        class="inline-flex items-center gap-1.5 rounded-lg bg-sm-red px-4 py-2 font-poppins text-sm font-medium text-white transition-colors hover:bg-sm-red-dark"
-                    >
-                        Dashboard
-                        <img
-                            src="/assets/vector_next_kanan_putih.svg"
-                            alt=""
-                            class="h-3 w-3"
-                        />
-                    </Link>
-                </template>
-                <template v-else>
-                    <Link
-                        href="/login"
-                        class="font-poppins text-sm font-medium transition-colors hover:text-sm-red"
-                    >
-                        Masuk
-                    </Link>
-                    <Link
-                        href="/register"
-                        class="hidden items-center gap-1.5 rounded-lg bg-sm-red px-4 py-2 font-poppins text-sm font-medium text-white transition-colors hover:bg-sm-red-dark sm:inline-flex"
-                    >
-                        Daftar Sekarang
-                        <img
-                            src="/assets/vector_next_kanan_putih.svg"
-                            alt=""
-                            class="h-3 w-3"
-                        />
-                    </Link>
-                </template>
+                <Link
+                    href="/login"
+                    class="font-poppins text-sm font-medium transition-colors hover:text-sm-red"
+                >
+                    Masuk
+                </Link>
+                <Link
+                    href="/register"
+                    class="hidden items-center gap-1.5 rounded-lg bg-sm-red px-4 py-2 font-poppins text-sm font-medium text-white transition-colors hover:bg-sm-red-dark sm:inline-flex"
+                >
+                    Daftar Sekarang
+                    <img
+                        src="/assets/vector_next_kanan_putih.svg"
+                        alt=""
+                        class="h-3 w-3"
+                    />
+                </Link>
 
                 <button
                     type="button"
@@ -118,7 +92,6 @@ function closeMobile(): void {
             </ul>
 
             <div
-                v-if="!authUser"
                 class="mt-4 flex flex-col gap-2 border-t border-gray-100 pt-4 sm:hidden"
             >
                 <Link

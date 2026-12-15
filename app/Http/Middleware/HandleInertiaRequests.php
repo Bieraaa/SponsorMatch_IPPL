@@ -71,13 +71,8 @@ class HandleInertiaRequests extends Middleware
                         $missingProfile[] = 'nomor telepon';
                     }
                 } else {
-                    $user->loadMissing('eoProfile');
-                    $eo = $user->eoProfile;
-                    if (blank($eo?->eo_name)) {
-                        $missingProfile[] = 'nama EO';
-                    }
-                    if (blank($eo?->eo_field)) {
-                        $missingProfile[] = 'bidang EO';
+                    if (blank($user->name)) {
+                        $missingProfile[] = 'nama lengkap';
                     }
                     if (blank($user->nomor_telepon)) {
                         $missingProfile[] = 'nomor telepon';

@@ -2,7 +2,7 @@
 import { useForm } from '@inertiajs/vue3';
 import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
 import { Building2, ImagePlus, Save, Tags } from '@lucide/vue';
-import { computed, onBeforeUnmount, ref, watch } from 'vue';
+import { computed, onBeforeUnmount, ref, shallowRef, watch } from 'vue';
 import InputError from '@/components/InputError.vue';
 import { update } from '@/routes/company/profile';
 import type {
@@ -27,6 +27,7 @@ const props = defineProps<{
 
 const fileInput = ref<HTMLInputElement | null>(null);
 const logoPreview = ref<string | null>(props.profile.logo_url);
+const pendingLogoFile = shallowRef<File | null>(null);
 let objectUrl: string | null = null;
 
 const form = useForm({
@@ -39,8 +40,16 @@ const form = useForm({
     event_types: props.profile.event_types ?? '',
     target_audience: props.profile.target_audience ?? '',
     categories: [...props.profile.categories],
-    logo: null as File | null,
 });
+
+const logoError = computed(
+    () => (form.errors as Record<string, string | undefined>).logo,
+);
+const companyFormErrors = computed(() =>
+    Object.values(form.errors as Record<string, string | undefined>).filter(
+        (msg): msg is string => typeof msg === 'string' && msg.trim() !== '',
+    ),
+);
 
 watch(
     () => props.profile.logo_url,
@@ -77,7 +86,7 @@ function onLogoChange(event: Event): void {
         return;
     }
 
-    form.logo = file;
+    pendingLogoFile.value = file;
 
     if (objectUrl !== null) {
         URL.revokeObjectURL(objectUrl);
@@ -89,22 +98,12 @@ function onLogoChange(event: Event): void {
 }
 
 function submit(): void {
-    form.transform((data) => {
-        const payload: Record<string, unknown> = {
-            ...data,
-            _method: 'patch',
-        };
+    const logoFile = pendingLogoFile.value;
 
-        if (!(data.logo instanceof File)) {
-            delete payload.logo;
-        }
-
-        return payload;
-    }).post(update().url, {
-        forceFormData: true,
+    const options = {
         preserveScroll: true,
         onSuccess: () => {
-            form.logo = null;
+            pendingLogoFile.value = null;
 
             if (objectUrl !== null) {
                 URL.revokeObjectURL(objectUrl);
@@ -115,7 +114,31 @@ function submit(): void {
                 fileInput.value.value = '';
             }
         },
-    });
+    };
+
+    if (logoFile instanceof File) {
+        const fd = new FormData();
+        fd.append('_method', 'PATCH');
+        fd.append('company_name', form.company_name);
+        fd.append('industry', form.industry);
+        fd.append('description', form.description ?? '');
+        fd.append('website', form.website ?? '');
+        fd.append('sponsorship_min', form.sponsorship_min ?? '');
+        fd.append('sponsorship_max', form.sponsorship_max ?? '');
+        fd.append('event_types', form.event_types ?? '');
+        fd.append('target_audience', form.target_audience ?? '');
+        for (const catId of form.categories) {
+            fd.append('categories[]', String(catId));
+        }
+        fd.append('logo', logoFile, logoFile.name);
+
+        form.transform(() => fd as unknown as Record<string, unknown>).post(
+            update().url,
+            options,
+        );
+    } else {
+        form.transform((data) => ({ ...data })).patch(update().url, options);
+    }
 }
 
 onBeforeUnmount(() => {
@@ -143,6 +166,19 @@ onBeforeUnmount(() => {
                     kamu.
                 </p>
             </div>
+        </div>
+
+        <div
+            v-if="companyFormErrors.length > 0"
+            class="mt-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-sm-red"
+            role="alert"
+        >
+            <p class="font-semibold">Profil perusahaan belum tersimpan</p>
+            <ul class="mt-1 list-disc space-y-0.5 pl-5">
+                <li v-for="(msg, idx) in companyFormErrors" :key="idx">
+                    {{ msg }}
+                </li>
+            </ul>
         </div>
 
         <section class="mt-5">
@@ -179,7 +215,7 @@ onBeforeUnmount(() => {
                     <p class="mt-2 text-[10px] leading-relaxed text-sm-card/50">
                         {{ formats }} · maks. {{ maxSizeMb }} MB
                     </p>
-                    <InputError :message="form.errors.logo" class="mt-1" />
+                    <InputError :message="logoError" class="mt-1" />
                 </div>
 
                 <div class="grid gap-4 sm:grid-cols-2">

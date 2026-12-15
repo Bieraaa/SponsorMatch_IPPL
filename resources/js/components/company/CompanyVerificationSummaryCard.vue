@@ -151,22 +151,6 @@ const allTextFieldItems = computed<OwnerVerificationTextField[]>(() => {
     return Array.from(map.values());
 });
 
-const allDocumentItems = computed<OwnerVerificationDocument[]>(() => {
-    const map = new Map<string, OwnerVerificationDocument>();
-    for (const doc of props.verification.documents) {
-        map.set(doc.type, doc);
-    }
-    for (const matrix of Object.values(props.verification.eo_matrices ?? {})) {
-        for (const doc of matrix.documents) {
-            if (!map.has(doc.type)) {
-                map.set(doc.type, doc);
-            }
-        }
-    }
-
-    return Array.from(map.values());
-});
-
 const form = useForm({
     type: (props.verification.is_verified ? 'change' : 'initial') as
         | 'initial'
@@ -182,19 +166,18 @@ const form = useForm({
     text_fields: Object.fromEntries(
         allTextFieldItems.value.map((item) => [item.name, item.value ?? '']),
     ) as Record<string, string>,
-    documents: Object.fromEntries(
-        allDocumentItems.value.map((doc) => [doc.type, null as File | null]),
-    ) as Record<string, File | null>,
 });
 
+/** File mentah disimpan di luar reactive() agar tidak dibungkus Proxy Vue saat dimasukkan ke FormData. */
+const rawFiles = new Map<string, File>();
 const selectedFileNames = ref<Record<string, string | null>>({});
+const selectedFileSizes = ref<Record<string, number>>({});
 const clientFileErrors = ref<Record<string, string | null>>({});
 const fileInputRefs = new Map<string, HTMLInputElement>();
 const errorSummaryRef = ref<HTMLElement | null>(null);
 
 const MAX_DOC_BYTES = 5 * 1024 * 1024;
 const ALLOWED_DOC_EXTENSIONS = ['pdf', 'jpg', 'jpeg', 'png'];
-const ALLOWED_DOC_MIMES = ['application/pdf', 'image/jpeg', 'image/png'];
 
 function setFileInputRef(docType: string, el: unknown): void {
     if (el instanceof HTMLInputElement) {
@@ -204,22 +187,21 @@ function setFileInputRef(docType: string, el: unknown): void {
     }
 }
 
-function openFilePicker(docType: string): void {
-    if (form.processing) {
-        return;
+function formatFileSize(bytes: number): string {
+    if (bytes < 1024) {
+        return `${bytes} B`;
+    }
+    if (bytes < 1024 * 1024) {
+        return `${(bytes / 1024).toFixed(1)} KB`;
     }
 
-    const input = fileInputRefs.get(docType);
-    if (input) {
-        // Reset value sebelum membuka dialog agar memilih ulang file dengan nama sama tetap memicu @change.
-        input.value = '';
-        input.click();
-    }
+    return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 function clearSelectedFile(docType: string): void {
-    form.documents[docType] = null;
+    rawFiles.delete(docType);
     selectedFileNames.value[docType] = null;
+    delete selectedFileSizes.value[docType];
     clientFileErrors.value[docType] = null;
     const input = fileInputRefs.get(docType);
     if (input) {
@@ -314,6 +296,12 @@ const dynamicDocuments = computed(() => {
     });
 });
 
+function documentError(docType: string): string | undefined {
+    const errors = form.errors as Record<string, string | undefined>;
+
+    return errors[`documents.${docType}`];
+}
+
 const allErrorMessages = computed<string[]>(() => {
     const errors = form.errors as Record<string, string | undefined>;
 
@@ -332,10 +320,7 @@ function onFileChange(docType: string, event: Event): void {
     }
 
     const ext = file.name.split('.').pop()?.toLowerCase() ?? '';
-    if (
-        !ALLOWED_DOC_EXTENSIONS.includes(ext) ||
-        (file.type !== '' && !ALLOWED_DOC_MIMES.includes(file.type))
-    ) {
+    if (!ALLOWED_DOC_EXTENSIONS.includes(ext)) {
         clientFileErrors.value[docType] =
             'Format berkas harus PDF, JPG, JPEG, atau PNG.';
         input.value = '';
@@ -352,49 +337,75 @@ function onFileChange(docType: string, event: Event): void {
     }
 
     clientFileErrors.value[docType] = null;
-    form.clearErrors(`documents.${docType}` as keyof typeof form.errors);
-    form.documents[docType] = file;
+    form.clearErrors(`documents.${docType}` as never);
+    rawFiles.set(docType, file);
     selectedFileNames.value[docType] = file.name;
+    selectedFileSizes.value[docType] = file.size;
 }
 
 function submitVerification(): void {
     form.type = props.verification.is_verified ? 'change' : 'initial';
-    form.transform((data) => {
-        const documents: Record<string, File> = {};
-        for (const [docType, file] of Object.entries(data.documents)) {
-            if (file instanceof File) {
-                documents[docType] = file;
-            }
-        }
 
-        return {
-            ...data,
-            documents,
-            is_authorized_representative: data.is_authorized_representative
-                ? '1'
-                : '0',
-        };
-    }).post('/verification', {
-        forceFormData: true,
-        preserveScroll: true,
-        preserveState: true,
-        onSuccess: () => {
-            selectedFileNames.value = {};
-            clientFileErrors.value = {};
-            for (const key of Object.keys(form.documents)) {
-                form.documents[key] = null;
-            }
-            showChangeForm.value = false;
-        },
-        onError: () => {
-            nextTick(() => {
-                errorSummaryRef.value?.scrollIntoView({
-                    behavior: 'smooth',
-                    block: 'nearest',
+    const fd = new FormData();
+    fd.append('type', form.type);
+
+    if (isEo.value && form.eo_type) {
+        fd.append('eo_type', form.eo_type);
+    }
+
+    if (showBusinessEntityFields.value) {
+        if (form.business_form) {
+            fd.append('business_form', form.business_form);
+        }
+        fd.append(
+            'is_authorized_representative',
+            form.is_authorized_representative ? '1' : '0',
+        );
+    }
+
+    for (const item of activeNumbers.value) {
+        fd.append(`numbers[${item.type}]`, form.numbers[item.type] ?? '');
+    }
+
+    for (const field of activeTextFields.value) {
+        fd.append(
+            `text_fields[${field.name}]`,
+            form.text_fields[field.name] ?? '',
+        );
+    }
+
+    for (const doc of dynamicDocuments.value) {
+        const file = rawFiles.get(doc.type);
+        if (file instanceof File) {
+            fd.append(`documents[${doc.type}]`, file, file.name);
+        }
+    }
+
+    form.transform(() => fd as unknown as Record<string, unknown>).post(
+        '/verification',
+        {
+            preserveScroll: true,
+            preserveState: true,
+            onSuccess: () => {
+                rawFiles.clear();
+                selectedFileNames.value = {};
+                selectedFileSizes.value = {};
+                clientFileErrors.value = {};
+                for (const input of fileInputRefs.values()) {
+                    input.value = '';
+                }
+                showChangeForm.value = false;
+            },
+            onError: () => {
+                nextTick(() => {
+                    errorSummaryRef.value?.scrollIntoView({
+                        behavior: 'smooth',
+                        block: 'nearest',
+                    });
                 });
-            });
+            },
         },
-    });
+    );
 }
 
 const statusTone = computed(() => {
@@ -803,64 +814,54 @@ function docReviewLabel(status: string | null): string | null {
                             </span>
                         </div>
 
-                        <input
-                            :id="`profile-doc-${doc.type}`"
-                            :ref="(el) => setFileInputRef(doc.type, el)"
-                            type="file"
-                            accept=".pdf,.jpg,.jpeg,.png"
-                            class="hidden"
-                            @change="onFileChange(doc.type, $event)"
-                        />
-
-                        <div class="mt-2.5 flex items-center gap-2">
-                            <button
-                                type="button"
+                        <div class="mt-2.5">
+                            <input
+                                :id="`profile-doc-${doc.type}`"
+                                :ref="(el) => setFileInputRef(doc.type, el)"
+                                type="file"
+                                accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                                 :disabled="form.processing"
-                                class="flex min-w-0 flex-1 cursor-pointer items-center justify-between gap-2 rounded-lg border border-dashed border-gray-300 bg-gray-50/70 px-3 py-2.5 text-left text-xs transition-colors hover:border-sm-red/50 hover:bg-red-50/30 disabled:cursor-not-allowed disabled:opacity-60"
-                                @click="openFilePicker(doc.type)"
+                                class="block w-full cursor-pointer rounded-lg border border-dashed border-gray-300 bg-gray-50/70 p-2 text-xs text-gray-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-sm-navy file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:border-sm-red/50 hover:file:bg-sm-card disabled:cursor-not-allowed disabled:opacity-60"
+                                @change="onFileChange(doc.type, $event)"
+                            />
+
+                            <div
+                                v-if="selectedFileNames[doc.type]"
+                                class="mt-2 flex items-center justify-between gap-2 rounded-lg border border-emerald-200 bg-emerald-50/70 px-2.5 py-1.5 text-[11px] text-emerald-800"
                             >
-                                <span class="flex min-w-0 items-center gap-2">
+                                <span
+                                    class="flex min-w-0 items-center gap-1.5 font-medium"
+                                >
                                     <FileUp
-                                        class="size-4 shrink-0 text-sm-red"
+                                        class="size-3.5 shrink-0 text-emerald-700"
                                         aria-hidden="true"
                                     />
+                                    <span class="truncate">{{
+                                        selectedFileNames[doc.type]
+                                    }}</span>
                                     <span
-                                        class="truncate font-medium"
-                                        :class="
-                                            selectedFileNames[doc.type]
-                                                ? 'text-sm-navy'
-                                                : 'text-gray-500'
-                                        "
+                                        v-if="selectedFileSizes[doc.type]"
+                                        class="shrink-0 text-emerald-700/80"
                                     >
+                                        ·
                                         {{
-                                            selectedFileNames[doc.type] ||
-                                            (doc.uploaded && doc.original_name
-                                                ? `Terunggah: ${doc.original_name}`
-                                                : `Pilih file ${doc.label}`)
+                                            formatFileSize(
+                                                selectedFileSizes[doc.type],
+                                            )
                                         }}
                                     </span>
                                 </span>
-                                <span
-                                    class="shrink-0 rounded-md bg-white px-2 py-1 text-[11px] font-semibold text-sm-navy ring-1 ring-gray-200"
+                                <button
+                                    type="button"
+                                    :disabled="form.processing"
+                                    :aria-label="`Hapus file ${doc.label}`"
+                                    class="inline-flex shrink-0 items-center gap-0.5 rounded px-1.5 py-0.5 text-[11px] font-semibold text-emerald-900 hover:bg-emerald-100"
+                                    @click="clearSelectedFile(doc.type)"
                                 >
-                                    {{
-                                        selectedFileNames[doc.type]
-                                            ? 'Ganti File'
-                                            : 'Pilih File'
-                                    }}
-                                </span>
-                            </button>
-
-                            <button
-                                v-if="selectedFileNames[doc.type]"
-                                type="button"
-                                :disabled="form.processing"
-                                :aria-label="`Hapus file ${doc.label}`"
-                                class="inline-flex size-9 shrink-0 items-center justify-center rounded-lg border border-gray-200 bg-white text-gray-500 transition-colors hover:border-red-200 hover:bg-red-50 hover:text-sm-red"
-                                @click="clearSelectedFile(doc.type)"
-                            >
-                                <X class="size-4" aria-hidden="true" />
-                            </button>
+                                    <X class="size-3" aria-hidden="true" />
+                                    Hapus
+                                </button>
+                            </div>
                         </div>
 
                         <p
@@ -887,10 +888,10 @@ function docReviewLabel(status: string | null): string | null {
                         </div>
 
                         <p
-                            v-if="form.errors[`documents.${doc.type}`]"
+                            v-if="documentError(doc.type)"
                             class="mt-1.5 text-xs text-sm-red"
                         >
-                            {{ form.errors[`documents.${doc.type}`] }}
+                            {{ documentError(doc.type) }}
                         </p>
                     </div>
                 </div>

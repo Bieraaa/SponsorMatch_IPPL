@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { Link, usePage } from '@inertiajs/vue3';
-import { ArrowRight, CircleAlert, UserCheck } from '@lucide/vue';
-import { computed } from 'vue';
+import { ArrowRight, CircleAlert, UserCheck, X } from '@lucide/vue';
+import { computed, ref, watch } from 'vue';
 
 type OnboardingInfo = {
     is_verified: boolean;
@@ -41,8 +41,74 @@ const verificationStatus = computed(
     () => user.value?.verification_status ?? null,
 );
 
+const verificationDismissKey = computed(() =>
+    user.value?.id
+        ? `sponsormatch:dismiss-verify-banner:${user.value.id}:${verificationStatus.value ?? 'unsubmitted'}`
+        : null,
+);
+
+const profileDismissKey = computed(() =>
+    user.value?.id
+        ? `sponsormatch:dismiss-profile-banner:${user.value.id}`
+        : null,
+);
+
+const dismissedVerification = ref(false);
+const dismissedProfile = ref(false);
+
+function syncDismissedFlags(): void {
+    if (typeof window === 'undefined') {
+        return;
+    }
+
+    try {
+        dismissedVerification.value = verificationDismissKey.value
+            ? window.localStorage.getItem(verificationDismissKey.value) === '1'
+            : false;
+        dismissedProfile.value = profileDismissKey.value
+            ? window.localStorage.getItem(profileDismissKey.value) === '1'
+            : false;
+    } catch {
+        dismissedVerification.value = false;
+        dismissedProfile.value = false;
+    }
+}
+
+watch(
+    [verificationDismissKey, profileDismissKey],
+    () => {
+        syncDismissedFlags();
+    },
+    { immediate: true },
+);
+
+function dismissVerificationBanner(): void {
+    dismissedVerification.value = true;
+    if (typeof window !== 'undefined' && verificationDismissKey.value) {
+        try {
+            window.localStorage.setItem(verificationDismissKey.value, '1');
+        } catch {
+            // Abaikan bila localStorage tidak tersedia.
+        }
+    }
+}
+
+function dismissProfileBanner(): void {
+    dismissedProfile.value = true;
+    if (typeof window !== 'undefined' && profileDismissKey.value) {
+        try {
+            window.localStorage.setItem(profileDismissKey.value, '1');
+        } catch {
+            // Abaikan bila localStorage tidak tersedia.
+        }
+    }
+}
+
 const needsVerification = computed(
-    () => isParticipant.value && verificationStatus.value !== 'verified',
+    () =>
+        isParticipant.value &&
+        verificationStatus.value !== 'verified' &&
+        !dismissedVerification.value,
 );
 
 const missingFields = computed(
@@ -52,8 +118,9 @@ const missingFields = computed(
 const needsProfileOnly = computed(
     () =>
         isParticipant.value &&
-        !needsVerification.value &&
+        verificationStatus.value === 'verified' &&
         Boolean(onboarding.value?.profile_incomplete) &&
+        !dismissedProfile.value &&
         !currentPath.value.startsWith('/settings/profile'),
 );
 
@@ -129,22 +196,33 @@ const roleDraftHint = computed(() =>
                 </div>
             </div>
 
-            <a
-                v-if="isOnProfilePage"
-                href="#verifikasi-akun"
-                class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-950"
-            >
-                {{ ctaLabel }}
-                <ArrowRight class="size-3.5" aria-hidden="true" />
-            </a>
-            <Link
-                v-else
-                :href="ctaHref"
-                class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-950"
-            >
-                {{ ctaLabel }}
-                <ArrowRight class="size-3.5" aria-hidden="true" />
-            </Link>
+            <div class="flex shrink-0 items-center gap-2">
+                <a
+                    v-if="isOnProfilePage"
+                    href="#verifikasi-akun"
+                    class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-950"
+                >
+                    {{ ctaLabel }}
+                    <ArrowRight class="size-3.5" aria-hidden="true" />
+                </a>
+                <Link
+                    v-else
+                    :href="ctaHref"
+                    class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-amber-900 px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-amber-950"
+                >
+                    {{ ctaLabel }}
+                    <ArrowRight class="size-3.5" aria-hidden="true" />
+                </Link>
+                <button
+                    type="button"
+                    aria-label="Tutup peringatan"
+                    class="inline-flex h-8 items-center gap-1 rounded-lg border border-amber-300 bg-white/70 px-2.5 text-xs font-medium text-amber-900 transition-colors hover:bg-amber-100"
+                    @click="dismissVerificationBanner"
+                >
+                    <span>Nanti saja</span>
+                    <X class="size-3.5" aria-hidden="true" />
+                </button>
+            </div>
         </div>
     </div>
 
@@ -169,13 +247,24 @@ const roleDraftHint = computed(() =>
                 </span>
             </p>
 
-            <Link
-                :href="ctaHref"
-                class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-sm-navy px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-sm-card"
-            >
-                {{ ctaLabel }}
-                <ArrowRight class="size-3.5" aria-hidden="true" />
-            </Link>
+            <div class="flex shrink-0 items-center gap-2">
+                <Link
+                    :href="ctaHref"
+                    class="inline-flex w-fit shrink-0 items-center gap-1.5 rounded-lg bg-sm-navy px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-sm-card"
+                >
+                    {{ ctaLabel }}
+                    <ArrowRight class="size-3.5" aria-hidden="true" />
+                </Link>
+                <button
+                    type="button"
+                    aria-label="Tutup pengingat lengkapi profil"
+                    class="inline-flex h-8 items-center gap-1 rounded-lg border border-blue-200 bg-white/80 px-2.5 text-xs font-medium text-blue-900 transition-colors hover:bg-blue-100"
+                    @click="dismissProfileBanner"
+                >
+                    <span>Nanti saja</span>
+                    <X class="size-3.5" aria-hidden="true" />
+                </button>
+            </div>
         </div>
     </div>
 </template>
