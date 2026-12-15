@@ -18,8 +18,12 @@ use App\Services\SubscriptionService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Str;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
@@ -41,6 +45,12 @@ class ProposalController extends Controller
 
     /** Periode grafik yang diizinkan. */
     private const PERIODS = [7, 30, 90];
+
+    /** Direktori sementara untuk PDF hasil ekstraksi agar tidak diunggah 2x. */
+    private const TEMP_PDF_DIR = 'proposal-temp';
+
+    /** Masa berlaku token PDF sementara (menit). */
+    private const TEMP_PDF_TTL_MINUTES = 30;
 
     public function __construct(
         private readonly ProposalService $proposals,
@@ -191,6 +201,10 @@ class ProposalController extends Controller
         $user = $request->user();
         $consent = (bool) ($validated['ai_extraction_consent'] ?? false);
         $scannedConsent = (bool) ($validated['scanned_pdf_consent'] ?? false);
+        $uploadedFile = $request->file('file');
+        $tempToken = $uploadedFile instanceof UploadedFile
+            ? $this->stageTempProposalPdf($user, $uploadedFile)
+            : null;
 
         try {
             $result = $extractor->extractProposal(
@@ -223,9 +237,14 @@ class ProposalController extends Controller
                 'code' => $code,
                 'message' => $message,
                 'allow_scanned_upload' => $allowScanned,
+                'temp_file_token' => $tempToken,
             ], $status);
         } catch (\Throwable $exception) {
             report($exception);
+
+            if ($tempToken !== null) {
+                $this->discardTempProposalPdf($user, $tempToken);
+            }
 
             return response()->json([
                 'code' => 'EXTRACTION_FAILED',
@@ -252,10 +271,14 @@ class ProposalController extends Controller
                 'read_sections' => $result['read_sections'],
                 'skipped_sections' => $result['skipped_sections'],
                 'allow_scanned_upload' => (bool) config('extraction.allow_scanned_upload', false),
+                'temp_file_token' => $tempToken,
             ], 422);
         }
 
-        return response()->json($result);
+        return response()->json([
+            ...$result,
+            'temp_file_token' => $tempToken,
+        ]);
     }
 
     /**
@@ -691,11 +714,13 @@ class ProposalController extends Controller
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'benefits' => ['nullable', 'string', 'max:2000'],
             'file' => [
-                'required',
+                'required_without:temp_file_token',
+                'nullable',
                 'file',
                 'mimes:pdf',
                 'max:'.(int) config('sponsormatch.pdf.max_kb', 30720),
             ],
+            'temp_file_token' => ['nullable', 'uuid'],
             'events' => ['sometimes', 'array'],
         ];
 
@@ -723,6 +748,7 @@ class ProposalController extends Controller
 
         $validated = $request->validate($rules, [
             'file.required' => 'Dokumen proposal PDF wajib diunggah.',
+            'file.required_without' => 'Dokumen proposal PDF wajib diunggah.',
             'file.mimes' => 'Dokumen proposal harus berupa file PDF.',
             'file.max' => 'Ukuran PDF maksimal '
                 .(int) round((int) config('sponsormatch.pdf.max_kb', 30720) / 1024)
@@ -736,11 +762,34 @@ class ProposalController extends Controller
 
         // File disimpan SEBELUM transaksi agar path bisa ikut dibuat. Bila
         // transaksi gagal (mis. kuota habis karena request paralel), file
-        // dihapus lagi supaya tidak ada file yatim.
+        // dikembalikan/dihapus supaya tidak ada file yatim.
         $filePath = '';
+        $movedFromTempPath = null;
+        $tempToken = is_string($validated['temp_file_token'] ?? null)
+            ? trim($validated['temp_file_token'])
+            : null;
 
         if ($request->hasFile('file')) {
-            $filePath = $request->file('file')->store('proposals', 'local');
+            $stored = $request->file('file')->store('proposals', 'local');
+            $filePath = is_string($stored) ? $stored : '';
+
+            if ($tempToken !== null && $tempToken !== '') {
+                $this->discardTempProposalPdf($request->user(), $tempToken);
+                $tempToken = null;
+            }
+        } elseif ($tempToken !== null && $tempToken !== '') {
+            $tempPath = $this->resolveTempProposalPdf($request->user(), $tempToken);
+
+            if ($tempPath === null) {
+                throw ValidationException::withMessages([
+                    'file' => 'Dokumen PDF sementara sudah kedaluwarsa. Pilih kembali file PDF proposal lalu klik Simpan Draft.',
+                ]);
+            }
+
+            $targetPath = 'proposals/'.Str::uuid().'.pdf';
+            Storage::disk('local')->move($tempPath, $targetPath);
+            $filePath = $targetPath;
+            $movedFromTempPath = $tempPath;
         }
 
         try {
@@ -779,11 +828,17 @@ class ProposalController extends Controller
                 return $proposal;
             });
         } catch (\Throwable $exception) {
-            if ($filePath !== '') {
+            if ($movedFromTempPath !== null && Storage::disk('local')->exists($filePath)) {
+                Storage::disk('local')->move($filePath, $movedFromTempPath);
+            } elseif ($filePath !== '') {
                 Storage::disk('local')->delete($filePath);
             }
 
             throw $exception;
+        }
+
+        if ($tempToken !== null && $tempToken !== '') {
+            Cache::forget($this->tempPdfCacheKey($tempToken));
         }
 
         Inertia::flash('toast', [
@@ -794,6 +849,89 @@ class ProposalController extends Controller
         ]);
 
         return to_route('proposals.index', ['status' => 'draft', 'selected' => $proposal->idProposal]);
+    }
+
+    /**
+     * Simpan sementara PDF yang sudah diunggah saat ekstraksi agar klik
+     * "Simpan Draft" tidak perlu mengunggah file besar yang sama dua kali.
+     */
+    private function stageTempProposalPdf(User $user, UploadedFile $file): ?string
+    {
+        $maxBytes = (int) config('sponsormatch.pdf.max_kb', 30720) * 1024;
+        if ((int) $file->getSize() > $maxBytes) {
+            return null;
+        }
+
+        $userDir = self::TEMP_PDF_DIR.'/'.$user->id;
+        $disk = Storage::disk('local');
+
+        try {
+            $cutoff = now()->subHour()->getTimestamp();
+            foreach ($disk->files($userDir) as $existing) {
+                if ($disk->lastModified($existing) < $cutoff) {
+                    $disk->delete($existing);
+                }
+            }
+        } catch (\Throwable) {
+            // Pembersihan file lama bersifat best-effort.
+        }
+
+        $token = (string) Str::uuid();
+        $path = $disk->putFileAs($userDir, $file, $token.'.pdf');
+
+        if (! is_string($path) || $path === '') {
+            return null;
+        }
+
+        Cache::put(
+            $this->tempPdfCacheKey($token),
+            [
+                'user_id' => (int) $user->id,
+                'path' => $path,
+            ],
+            now()->addMinutes(self::TEMP_PDF_TTL_MINUTES),
+        );
+
+        return $token;
+    }
+
+    /**
+     * Ambil path PDF sementara hanya jika valid dan milik user peminta.
+     */
+    private function resolveTempProposalPdf(User $user, string $token): ?string
+    {
+        $entry = Cache::get($this->tempPdfCacheKey($token));
+
+        if (! is_array($entry) || (int) ($entry['user_id'] ?? 0) !== (int) $user->id) {
+            return null;
+        }
+
+        $path = $entry['path'] ?? null;
+        $expectedPrefix = self::TEMP_PDF_DIR.'/'.$user->id.'/';
+
+        if (! is_string($path) || ! str_starts_with($path, $expectedPrefix)) {
+            return null;
+        }
+
+        return Storage::disk('local')->exists($path) ? $path : null;
+    }
+
+    /**
+     * Hapus berkas sementara beserta tokennya milik user ini.
+     */
+    private function discardTempProposalPdf(User $user, string $token): void
+    {
+        $path = $this->resolveTempProposalPdf($user, $token);
+        if ($path !== null) {
+            Storage::disk('local')->delete($path);
+        }
+
+        Cache::forget($this->tempPdfCacheKey($token));
+    }
+
+    private function tempPdfCacheKey(string $token): string
+    {
+        return 'proposal_temp_pdf:'.$token;
     }
 
     /**

@@ -368,6 +368,66 @@ class ProposalPageTest extends TestCase
         )->assertStatus(422)->assertJsonValidationErrors('file');
     }
 
+    public function test_store_reuses_temp_pdf_from_extract_without_reuploading_and_blocks_cross_user_access(): void
+    {
+        Storage::fake('local');
+
+        $owner = User::factory()->create();
+        $otherEo = User::factory()->create();
+
+        $pdf = $this->pdf([
+            'DOKUMEN PROPOSAL SPONSORSHIP',
+            'Judul    : Festival Inovasi Kampus 2026',
+            'Kategori : Musik & Konser',
+            'Lokasi   : Bandung',
+            'Anggaran : Rp25.000.000 - Rp50.000.000',
+            'Periode  : 15 Nov 2026 - 16 Nov 2026',
+        ]);
+
+        $extract = $this->actingAs($owner)->post(route('proposals.ekstrak'), [
+            'file' => UploadedFile::fake()->createWithContent('proposal.pdf', $pdf),
+        ])->assertOk();
+
+        $token = $extract->json('temp_file_token');
+        $this->assertIsString($token);
+        $this->assertNotSame('', $token);
+
+        $payload = [
+            'title' => 'Festival Inovasi Kampus 2026',
+            'idKategori' => $this->kategori->idKategori,
+            'location' => 'Bandung',
+            'needType' => 'Dana',
+            'desctiption' => 'Rangkaian acara inovasi kampus.',
+            'target_audience' => 'Mahasiswa',
+            'budgetMin' => 25000000,
+            'budgetMax' => 50000000,
+            'start_date' => '2026-11-15',
+            'end_date' => '2026-11-16',
+            'temp_file_token' => $token,
+        ];
+
+        // EO lain tidak boleh memakai token PDF sementara milik EO ini.
+        $this->actingAs($otherEo)
+            ->post(route('proposals.store'), $payload)
+            ->assertSessionHasErrors('file');
+
+        // Pemilik sah bisa menyimpan draft tanpa mengirim ulang file PDF.
+        $this->actingAs($owner)
+            ->post(route('proposals.store'), $payload)
+            ->assertRedirect();
+
+        $proposal = Proposal::firstWhere('title', 'Festival Inovasi Kampus 2026');
+        $this->assertNotNull($proposal);
+        $this->assertSame('draft', $proposal->status);
+        $this->assertStringStartsWith('proposals/', $proposal->file_path);
+        Storage::disk('local')->assertExists($proposal->file_path);
+
+        // Token sekali pakai: tidak bisa dipakai ulang setelah dipindahkan.
+        $this->actingAs($owner)
+            ->post(route('proposals.store'), $payload)
+            ->assertSessionHasErrors('file');
+    }
+
     public function test_proposal_numbers_are_per_user_and_start_at_one(): void
     {
         $owner = User::factory()->create();

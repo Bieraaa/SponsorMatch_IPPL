@@ -1,9 +1,11 @@
 <script setup lang="ts">
 import { Form } from '@inertiajs/vue3';
+import axios from 'axios';
 import {
     ArrowDown,
     ArrowUp,
     CalendarDays,
+    CheckCircle2,
     CircleAlert,
     FileUp,
     History,
@@ -15,6 +17,7 @@ import {
 } from '@lucide/vue';
 import {
     computed,
+    nextTick,
     onBeforeUnmount,
     onMounted,
     reactive,
@@ -175,6 +178,7 @@ type ExtractResponse = {
 type ExtractPayload = ExtractResponse &
     Partial<ExtractionErrorResponse> & {
         allow_scanned_upload?: boolean;
+        temp_file_token?: string | null;
     };
 
 const inputClass =
@@ -329,6 +333,7 @@ function discardDraft(): void {
     clearDraft();
     Object.assign(form, emptyForm());
     selectedFile.value = null;
+    tempFileToken.value = null;
     fileError.value = null;
     extractError.value = null;
     extractErrorCode.value = null;
@@ -370,10 +375,13 @@ onBeforeUnmount(() => {
 
 /** Berkas yang sedang dipilih (untuk menampilkan nama + ukuran). */
 const selectedFile = ref<{ name: string; size: number } | null>(null);
+const tempFileToken = ref<string | null>(null);
 const fileError = ref<string | null>(null);
+const errorBannerRef = ref<HTMLElement | null>(null);
 
 /** Status tombol ekstrak. */
 const extracting = ref(false);
+const extractUploadPct = ref<number | null>(null);
 const extractError = ref<string | null>(null);
 const extractErrorCode = ref<ExtractionErrorCode | null>(null);
 const extractReadSections = ref<ExtractionSectionKey[]>([]);
@@ -410,6 +418,7 @@ watch(
         Object.assign(form, draft ?? emptyForm());
         draftRestored.value = draft !== null;
         selectedFile.value = null;
+        tempFileToken.value = null;
         fileError.value = null;
         extractError.value = null;
         extractErrorCode.value = null;
@@ -443,6 +452,7 @@ function onFileChange(event: Event): void {
     const file = input.files?.[0] ?? null;
 
     selectedFile.value = file ? { name: file.name, size: file.size } : null;
+    tempFileToken.value = null;
     fileError.value = null;
     extractError.value = null;
     extractErrorCode.value = null;
@@ -688,6 +698,7 @@ async function extractFromPdf(): Promise<void> {
     }
 
     extracting.value = true;
+    extractUploadPct.value = 0;
     extractError.value = null;
     extractErrorCode.value = null;
     extractReadSections.value = [];
@@ -709,15 +720,29 @@ async function extractFromPdf(): Promise<void> {
         );
         body.append('scanned_pdf_consent', scannedPdfConsent.value ? '1' : '0');
 
-        const response = await fetch(ProposalController.extract.url(), {
-            method: 'POST',
-            headers: {
-                Accept: 'application/json',
-                'X-XSRF-TOKEN': xsrfToken(),
-            },
-            credentials: 'same-origin',
+        const response = await axios.post<ExtractPayload>(
+            ProposalController.extract.url(),
             body,
-        });
+            {
+                headers: {
+                    Accept: 'application/json',
+                    'X-XSRF-TOKEN': xsrfToken(),
+                },
+                withCredentials: true,
+                validateStatus: () => true,
+                onUploadProgress: (progressEvent) => {
+                    if (progressEvent.total && progressEvent.total > 0) {
+                        extractUploadPct.value = Math.min(
+                            100,
+                            Math.round(
+                                (progressEvent.loaded * 100) /
+                                    progressEvent.total,
+                            ),
+                        );
+                    }
+                },
+            },
+        );
 
         if (response.status === 419) {
             extractErrorCode.value = 'SESSION_EXPIRED';
@@ -726,11 +751,19 @@ async function extractFromPdf(): Promise<void> {
             return;
         }
 
-        const payload = (await response
-            .json()
-            .catch(() => null)) as ExtractPayload | null;
+        const payload =
+            response.data && typeof response.data === 'object'
+                ? response.data
+                : null;
 
-        if (!response.ok) {
+        if (
+            typeof payload?.temp_file_token === 'string' &&
+            payload.temp_file_token !== ''
+        ) {
+            tempFileToken.value = payload.temp_file_token;
+        }
+
+        if (response.status < 200 || response.status >= 300) {
             extractErrorCode.value = payload?.code ?? null;
             extractError.value =
                 payload?.message ??
@@ -758,7 +791,21 @@ async function extractFromPdf(): Promise<void> {
             'Tidak bisa menghubungi server. Periksa koneksimu lalu coba lagi.';
     } finally {
         extracting.value = false;
+        extractUploadPct.value = null;
     }
+}
+
+function handleFormError(errors: Record<string, string>): void {
+    if (errors.file) {
+        tempFileToken.value = null;
+    }
+
+    nextTick(() => {
+        errorBannerRef.value?.scrollIntoView({
+            behavior: 'smooth',
+            block: 'nearest',
+        });
+    });
 }
 </script>
 
@@ -804,19 +851,29 @@ async function extractFromPdf(): Promise<void> {
             <Form
                 :key="formKey"
                 v-bind="ProposalController.store.form()"
-                v-slot="{ errors, processing }"
+                v-slot="{ errors, processing, progress }"
                 class="min-w-0 space-y-4"
                 :options="{ preserveScroll: true }"
+                @error="handleFormError"
                 @success="
                     () => {
                         Object.assign(form, emptyForm());
+                        tempFileToken = null;
                         clearDraft();
                         emit('update:open', false);
                     }
                 "
             >
+                <input
+                    v-if="tempFileToken"
+                    type="hidden"
+                    name="temp_file_token"
+                    :value="tempFileToken"
+                />
+
                 <div
                     v-if="Object.keys(errors).length > 0"
+                    ref="errorBannerRef"
                     class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700"
                 >
                     <p class="flex items-center gap-1.5 font-semibold">
@@ -860,7 +917,7 @@ async function extractFromPdf(): Promise<void> {
 
                             <input
                                 id="file"
-                                name="file"
+                                :name="tempFileToken ? undefined : 'file'"
                                 type="file"
                                 accept="application/pdf"
                                 class="mt-2 block w-full text-[12px] text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-sm-navy file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-sm-card"
@@ -880,6 +937,15 @@ async function extractFromPdf(): Promise<void> {
                                     {{ formatBytes(selectedFile.size) }}</span
                                 >
                             </div>
+
+                            <p
+                                v-if="tempFileToken"
+                                class="mt-1 flex items-center gap-1 text-[11px] font-medium text-emerald-700"
+                            >
+                                <CheckCircle2 class="size-3.5 shrink-0" />
+                                PDF sudah tersimpan di server — klik Simpan
+                                Draft tidak perlu unggah ulang.
+                            </p>
 
                             <p
                                 v-if="fileError"
@@ -938,7 +1004,16 @@ async function extractFromPdf(): Promise<void> {
                                     class="size-3.5 animate-spin"
                                 />
                                 <ScanText v-else class="size-3.5" />
-                                <template v-if="extracting"
+                                <template
+                                    v-if="
+                                        extracting &&
+                                        extractUploadPct !== null &&
+                                        extractUploadPct < 100
+                                    "
+                                    >Mengunggah PDF
+                                    {{ extractUploadPct }}%...</template
+                                >
+                                <template v-else-if="extracting"
                                     >Membaca dokumen, bisa puluhan
                                     detik...</template
                                 >
@@ -1601,6 +1676,48 @@ async function extractFromPdf(): Promise<void> {
                 </div>
 
                 <div
+                    v-if="processing && !tempFileToken"
+                    class="rounded-xl border border-gray-200 bg-gray-50 px-3 py-2"
+                >
+                    <div
+                        class="flex items-center justify-between text-[11px] font-medium text-sm-navy"
+                    >
+                        <span>
+                            {{
+                                progress &&
+                                typeof progress.percentage === 'number' &&
+                                progress.percentage < 100
+                                    ? 'Mengunggah dokumen PDF...'
+                                    : 'Menyimpan draft proposal...'
+                            }}
+                        </span>
+                        <span
+                            v-if="
+                                progress &&
+                                typeof progress.percentage === 'number'
+                            "
+                        >
+                            {{ progress.percentage }}%
+                        </span>
+                    </div>
+                    <div
+                        class="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-gray-200"
+                    >
+                        <div
+                            class="h-full rounded-full bg-sm-red transition-all duration-200"
+                            :style="{
+                                width: `${
+                                    progress &&
+                                    typeof progress.percentage === 'number'
+                                        ? progress.percentage
+                                        : 100
+                                }%`,
+                            }"
+                        ></div>
+                    </div>
+                </div>
+
+                <div
                     class="flex justify-end gap-2 border-t border-gray-100 pt-3"
                 >
                     <button
@@ -1612,14 +1729,33 @@ async function extractFromPdf(): Promise<void> {
                     </button>
                     <button
                         type="submit"
-                        :disabled="processing || !selectedFile || fileInvalid"
+                        :disabled="
+                            processing ||
+                            extracting ||
+                            (!selectedFile && !tempFileToken) ||
+                            fileInvalid
+                        "
                         class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sm-red px-4 text-[13px] font-medium text-white transition-colors hover:bg-sm-red-dark disabled:opacity-60"
                     >
                         <LoaderCircle
                             v-if="processing"
                             class="size-3.5 animate-spin"
                         />
-                        {{ processing ? 'Menyimpan...' : 'Simpan Draft' }}
+                        <template
+                            v-if="
+                                processing &&
+                                !tempFileToken &&
+                                progress &&
+                                typeof progress.percentage === 'number' &&
+                                progress.percentage < 100
+                            "
+                        >
+                            Mengunggah {{ progress.percentage }}%...
+                        </template>
+                        <template v-else-if="processing">
+                            Menyimpan...
+                        </template>
+                        <template v-else> Simpan Draft </template>
                     </button>
                 </div>
             </Form>
