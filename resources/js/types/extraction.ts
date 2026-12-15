@@ -28,6 +28,8 @@ export type ExtractionErrorCode =
     | 'RATE_LIMIT_GLOBAL'
     | 'FILE_TOO_LARGE'
     | 'TOO_MANY_PAGES'
+    | 'WAKTU_TIDAK_CUKUP'
+    | 'TIMEOUT'
     | 'NO_FIELDS_FOUND'
     | 'EXTRACTION_FAILED'
     | 'SESSION_EXPIRED'
@@ -125,6 +127,10 @@ export const EXTRACTION_ERROR_GUIDANCE: Record<ExtractionErrorCode, string> = {
         'Ukuran dokumen melebihi batas ekstraksi. Isi form secara manual.',
     TOO_MANY_PAGES:
         'Jumlah halaman melebihi batas ekstraksi. Isi form secara manual.',
+    WAKTU_TIDAK_CUKUP:
+        'Waktu proses tidak cukup untuk ekstraksi dokumen ini. Unggah PDF berbasis teks atau isi form secara manual.',
+    TIMEOUT:
+        'Koneksi ke layanan ekstraksi melebihi batas waktu. Unggah PDF berbasis teks atau isi form secara manual.',
     NO_FIELDS_FOUND:
         'Tidak ada isian yang dikenali dari PDF ini. Isi form secara manual.',
     EXTRACTION_FAILED:

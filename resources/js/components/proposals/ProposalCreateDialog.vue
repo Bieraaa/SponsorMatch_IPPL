@@ -181,7 +181,7 @@ const inputClass =
     'h-9 w-full rounded-lg border border-gray-200 bg-white px-3 text-[13px] text-sm-navy placeholder:text-gray-400 focus:border-sm-navy focus:outline-none focus:ring-1 focus:ring-sm-navy';
 
 const textareaClass =
-    'w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-[13px] text-sm-navy placeholder:text-gray-400 focus:border-sm-navy focus:outline-none focus:ring-1 focus:ring-sm-navy';
+    'w-full resize-y rounded-lg border border-gray-200 bg-white px-3 py-2 text-[13px] leading-relaxed text-sm-navy placeholder:text-gray-400 focus:border-sm-navy focus:outline-none focus:ring-1 focus:ring-sm-navy';
 
 const needTypes = ['Dana', 'Produk', 'Dana & produk', 'Jasa'];
 
@@ -765,7 +765,7 @@ async function extractFromPdf(): Promise<void> {
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
         <DialogContent
-            class="max-h-[90vh] grid-cols-1 overflow-y-auto bg-white p-5 text-sm-navy sm:max-w-xl"
+            class="max-h-[92vh] w-[calc(100%-1.5rem)] grid-cols-1 overflow-x-hidden overflow-y-auto bg-white p-5 text-sm-navy sm:max-w-3xl sm:p-6"
         >
             <DialogHeader class="min-w-0">
                 <DialogTitle class="text-base font-semibold text-sm-navy"
@@ -1263,9 +1263,9 @@ async function extractFromPdf(): Promise<void> {
                             id="target_audience"
                             v-model="form.target_audience"
                             name="target_audience"
-                            rows="2"
+                            rows="3"
                             required
-                            :class="textareaClass"
+                            :class="[textareaClass, 'min-h-[84px]']"
                             placeholder="Mahasiswa dan profesional muda 18-30 tahun"
                         ></textarea>
                         <InputError
@@ -1286,9 +1286,9 @@ async function extractFromPdf(): Promise<void> {
                             id="desctiption"
                             v-model="form.desctiption"
                             name="desctiption"
-                            rows="3"
+                            rows="5"
                             required
-                            :class="textareaClass"
+                            :class="[textareaClass, 'min-h-[136px]']"
                             placeholder="Jelaskan konsep acara dan peluang sponsorship..."
                         ></textarea>
                         <InputError
@@ -1308,8 +1308,8 @@ async function extractFromPdf(): Promise<void> {
                             id="benefits"
                             v-model="form.benefits"
                             name="benefits"
-                            rows="2"
-                            :class="textareaClass"
+                            rows="4"
+                            :class="[textareaClass, 'min-h-[112px]']"
                             placeholder="Logo di panggung utama, booth eksklusif, publikasi media sosial"
                         ></textarea>
                         <InputError :message="errors.benefits" class="mt-1" />

@@ -49,6 +49,22 @@ return [
     | sertifikat CA-nya bermasalah. Jangan dimatikan di produksi.
     |
     */
+    /*
+    |--------------------------------------------------------------------------
+    | Anggaran waktu panggilan HTTP keluar dalam request web
+    |--------------------------------------------------------------------------
+    |
+    | Timeout klien HTTP dihitung dari min(timeout_config, sisa_batas_php - margin)
+    | agar PHP tidak memutus proses secara fatal (500) sebelum klien sempat
+    | menangkap timeout atau mengembalikan pesan ramah ke pengguna.
+    |
+    */
+    'http_budget' => [
+        'margin_seconds' => max(1, (int) env('HTTP_TIME_BUDGET_MARGIN', 5)),
+        'min_seconds' => max(1, (int) env('HTTP_TIME_BUDGET_MIN_SECONDS', 5)),
+        'connect_timeout' => max(1, (int) env('HTTP_CONNECT_TIMEOUT', 10)),
+    ],
+
     'gemini' => [
         'enabled' => filter_var(env('GEMINI_ENABLED', true), FILTER_VALIDATE_BOOL),
         'key' => env('GEMINI_API_KEY'),
@@ -56,6 +72,7 @@ return [
         'endpoint' => env('GEMINI_ENDPOINT', 'https://generativelanguage.googleapis.com/v1beta'),
         'timeout' => (int) env('GEMINI_TIMEOUT', 45),
         'pdf_timeout' => (int) env('GEMINI_PDF_TIMEOUT', 90),
+        'connect_timeout' => max(1, (int) env('GEMINI_CONNECT_TIMEOUT', 10)),
         'verify_ssl' => filter_var(env('GEMINI_VERIFY_SSL', true), FILTER_VALIDATE_BOOL),
     ],
 

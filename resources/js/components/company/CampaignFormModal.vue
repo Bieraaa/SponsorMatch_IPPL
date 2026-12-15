@@ -113,8 +113,6 @@ type CampaignExtractPayload = CampaignExtractResponse &
         allow_scanned_upload?: boolean;
     };
 
-type CampaignFormStatus = 'draft' | 'active' | 'paused';
-
 const form = useForm({
     title: '',
     description: '',
@@ -134,7 +132,6 @@ const form = useForm({
     estimatedParticipant: '' as number | string,
     periodStart: '',
     periodEnd: '',
-    status: 'draft' as CampaignFormStatus,
     banner: null as File | null,
     brief_document: null as File | null,
 });
@@ -143,7 +140,7 @@ const inputClass =
     'h-10 w-full rounded-lg border border-gray-300 bg-white px-3 text-sm text-sm-navy outline-none placeholder:text-gray-400 focus:border-sm-red focus:ring-2 focus:ring-sm-red/15';
 
 const textareaClass =
-    'w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm text-sm-navy outline-none placeholder:text-gray-400 focus:border-sm-red focus:ring-2 focus:ring-sm-red/15';
+    'w-full resize-y rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm leading-relaxed text-sm-navy outline-none placeholder:text-gray-400 focus:border-sm-red focus:ring-2 focus:ring-sm-red/15';
 
 const sectionClass =
     'rounded-xl border border-gray-200 bg-gray-50/50 p-3 sm:p-4';
@@ -217,13 +214,6 @@ function syncForm(): void {
 
     const campaign = props.campaign;
 
-    const status: CampaignFormStatus =
-        campaign?.effective_status === 'active'
-            ? 'active'
-            : campaign?.effective_status === 'paused'
-              ? 'paused'
-              : 'draft';
-
     form.defaults({
         title: campaign?.title ?? '',
         description: campaign?.description ?? '',
@@ -243,7 +233,6 @@ function syncForm(): void {
         estimatedParticipant: campaign?.estimated_participant ?? '',
         periodStart: campaign?.period_start ?? '',
         periodEnd: campaign?.period_end ?? '',
-        status,
         banner: null,
         brief_document: null,
     });
@@ -519,8 +508,10 @@ function submit(): void {
 
 <template>
     <Dialog :open="open" @update:open="emit('update:open', $event)">
-        <DialogContent class="max-h-[92vh] overflow-y-auto sm:max-w-2xl">
-            <DialogHeader>
+        <DialogContent
+            class="max-h-[92vh] w-[calc(100%-1.5rem)] grid-cols-1 overflow-x-hidden overflow-y-auto p-5 sm:max-w-3xl sm:p-6"
+        >
+            <DialogHeader class="min-w-0">
                 <DialogTitle
                     class="flex items-center gap-2 text-lg font-semibold text-sm-navy"
                 >
@@ -528,13 +519,19 @@ function submit(): void {
                     {{ campaign ? 'Edit Campaign' : 'Buat Campaign' }}
                 </DialogTitle>
                 <DialogDescription class="text-xs text-sm-card/70">
-                    Campaign membantu EO memahami kebutuhan sponsorship
-                    perusahaan. Kamu tetap bisa menerima proposal meski belum
-                    punya campaign.
+                    <template v-if="campaign">
+                        Perbarui detail campaign. Status campaign dapat diatur
+                        langsung dari kartu campaign.
+                    </template>
+                    <template v-else>
+                        Campaign baru disimpan sebagai <strong>Draft</strong>.
+                        Kamu bisa mengaktifkannya dari kartu campaign saat siap
+                        ditayangkan.
+                    </template>
                 </DialogDescription>
             </DialogHeader>
 
-            <form class="space-y-4" @submit.prevent="submit">
+            <form class="min-w-0 space-y-4" @submit.prevent="submit">
                 <div
                     v-if="Object.keys(form.errors).length > 0"
                     class="rounded-xl border border-red-200 bg-red-50 px-3 py-2 text-[12px] text-red-700"
@@ -789,9 +786,9 @@ function submit(): void {
                             <textarea
                                 id="campaign-description"
                                 v-model="form.description"
-                                rows="3"
+                                rows="5"
                                 maxlength="3000"
-                                :class="textareaClass"
+                                :class="[textareaClass, 'min-h-[136px]']"
                                 placeholder="Jelaskan campaign dan peluang kolaborasinya"
                             ></textarea>
                             <InputError
@@ -810,9 +807,9 @@ function submit(): void {
                             <textarea
                                 id="campaign-purpose"
                                 v-model="form.purpose"
-                                rows="2"
+                                rows="3"
                                 maxlength="1000"
-                                :class="textareaClass"
+                                :class="[textareaClass, 'min-h-[84px]']"
                                 placeholder="Apa yang ingin dicapai dari campaign ini?"
                             ></textarea>
                             <InputError
@@ -1189,9 +1186,9 @@ function submit(): void {
                             <textarea
                                 id="campaign-benefits"
                                 v-model="form.benefits"
-                                rows="2"
+                                rows="4"
                                 maxlength="2000"
-                                :class="textareaClass"
+                                :class="[textareaClass, 'min-h-[112px]']"
                                 placeholder="Apa yang didapat EO dari kolaborasi ini?"
                             ></textarea>
                             <InputError
@@ -1210,9 +1207,9 @@ function submit(): void {
                             <textarea
                                 id="campaign-desired-benefits"
                                 v-model="form.desired_benefits"
-                                rows="2"
+                                rows="4"
                                 maxlength="2000"
-                                :class="textareaClass"
+                                :class="[textareaClass, 'min-h-[112px]']"
                                 placeholder="Booth, logo, naming rights, pembicara, sampling, data leads, konten media sosial"
                             ></textarea>
                             <InputError
@@ -1221,34 +1218,7 @@ function submit(): void {
                             />
                         </div>
 
-                        <div>
-                            <label
-                                for="campaign-status"
-                                class="mb-1 block text-xs font-semibold text-sm-navy"
-                            >
-                                Status
-                            </label>
-                            <select
-                                id="campaign-status"
-                                v-model="form.status"
-                                :class="inputClass"
-                            >
-                                <option value="draft">Draft</option>
-                                <option value="active">Aktif</option>
-                                <option value="paused">Dijeda</option>
-                            </select>
-                            <p class="mt-1 text-[10px] text-sm-card/55">
-                                Aktif butuh tujuan &amp; kategori, dan tanggal
-                                belum lewat. Dijeda bisa diaktifkan lagi kapan
-                                saja.
-                            </p>
-                            <InputError
-                                :message="form.errors.status"
-                                class="mt-1"
-                            />
-                        </div>
-
-                        <div>
+                        <div class="sm:col-span-2">
                             <label
                                 class="mb-1 block text-xs font-semibold text-sm-navy"
                             >

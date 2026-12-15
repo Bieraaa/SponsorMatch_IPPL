@@ -121,6 +121,9 @@ class PdfExtractionService
     /** Waktu mulai ekstraksi, untuk log durasi. */
     private ?float $startedAt = null;
 
+    /** Ukuran berkas PDF terakhir (byte), hanya untuk log diagnostik tanpa isi. */
+    private ?int $fileSizeBytes = null;
+
     /**
      * Bagian dokumen yang benar-benar ikut dikirim/dibaca.
      *
@@ -211,6 +214,7 @@ class PdfExtractionService
         bool $scannedConsent = false,
     ): array {
         $this->resetRunState();
+        $this->fileSizeBytes = is_file($absolutePath) ? (int) filesize($absolutePath) : null;
         $pages = $this->regexExtractor->pages($absolutePath);
         $this->assertPageCount(count($pages));
         $text = $this->fullText($pages);
@@ -224,7 +228,7 @@ class PdfExtractionService
         $prepared = $this->prepareForSending($text, $scanned, $pages);
         $facts = $this->documentFacts($text);
         $ai = $this->extractWithAi($absolutePath, $prepared['text'], 'proposal', $user, $consent, $scanned, $scannedConsent);
-        $this->aiErrorCode = $ai === null ? $this->gemini->lastError() : null;
+        $this->aiErrorCode = $ai === null ? ($this->aiErrorCode ?? $this->gemini->lastError()) : null;
 
         if ($ai !== null) {
             $validation = $this->validateResponse($ai, self::PROPOSAL_KEYS, $text, 'proposal');
@@ -288,6 +292,7 @@ class PdfExtractionService
         bool $scannedConsent = false,
     ): array {
         $this->resetRunState();
+        $this->fileSizeBytes = is_file($absolutePath) ? (int) filesize($absolutePath) : null;
         $pages = $this->regexExtractor->pages($absolutePath);
         $this->assertPageCount(count($pages));
         $text = $this->fullText($pages);
@@ -300,7 +305,7 @@ class PdfExtractionService
 
         $prepared = $this->prepareForSending($text, $scanned, $pages);
         $ai = $this->extractWithAi($absolutePath, $prepared['text'], 'campaign', $user, $consent, $scanned, $scannedConsent);
-        $this->aiErrorCode = $ai === null ? $this->gemini->lastError() : null;
+        $this->aiErrorCode = $ai === null ? ($this->aiErrorCode ?? $this->gemini->lastError()) : null;
 
         if ($ai === null) {
             // Gemini mati/tanpa persetujuan: parser lokal dipakai sebagai
@@ -335,6 +340,7 @@ class PdfExtractionService
     private function resetRunState(): void
     {
         $this->startedAt = microtime(true);
+        $this->fileSizeBytes = null;
         $this->aiCalled = false;
         $this->aiErrorCode = null;
         $this->aiUnavailableReason = null;
@@ -911,6 +917,30 @@ class PdfExtractionService
 
         $this->assertFileLimits($absolutePath);
 
+        $budget = app(PhpExecutionBudget::class);
+        $configuredTimeout = $scanned
+            ? (int) config('services.gemini.pdf_timeout', 90)
+            : (int) config('services.gemini.timeout', 45);
+        $budget->tryExtend($configuredTimeout + $budget->marginSeconds() + 5);
+
+        // Bila sisa anggaran waktu PHP sudah terlalu kecil, JANGAN mulai
+        // panggilan Gemini dan JANGAN potong kuota rate limiter.
+        if ($budget->effectiveTimeout($configuredTimeout) === null) {
+            $this->aiErrorCode = GeminiClient::ERROR_INSUFFICIENT_TIME;
+            Log::warning('Ekstraksi AI dibatalkan: anggaran waktu PHP tidak cukup.', [
+                'error_code' => $this->aiErrorCode,
+                'path' => $kind.':'.($scanned ? 'scanned' : 'text'),
+                'file_size_bytes' => $this->fileSizeBytes,
+                'duration_ms' => (int) round((microtime(true) - ($this->startedAt ?? microtime(true))) * 1000),
+            ]);
+
+            if ($scanned) {
+                throw new RuntimeException(GeminiClient::ERROR_INSUFFICIENT_TIME);
+            }
+
+            return null;
+        }
+
         $safeText = $this->redactPii($text);
 
         $system = 'Anda adalah parser dokumen, bukan asisten percakapan. '
@@ -930,11 +960,24 @@ class PdfExtractionService
         $this->rateLimiter->assertAllowed($user);
         $this->aiCalled = true;
 
-        if (! $scanned) {
-            return $this->gemini->generateJson($prompt, $system, $schema);
+        $response = ! $scanned
+            ? $this->gemini->generateJson($prompt, $system, $schema)
+            : $this->gemini->generateJsonFromPdf($absolutePath, $prompt, $system, $schema);
+
+        if ($response === null) {
+            $errorCode = $this->gemini->lastError();
+
+            if (in_array($errorCode, [GeminiClient::ERROR_INSUFFICIENT_TIME, 'TIMEOUT'], true)) {
+                $this->rateLimiter->release($user);
+                $this->aiErrorCode = $errorCode;
+
+                if ($scanned) {
+                    throw new RuntimeException($errorCode);
+                }
+            }
         }
 
-        return $this->gemini->generateJsonFromPdf($absolutePath, $prompt, $system, $schema);
+        return $response;
     }
 
     /**
@@ -1986,6 +2029,7 @@ PROMPT;
             'QUOTA' => 'Kuota Gemini habis (429). Coba lagi nanti atau isi form manual.',
             'SERVER' => 'Layanan Gemini sedang bermasalah (5xx). Coba lagi nanti atau isi form manual.',
             'TIMEOUT' => 'Koneksi ke Gemini timeout. Isi form manual atau coba lagi nanti.',
+            'WAKTU_TIDAK_CUKUP' => 'Waktu proses tidak cukup untuk mengekstrak dokumen dengan AI. PDF pindaian butuh waktu lebih lama; unggah PDF berbasis teks atau isi form manual.',
             'INVALID_JSON', 'INVALID_RESPONSE' => 'Balasan Gemini tidak sesuai format. Hasil berikut berasal dari pembaca lokal.',
             'REQUEST_REJECTED' => 'Permintaan ke Gemini ditolak. Hasil berikut berasal dari pembaca lokal.',
             'UNEXPECTED' => 'Ekstraksi Gemini mengalami gangguan. Hasil berikut berasal dari pembaca lokal.',
@@ -2022,6 +2066,8 @@ PROMPT;
 
         Log::info('ekstraksi_dokumen', [
             'kind' => $kind,
+            'path' => $kind.':'.($scanned ? 'scanned' : 'text'),
+            'file_size_bytes' => $this->fileSizeBytes,
             'source' => $source,
             'status' => $source === 'gemini' ? 'success' : 'fallback',
             'scanned' => $scanned,

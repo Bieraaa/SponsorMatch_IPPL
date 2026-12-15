@@ -7,6 +7,7 @@ use App\Exceptions\MidtransRequestException;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\Client\PendingRequest;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 /**
  * Client Midtrans Sandbox — SNAP create transaction dan Status API.
@@ -26,6 +27,10 @@ class MidtransClient
     private const STATUS_URL = 'https://api.sandbox.midtrans.com/v2/%s/status';
 
     private const SANDBOX_PREFIX = 'SB-Mid-server-';
+
+    public function __construct(
+        private readonly ?PhpExecutionBudget $budget = null,
+    ) {}
 
     /**
      * Penjaga yang sama untuk UI, pembuatan transaksi, dan pengecekan status.
@@ -72,9 +77,17 @@ class MidtransClient
     {
         $this->assertConfigured();
 
+        $startedAt = microtime(true);
+
         try {
-            $response = $this->request()->post(self::SNAP_URL, $payload);
+            $response = $this->request('midtrans:snap_create')->post(self::SNAP_URL, $payload);
         } catch (ConnectionException) {
+            Log::warning('Koneksi ke Midtrans gagal.', [
+                'error_code' => 'TIMEOUT',
+                'path' => 'midtrans:snap_create',
+                'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
+            ]);
+
             throw MidtransRequestException::connection();
         }
 
@@ -90,9 +103,17 @@ class MidtransClient
     {
         $this->assertConfigured();
 
+        $startedAt = microtime(true);
+
         try {
-            $response = $this->request()->get(sprintf(self::STATUS_URL, rawurlencode($orderId)));
+            $response = $this->request('midtrans:status')->get(sprintf(self::STATUS_URL, rawurlencode($orderId)));
         } catch (ConnectionException) {
+            Log::warning('Koneksi ke Midtrans gagal.', [
+                'error_code' => 'TIMEOUT',
+                'path' => 'midtrans:status',
+                'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
+            ]);
+
             throw MidtransRequestException::connection();
         }
 
@@ -110,12 +131,34 @@ class MidtransClient
 
     /**
      * Server key sebagai username Basic Auth, password kosong.
+     * Timeout selalu dibatasi anggaran waktu PHP agar tidak terjadi fatal 500.
      */
-    private function request(): PendingRequest
+    private function request(string $path): PendingRequest
     {
+        $budget = $this->budget ?? app(PhpExecutionBudget::class);
+        $configuredTimeout = max(1, (int) config('subscription.midtrans.timeout', 15));
+        $effectiveTimeout = $budget->effectiveTimeout($configuredTimeout);
+
+        if ($effectiveTimeout === null) {
+            Log::warning('Panggilan Midtrans dibatalkan karena anggaran waktu tidak cukup.', [
+                'error_code' => 'WAKTU_TIDAK_CUKUP',
+                'path' => $path,
+                'duration_ms' => 0,
+            ]);
+
+            throw MidtransRequestException::insufficientTime();
+        }
+
+        $configuredConnect = max(
+            1,
+            (int) config('subscription.midtrans.connect_timeout', (int) config('services.http_budget.connect_timeout', 10)),
+        );
+        $connectTimeout = $budget->effectiveConnectTimeout($configuredConnect, $effectiveTimeout);
+
         return Http::asJson()
             ->withBasicAuth($this->serverKey(), '')
-            ->timeout(15)
+            ->connectTimeout($connectTimeout)
+            ->timeout($effectiveTimeout)
             ->acceptJson();
     }
 

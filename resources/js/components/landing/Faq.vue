@@ -24,7 +24,7 @@ import { useReveal } from '@/composables/useReveal';
 const faqs = [
     {
         q: 'Apa itu SponsorMatch?',
-        a: 'SponsorMatch adalah platform berbasis web yang membantu event organizer menemukan dan mengelola sponsor. Sistem memakai pencocokan deterministik untuk merekomendasikan perusahaan yang relevan dengan kebutuhan acara Anda.',
+        a: 'SponsorMatch adalah platform berbasis web yang membantu event organizer menemukan dan mengelola sponsor. Sistem memakai pencocokan terstruktur berdasarkan kategori, anggaran, audiens, dan kebutuhan campaign untuk merekomendasikan perusahaan yang relevan.',
     },
     {
         // Ejaan verbatim dari Figma (tanpa tanda tanya, sesuai desain)
@@ -45,7 +45,7 @@ const faqs = [
     },
     {
         q: 'Apa saja fitur SponsorMatch',
-        a: 'Fitur utama SponsorMatch antara lain: pencarian & filter perusahaan/EO, rekomendasi deterministik, kirim proposal, penawaran & counter-offer, tracking status proposal, serta riwayat kolaborasi dan ulasan.',
+        a: 'Fitur utama SponsorMatch antara lain: pencarian & filter perusahaan/EO, rekomendasi terstruktur, kirim proposal, penawaran & counter-offer, tracking status proposal, serta riwayat kolaborasi dan ulasan.',
     },
 ];
 

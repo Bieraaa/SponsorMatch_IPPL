@@ -8,8 +8,11 @@ use App\Models\Payment;
 use App\Services\MidtransClient;
 use App\Services\PaymentService;
 use App\Services\SubscriptionService;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
 use Inertia\Inertia;
 use Inertia\Response;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
@@ -26,6 +29,10 @@ use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
  */
 class BillingController extends Controller
 {
+    private const FRIENDLY_STATUS_ERROR = 'Pengecekan status pembayaran belum dapat dilakukan. Coba lagi sebentar lagi atau hubungi admin.';
+
+    private const POLL_STATUS_COOLDOWN_SECONDS = 5;
+
     public function __construct(
         private readonly SubscriptionService $subscriptions,
         private readonly MidtransClient $midtrans,
@@ -51,6 +58,31 @@ class BillingController extends Controller
         $roleKey = $user->isCompany() ? 'sponsor' : 'eo';
         $premiumPlan = (array) config("subscription.plans.{$roleKey}", []);
         $paymentReady = $this->paymentReady();
+
+        $payments = $user->payments()
+            ->limit(20)
+            ->get();
+
+        $flashedPollId = $request->session()->get('billing_poll_payment_id');
+        $pollPayment = null;
+
+        if (is_numeric($flashedPollId)) {
+            $pollPayment = $payments->first(
+                fn (Payment $p): bool => (int) $p->id === (int) $flashedPollId
+                    && $p->status === 'pending'
+                    && ! $p->isAwaitingVerification(),
+            );
+        }
+
+        if ($pollPayment === null) {
+            $pollPayment = $payments->first(
+                fn (Payment $p): bool => $p->status === 'pending'
+                    && $p->provider === 'midtrans'
+                    && ! $p->isAwaitingVerification()
+                    && $p->created_at !== null
+                    && $p->created_at->greaterThan(now()->subMinutes(30)),
+            );
+        }
 
         return Inertia::render('billing/Index', [
             'role' => $user->isCompany() ? 'company' : 'eo',
@@ -80,11 +112,10 @@ class BillingController extends Controller
                     'highlight' => true,
                 ],
             ],
-            'invoices' => $user->payments()
-                ->limit(20)
-                ->get()
+            'invoices' => $payments
                 ->map(fn (Payment $payment) => $this->invoice($payment))
                 ->values(),
+            'poll_payment_id' => $pollPayment?->id,
             'usage' => [
                 'proposal_upload' => $this->subscriptions->usage($user, 'proposal_upload'),
                 'offer_send' => $this->subscriptions->usage($user, 'offer_send'),
@@ -132,8 +163,17 @@ class BillingController extends Controller
     {
         try {
             $updated = $this->payments->checkStatus($request->user(), $payment);
-        } catch (MidtransConfigurationException|MidtransRequestException $exception) {
+        } catch (MidtransConfigurationException $exception) {
             return back()->withErrors(['billing' => $exception->getMessage()]);
+        } catch (MidtransRequestException $exception) {
+            Log::warning('Pengecekan status pembayaran Midtrans gagal.', [
+                'payment_id' => $payment->id,
+                'order_id' => $payment->external_id,
+                'http_status' => (int) $exception->getCode(),
+                'error_code' => $exception->verificationErrorCode(),
+            ]);
+
+            return back()->withErrors(['billing' => self::FRIENDLY_STATUS_ERROR]);
         }
 
         Inertia::flash('toast', [
@@ -147,6 +187,114 @@ class BillingController extends Controller
         ]);
 
         return back();
+    }
+
+    /**
+     * Endpoint JSON untuk polling status terbatas di halaman Billing.
+     *
+     * Aturan:
+     *  - Hanya pemilik pembayaran yang boleh mengakses (IDOR -> 403).
+     *  - Utamakan status di database (hasil webhook).
+     *  - Pengecekan Status API dibatasi kunci cache (cooldown per payment).
+     *  - Berhenti cepat saat HTTP 403/401 dengan pesan ramah (tanpa bocor detail teknis).
+     *  - Tidak pernah mengaktifkan Premium dari permintaan klien/URL.
+     */
+    public function paymentStatus(Request $request, Payment $payment): JsonResponse
+    {
+        $user = $request->user();
+
+        abort_unless($user !== null && (int) $payment->user_id === (int) $user->id, 403, 'Pembayaran ini bukan milik kamu.');
+
+        $this->payments->expireStalePayments($user);
+        $payment->refresh();
+
+        if ($payment->status !== 'pending') {
+            $isPremium = $this->subscriptions->isPremium($user);
+
+            return response()->json([
+                'payment_id' => $payment->id,
+                'status' => $payment->status,
+                'status_key' => $payment->status,
+                'is_premium' => $isPremium,
+                'plan_label' => $isPremium ? 'Premium' : 'Reguler',
+                'stop_polling' => true,
+                'message' => match ($payment->status) {
+                    'paid' => 'Pembayaran terverifikasi. Paket Premium sudah aktif.',
+                    'expired' => 'Tagihan pembayaran telah kedaluwarsa.',
+                    'failed' => 'Pembayaran gagal atau dibatalkan.',
+                    default => null,
+                },
+            ]);
+        }
+
+        if ($payment->isAwaitingVerification()) {
+            return response()->json([
+                'payment_id' => $payment->id,
+                'status' => 'pending',
+                'status_key' => 'awaiting_verification',
+                'is_premium' => $this->subscriptions->isPremium($user),
+                'plan_label' => $this->subscriptions->isPremium($user) ? 'Premium' : 'Reguler',
+                'stop_polling' => true,
+                'message' => self::FRIENDLY_STATUS_ERROR,
+            ]);
+        }
+
+        if (
+            $payment->provider === 'midtrans'
+            && filled($payment->external_id)
+            && $this->midtrans->isConfigured()
+        ) {
+            $cooldownKey = 'midtrans:poll-status:'.$payment->id;
+
+            if (Cache::add($cooldownKey, 1, self::POLL_STATUS_COOLDOWN_SECONDS)) {
+                try {
+                    $payment = $this->payments->checkStatus($user, $payment);
+                } catch (MidtransConfigurationException|MidtransRequestException $exception) {
+                    $httpStatus = (int) $exception->getCode();
+                    $errorCode = $exception instanceof MidtransRequestException
+                        ? $exception->verificationErrorCode()
+                        : 'CONFIG_ERROR';
+
+                    Log::warning('Polling status pembayaran Midtrans gagal.', [
+                        'payment_id' => $payment->id,
+                        'order_id' => $payment->external_id,
+                        'http_status' => $httpStatus,
+                        'error_code' => $errorCode,
+                    ]);
+
+                    $stopFast = in_array($httpStatus, [401, 403], true)
+                        || $exception instanceof MidtransConfigurationException;
+
+                    return response()->json([
+                        'payment_id' => $payment->id,
+                        'status' => 'pending',
+                        'status_key' => $stopFast ? 'awaiting_verification' : 'pending',
+                        'is_premium' => $this->subscriptions->isPremium($user),
+                        'plan_label' => $this->subscriptions->isPremium($user) ? 'Premium' : 'Reguler',
+                        'stop_polling' => $stopFast,
+                        'message' => $stopFast ? self::FRIENDLY_STATUS_ERROR : null,
+                    ]);
+                }
+            }
+        }
+
+        $isPremium = $this->subscriptions->isPremium($user);
+        $final = $payment->status !== 'pending';
+
+        return response()->json([
+            'payment_id' => $payment->id,
+            'status' => $payment->status,
+            'status_key' => $payment->isAwaitingVerification() ? 'awaiting_verification' : $payment->status,
+            'is_premium' => $isPremium,
+            'plan_label' => $isPremium ? 'Premium' : 'Reguler',
+            'stop_polling' => $final || $payment->isAwaitingVerification(),
+            'message' => match ($payment->status) {
+                'paid' => 'Pembayaran terverifikasi. Paket Premium sudah aktif.',
+                'expired' => 'Tagihan pembayaran telah kedaluwarsa.',
+                'failed' => 'Pembayaran gagal atau dibatalkan.',
+                default => null,
+            },
+        ]);
     }
 
     /**
@@ -180,9 +328,24 @@ class BillingController extends Controller
 
                         return to_route('billing.index');
                     }
-                } catch (MidtransConfigurationException|MidtransRequestException $exception) {
+
+                    if ($updated->status === 'pending') {
+                        $request->session()->flash('billing_poll_payment_id', $updated->id);
+                    }
+                } catch (MidtransConfigurationException $exception) {
                     return to_route('billing.index')->withErrors([
                         'billing' => $exception->getMessage(),
+                    ]);
+                } catch (MidtransRequestException $exception) {
+                    Log::warning('Verifikasi callback Midtrans gagal.', [
+                        'payment_id' => $payment->id,
+                        'order_id' => $payment->external_id,
+                        'http_status' => (int) $exception->getCode(),
+                        'error_code' => $exception->verificationErrorCode(),
+                    ]);
+
+                    return to_route('billing.index')->withErrors([
+                        'billing' => self::FRIENDLY_STATUS_ERROR,
                     ]);
                 }
             }
@@ -272,7 +435,7 @@ class BillingController extends Controller
             'Filter lanjutan multi-kriteria yang bisa disimpan',
             'Daftar perusahaan dan notifikasi saat proposal dibuka',
             'Negosiasi balik (counter offer)',
-            'Follow-up otomatis berkala ke mitra kolaborasi sebelumnya',
+            'Follow-up otomatis terjadwal ke mitra kolaborasi selesai (aktif saat penjadwalan server berjalan)',
             'Batas ekstraksi PDF lebih longgar ('.$extractionMultiplier.'x batas Reguler)',
             'Badge Premium pada profil publik',
             'Riwayat kolaborasi dan ulasan',
@@ -309,6 +472,7 @@ class BillingController extends Controller
                 : null,
             'can_check' => $canCheck,
             'check_url' => route('billing.payments.check', $payment),
+            'status_url' => route('billing.payments.status', $payment),
             'check_unavailable_message' => $payment->status === 'pending' && ! $canCheck
                 ? 'Pengecekan status otomatis hanya tersedia untuk pembayaran Midtrans.'
                 : null,

@@ -93,6 +93,8 @@ export type CampaignStats = {
     active: number;
     draft: number;
     paused: number;
+    /** Gabungan `draft` + `paused` yang belum berakhir. */
+    inactive: number;
     ended: number;
     /** Alias lama untuk `ended`. */
     closed: number;

@@ -29,11 +29,17 @@ class GeminiClient
     /** @var array<int, string> */
     public const ALLOWED_THINKING_LEVELS = ['low', 'medium', 'high'];
 
+    public const ERROR_INSUFFICIENT_TIME = 'WAKTU_TIDAK_CUKUP';
+
     /** Kode kegagalan terakhir, tanpa isi dokumen atau kredensial. */
     private ?string $lastError = null;
 
     /** Versi model aktual (`modelVersion`) dari respons Gemini terakhir. */
     private ?string $lastModelVersion = null;
+
+    public function __construct(
+        private readonly ?PhpExecutionBudget $budget = null,
+    ) {}
 
     /**
      * Validasi nilai `thinkingLevel` untuk Gemini 3.x (`low`, `medium`, `high`,
@@ -123,6 +129,9 @@ class GeminiClient
             $systemInstruction,
             (int) config('services.gemini.timeout', 45),
             $responseSchema,
+            null,
+            null,
+            'gemini:text',
         );
     }
 
@@ -157,6 +166,7 @@ class GeminiClient
             $responseSchema,
             $resolvedModel,
             $resolvedThinkingLevel,
+            'gemini:recommendation',
         );
     }
 
@@ -199,6 +209,10 @@ class GeminiClient
             $systemInstruction,
             (int) config('services.gemini.pdf_timeout', 90),
             $responseSchema,
+            null,
+            null,
+            'gemini:pdf_scanned',
+            strlen($bytes),
         );
     }
 
@@ -218,6 +232,8 @@ class GeminiClient
         ?array $responseSchema = null,
         ?string $model = null,
         ?string $thinkingLevel = null,
+        string $path = 'gemini:text',
+        ?int $fileSizeBytes = null,
     ): ?array {
         $this->lastError = null;
         $this->lastModelVersion = null;
@@ -227,6 +243,27 @@ class GeminiClient
         }
 
         $this->assertSslVerification();
+
+        $budget = $this->budget ?? app(PhpExecutionBudget::class);
+        $effectiveTimeout = $budget->effectiveTimeout($timeout);
+
+        if ($effectiveTimeout === null) {
+            $this->lastError = self::ERROR_INSUFFICIENT_TIME;
+            Log::warning('Panggilan Gemini dibatalkan karena anggaran waktu PHP tidak cukup.', [
+                'error_code' => $this->lastError,
+                'path' => $path,
+                'file_size_bytes' => $fileSizeBytes,
+                'duration_ms' => 0,
+            ]);
+
+            return null;
+        }
+
+        $configuredConnect = max(
+            1,
+            (int) config('services.gemini.connect_timeout', (int) config('services.http_budget.connect_timeout', 10)),
+        );
+        $connectTimeout = $budget->effectiveConnectTimeout($configuredConnect, $effectiveTimeout);
 
         $endpoint = rtrim((string) config('services.gemini.endpoint'), '/');
         $requestedModel = filled($model) ? $model : $this->model();
@@ -262,12 +299,15 @@ class GeminiClient
             ];
         }
 
+        $startedAt = microtime(true);
+
         try {
             $response = Http::withOptions([
                 'verify' => true,
             ])
                 ->withHeaders(['x-goog-api-key' => (string) config('services.gemini.key')])
-                ->timeout(max(10, $timeout))
+                ->connectTimeout($connectTimeout)
+                ->timeout($effectiveTimeout)
                 ->acceptJson()
                 ->asJson()
                 ->post($url, $payload);
@@ -288,6 +328,9 @@ class GeminiClient
                 $logContext = [
                     'status' => $response->status(),
                     'error_code' => $this->lastError,
+                    'path' => $path,
+                    'file_size_bytes' => $fileSizeBytes,
+                    'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
                 ];
 
                 if ($googleStatus !== null && $googleStatus !== '') {
@@ -310,6 +353,9 @@ class GeminiClient
                 $this->lastError = 'INVALID_RESPONSE';
                 Log::warning('Gemini mengembalikan respons tanpa teks.', [
                     'error_code' => $this->lastError,
+                    'path' => $path,
+                    'file_size_bytes' => $fileSizeBytes,
+                    'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
                 ]);
 
                 return null;
@@ -321,6 +367,9 @@ class GeminiClient
                 $this->lastError = 'INVALID_JSON';
                 Log::warning('Balasan Gemini bukan JSON yang valid.', [
                     'error_code' => $this->lastError,
+                    'path' => $path,
+                    'file_size_bytes' => $fileSizeBytes,
+                    'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
                 ]);
 
                 return null;
@@ -336,6 +385,9 @@ class GeminiClient
             $this->lastError = 'TIMEOUT';
             Log::warning('Koneksi ke Gemini gagal.', [
                 'error_code' => $this->lastError,
+                'path' => $path,
+                'file_size_bytes' => $fileSizeBytes,
+                'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
                 'detail' => $this->redact($e->getMessage()),
             ]);
 
@@ -344,6 +396,9 @@ class GeminiClient
             $this->lastError = 'UNEXPECTED';
             Log::warning('Gemini error.', [
                 'error_code' => $this->lastError,
+                'path' => $path,
+                'file_size_bytes' => $fileSizeBytes,
+                'duration_ms' => (int) round((microtime(true) - $startedAt) * 1000),
                 'detail' => $this->redact($e->getMessage()),
             ]);
 

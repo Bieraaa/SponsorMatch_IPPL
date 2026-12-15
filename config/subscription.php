@@ -170,6 +170,8 @@ return [
         'signature_secret_key' => env('MIDTRANS_SIGNATURE_SECRET_KEY'),
         'verify_with_status_api' => (bool) env('MIDTRANS_VERIFY_WITH_STATUS_API', true),
         'expiry_hours' => (int) env('MIDTRANS_EXPIRY_HOURS', 24),
+        'timeout' => max(1, (int) env('MIDTRANS_TIMEOUT', 15)),
+        'connect_timeout' => max(1, (int) env('MIDTRANS_CONNECT_TIMEOUT', 10)),
     ],
 
 ];

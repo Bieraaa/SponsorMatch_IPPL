@@ -10,6 +10,7 @@ use App\Models\ProposalViewLog;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Notifications\ProposalViewedNotification;
+use Carbon\CarbonInterface;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Notifications\DatabaseNotification;
 use Illuminate\Support\Carbon;
@@ -37,11 +38,17 @@ use Illuminate\Support\Str;
  */
 class ProposalService
 {
-    /** Periode follow-up otomatis: dianggap "sudah ditindaklanjuti" bila ada log < 7 hari. */
+    /** Batas cooldown follow-up manual: maks 1x per 24 jam bergulir per (proposal, perusahaan). */
+    public const MANUAL_FOLLOW_UP_COOLDOWN_HOURS = 24;
+
+    /** Periode tampil di panel "Perlu Follow Up Proposal": dianggap sudah ditindaklanjuti bila ada log < 7 hari. */
     private const FOLLOW_UP_WINDOW_DAYS = 7;
 
     /** Jumlah item maksimal pada panel "Perlu Tindak Lanjut". */
     private const FOLLOW_UP_LIMIT = 5;
+
+    /** Tahap tracking yang sudah selesai/final sehingga tidak lagi perlu follow-up proposal. */
+    private const FINAL_TRACKING_STAGES = ['deal', 'waiting_report', 'done', 'rejected'];
 
     /**
      * Apakah tanggal event proposal sudah lewat?
@@ -274,10 +281,19 @@ class ProposalService
     }
 
     /**
-     * Empat kartu statistik + indikator perubahan vs periode sebelumnya.
+     * Lima kartu statistik + indikator perubahan vs periode sebelumnya.
      *
      * Angka dihitung dari proposal yang DIKIRIM ke sponsor (ada tracking)
-     * dalam periode berjalan, dibandingkan dengan periode sebelumnya.
+     * dalam periode berjalan (`$days` hari terakhir), dibandingkan dengan
+     * periode sebelumnya (`$days` hari sebelum itu).
+     *
+     * Hubungan antar kartu:
+     *  - `sent`      : volume seluruh proposal yang dikirim pada periode ini (induk).
+     *  - `approved`  : proposal berstatus disetujui (dapat tumpang tindih dengan
+     *                  `completed` bila acara yang disetujui sudah lewat/selesai).
+     *  - `waiting`   : menunggu respons dan BELUM selesai (saling lepas dengan `completed`).
+     *  - `rejected`  : proposal ditolak.
+     *  - `completed` : tanggal selesai acara sudah lewat atau tracking sudah `done`.
      *
      * @return array<int, array<string, mixed>>
      */
@@ -286,15 +302,17 @@ class ProposalService
         $now = Carbon::now();
         $current = $this->countStatuses($user, $now->copy()->subDays($days), $now);
         $previous = $this->countStatuses($user, $now->copy()->subDays($days * 2), $now->copy()->subDays($days));
+        $windowLabel = $days.' hari terakhir';
 
         $definitions = [
             ['key' => 'sent', 'label' => 'Proposal Terkirim'],
             ['key' => 'approved', 'label' => 'Proposal Disetujui'],
             ['key' => 'waiting', 'label' => 'Menunggu Respons'],
             ['key' => 'rejected', 'label' => 'Proposal Ditolak'],
+            ['key' => 'completed', 'label' => 'Proposal Selesai'],
         ];
 
-        return array_map(function (array $definition) use ($current, $previous) {
+        return array_map(function (array $definition) use ($current, $previous, $windowLabel) {
             $value = $current[$definition['key']] ?? 0;
             $before = $previous[$definition['key']] ?? 0;
 
@@ -303,8 +321,9 @@ class ProposalService
                 'label' => $definition['label'],
                 'value' => $value,
                 'previous' => $before,
-                // null = tidak ada pembanding (periode sebelumnya kosong)
+                // null = tidak ada pembanding (periode sebelumnya kosong -> UI menampilkan "—")
                 'change' => $before > 0 ? round((($value - $before) / $before) * 100, 1) : null,
+                'windowLabel' => $windowLabel,
             ];
         }, $definitions);
     }
@@ -314,8 +333,9 @@ class ProposalService
      *
      * "sent" dihitung sebagai VOLUME pengiriman: jumlah proposal berbeda
      * yang DIKIRIM ke sponsor pada periode tersebut (apa pun statusnya
-     * sekarang). Tiga status lain adalah hasil dari alur itu:
-     *   terkirim = disetujui + menunggu respons + ditolak + yang masih 'sent'
+     * sekarang). Proposal yang tanggal acaranya sudah lewat atau sudah
+     * memiliki tracking `done` dihitung pada `completed` dan TIDAK dihitung
+     * pada `waiting`.
      *
      * @return array<string, int>
      */
@@ -330,9 +350,12 @@ class ProposalService
                     ->whereColumn('t.idProposal', 'p.idProposal')
                     ->whereBetween('t.createdAt', [$from, $to]);
             })
+            ->select([
+                'p.idProposal',
+                'p.end_date',
+            ])
             ->selectRaw($this->statusSql('p').' as proposal_status')
-            ->selectRaw('count(distinct p.idProposal) as total')
-            ->groupBy('proposal_status')
+            ->selectRaw("CASE WHEN EXISTS (SELECT 1 FROM trackingpipeline td WHERE td.idProposal = p.idProposal AND td.stage = 'done') THEN 1 ELSE 0 END as has_done")
             ->get();
 
         $counts = [];
@@ -341,14 +364,28 @@ class ProposalService
             $counts[$status->value] = 0;
         }
 
+        $counts['completed'] = 0;
         $total = 0;
 
         foreach ($rows as $row) {
-            $counts[(string) $row->proposal_status] = (int) $row->total;
-            $total += (int) $row->total;
+            $total++;
+            $status = (string) $row->proposal_status;
+            $endPassed = $row->end_date !== null
+                && Carbon::parse((string) $row->end_date)->endOfDay()->isPast();
+            $isCompleted = $endPassed || (int) $row->has_done === 1;
+
+            if ($isCompleted) {
+                $counts['completed']++;
+            }
+
+            if ($status === 'waiting' && $isCompleted) {
+                continue;
+            }
+
+            $counts[$status] = ($counts[$status] ?? 0) + 1;
         }
 
-        // Volume pengiriman = semua proposal yang masuk ke sponsor.
+        // Volume pengiriman = semua proposal yang masuk ke sponsor pada periode berjalan.
         $counts['sent'] = $total;
 
         return $counts;
@@ -621,12 +658,97 @@ class ProposalService
     }
 
     /**
+     * Waktu paling cepat follow-up manual berikutnya boleh dikirim untuk
+     * pasangan (proposal, perusahaan) ini — 24 jam bergulir sejak pengiriman
+     * proposal atau follow-up manual terakhir (mana yang lebih baru).
+     */
+    public function nextManualFollowUpAt(TrackingPipeline $tracking): CarbonInterface
+    {
+        $reference = $tracking->createdAt;
+        $lastFollowUpRaw = $tracking->relationLoaded('followUps')
+            ? $tracking->followUps->max('sentAt')
+            : $tracking->followUps()->max('sentAt');
+
+        $lastFollowUp = $lastFollowUpRaw instanceof CarbonInterface
+            ? $lastFollowUpRaw
+            : ($lastFollowUpRaw !== null ? Carbon::parse((string) $lastFollowUpRaw) : null);
+
+        if ($lastFollowUp !== null && $lastFollowUp->gt($reference)) {
+            $reference = $lastFollowUp;
+        }
+
+        return $reference->copy()->addHours(self::MANUAL_FOLLOW_UP_COOLDOWN_HOURS);
+    }
+
+    /**
+     * Alasan mengapa follow-up manual ditolak di server (null = boleh dilakukan).
+     *
+     * Memeriksa:
+     *  1. Tanggal acara proposal sudah lewat.
+     *  2. Tahap tracking sudah selesai/final (`deal`, `waiting_report`, `done`, `rejected`).
+     *  3. Cooldown 24 jam bergulir sejak proposal dikirim atau follow-up terakhir (ditampilkan dalam WIB).
+     */
+    public function manualFollowUpBlockedReason(TrackingPipeline $tracking): ?string
+    {
+        $tracking->loadMissing('proposal');
+        $proposal = $tracking->proposal;
+
+        if ($proposal === null || $this->eventEnded($proposal)) {
+            return 'Proposal tidak dapat di-follow up karena tanggal acara sudah berakhir.';
+        }
+
+        if (in_array($tracking->stage, self::FINAL_TRACKING_STAGES, true)) {
+            return 'Proposal tidak dapat di-follow up karena proses kolaborasi sudah selesai.';
+        }
+
+        $nextAt = $this->nextManualFollowUpAt($tracking);
+
+        if ($nextAt->isFuture()) {
+            $wib = $nextAt->copy()
+                ->timezone('Asia/Jakarta')
+                ->locale('id')
+                ->translatedFormat('d M Y \p\u\k\u\l H.i').' WIB';
+
+            $hasPriorFollowUp = $tracking->relationLoaded('followUps')
+                ? $tracking->followUps->isNotEmpty()
+                : $tracking->followUps()->exists();
+
+            if ($hasPriorFollowUp) {
+                return "Follow-up hanya dapat dilakukan maksimal 1 kali dalam 24 jam. Coba lagi pada {$wib}.";
+            }
+
+            return "Proposal yang baru dikirim baru dapat di-follow up setelah 24 jam. Tersedia pada {$wib}.";
+        }
+
+        return null;
+    }
+
+    public function canManualFollowUp(TrackingPipeline $tracking): bool
+    {
+        return $this->manualFollowUpBlockedReason($tracking) === null;
+    }
+
+    /**
      * Tentukan aksi yang dibutuhkan sebuah tracking (null = tidak perlu).
+     *
+     * Proposal yang tanggal acaranya sudah lewat atau tahapnya sudah selesai
+     * (`deal`, `waiting_report`, `done`, `rejected`) TIDAK pernah dimunculkan
+     * di panel "Perlu Follow Up Proposal".
      *
      * @return array{action: string, label: string, description: string}|null
      */
     private function followUpAction(TrackingPipeline $tracking): ?array
     {
+        $proposal = $tracking->proposal;
+
+        if ($proposal === null || $this->eventEnded($proposal)) {
+            return null;
+        }
+
+        if (in_array($tracking->stage, self::FINAL_TRACKING_STAGES, true)) {
+            return null;
+        }
+
         $companyName = $tracking->company?->companyProfile?->companyName
             ?? $tracking->company?->name
             ?? 'sponsor';
@@ -659,7 +781,12 @@ class ProposalService
             ];
         }
 
-        // Sudah ada follow-up terbaru → tidak perlu ditindaklanjuti lagi.
+        // Belum boleh follow-up (kurang dari 24 jam sejak kirim atau follow-up terakhir).
+        if (! $this->canManualFollowUp($tracking)) {
+            return null;
+        }
+
+        // Sudah ada follow-up dalam 7 hari terakhir → tidak perlu menagih lagi di panel.
         $recentFollowUp = $tracking->followUps
             ->filter(fn (FollowUpLog $log) => $log->sentAt && $log->sentAt->gt(Carbon::now()->subDays(self::FOLLOW_UP_WINDOW_DAYS)))
             ->last();
@@ -743,7 +870,8 @@ class ProposalService
             'budgetMin' => $proposal->budgetMin,
             'budgetMax' => $proposal->budgetMax,
             'trackingId' => $tracking?->idTracking,
-            'canFollowUp' => $tracking !== null && $this->followUpAction($tracking) !== null,
+            'canFollowUp' => $tracking !== null && $this->canManualFollowUp($tracking) && in_array($tracking->stage, ['sent', 'viewed'], true),
+            'followUpBlockedReason' => $tracking !== null ? $this->manualFollowUpBlockedReason($tracking) : null,
             'documentAvailable' => $documentPath !== '' && Storage::disk('local')->exists($documentPath),
         ];
     }
@@ -984,7 +1112,8 @@ class ProposalService
                 : null,
             'actions' => [
                 'hasReport' => $tracking?->report !== null,
-                'canFollowUp' => $tracking !== null && $this->followUpAction($tracking) !== null,
+                'canFollowUp' => $tracking !== null && $this->canManualFollowUp($tracking) && in_array($tracking->stage, ['sent', 'viewed'], true),
+                'followUpBlockedReason' => $tracking !== null ? $this->manualFollowUpBlockedReason($tracking) : null,
                 'canSendMore' => $this->canSendMore($proposal),
                 'canSubmitReport' => $this->canSubmitReport($proposal),
                 'canDelete' => ! $this->hasAcceptedCollaboration($proposal),

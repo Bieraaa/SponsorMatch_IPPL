@@ -29,7 +29,18 @@ use Illuminate\Support\Facades\Route;
 use Inertia\Inertia;
 use Laravel\Fortify\Http\Controllers\RegisteredUserController;
 
-Route::get('/', fn () => Inertia::render('landing/Index'))->name('home');
+Route::get('/', fn () => Inertia::render('landing/Index', [
+    'pricingConfig' => [
+        'extraction_multiplier' => max(1, (int) config('extraction.rate_limit.premium_per_user_multiplier', 3)),
+        'premium_recommendations' => max(
+            1,
+            (int) config(
+                'subscription.recommendation_limits.premium',
+                (int) config('recommendation.limits.max_candidates', 24),
+            ),
+        ),
+    ],
+]))->name('home');
 
 /*
 |--------------------------------------------------------------------------
@@ -162,6 +173,10 @@ Route::middleware(['auth', 'verified:otp.show', 'account.not-banned', 'account.a
     Route::post('billing/payments/{payment}/check', [BillingController::class, 'checkPayment'])
         ->middleware('throttle:10,1')
         ->name('billing.payments.check');
+
+    Route::get('billing/payments/{payment}/status', [BillingController::class, 'paymentStatus'])
+        ->middleware('throttle:30,1')
+        ->name('billing.payments.status');
 });
 
 /*

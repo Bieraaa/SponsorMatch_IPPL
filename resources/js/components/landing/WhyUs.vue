@@ -18,7 +18,7 @@ const features = [
     {
         title: 'Pencocokan Tepat', // judul kartu (sejajar kanan logo)
         icon: 'vector_ai_landing_page_2.svg', // nama file di folder public/assets/
-        desc: 'Temukan mitra sponsor yang relevan berkat rekomendasi deterministik yang mempertimbangkan kebutuhan acara dan campaign perusahaan.',
+        desc: 'Temukan mitra sponsor yang relevan melalui pencocokan terstruktur berdasarkan kategori, anggaran, audiens, dan kebutuhan campaign.',
     },
     {
         title: 'Tepat Sasaran',
@@ -138,7 +138,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                 - (Eyebrow "Tentang SponsorMatch" dihapus: tidak ada di desain target)
             -->
             <div
-                class="w-full min-w-0 flex-1 rounded-xl border-[0.5px] border-sm-amber bg-[linear-gradient(180deg,#384358_0%,#242F48_45%,#212B43_65%,#161E2F_100%)] p-6 transition-all delay-150 duration-700 ease-out sm:p-8 lg:p-9"
+                class="w-full min-w-0 flex-1 rounded-xl bg-[linear-gradient(180deg,#384358_0%,#242F48_45%,#212B43_65%,#161E2F_100%)] p-6 transition-all delay-150 duration-700 ease-out sm:p-8 lg:p-9"
                 :class="
                     revealed
                         ? 'translate-y-0 opacity-100'

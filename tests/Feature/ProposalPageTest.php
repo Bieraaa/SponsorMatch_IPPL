@@ -142,6 +142,8 @@ class ProposalPageTest extends TestCase
 
         $proposal = $this->proposal($owner);
         $tracking = $this->tracking($proposal, $sponsor, 'sent');
+        // Proposal baru dikirim baru bisa di-follow up setelah 24 jam (E4).
+        $tracking->forceFill(['createdAt' => now()->subHours(25)])->save();
 
         $this->assertSame(0, FollowUpLog::count());
 

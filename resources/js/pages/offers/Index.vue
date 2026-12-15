@@ -2,19 +2,22 @@
 import { Head, Link, useForm } from '@inertiajs/vue3';
 import {
     Building2,
+    CalendarDays,
     Check,
     CircleAlert,
-    Clock,
     FileText,
     Handshake,
+    MapPin,
     Megaphone,
-    MessageCircle,
     RotateCcw,
     Wallet,
     X,
 } from '@lucide/vue';
 import { computed, ref } from 'vue';
 import InputError from '@/components/InputError.vue';
+import StatSummaryCards, {
+    type StatSummaryCardItem,
+} from '@/components/layout/StatSummaryCards.vue';
 import { formatRupiahInput, rupiahInputDigits } from '@/lib/utils';
 import {
     Dialog,
@@ -56,6 +59,10 @@ type OfferItem = {
         id: number;
         title: string;
         category: string | null;
+        location?: string | null;
+        period?: string | null;
+        owner_name?: string | null;
+        ended?: boolean;
         url: string;
     };
     company_name: string;
@@ -63,6 +70,7 @@ type OfferItem = {
     sender_label: string;
     campaign_title: string | null;
     deal: boolean;
+    is_completed?: boolean;
 };
 
 type Counts = {
@@ -71,6 +79,7 @@ type Counts = {
     negotiating: number;
     accepted: number;
     rejected: number;
+    completed?: number;
 };
 
 type Filter = 'all' | 'action' | 'negotiating' | 'accepted' | 'rejected';
@@ -79,9 +88,59 @@ type RespondAction = 'accept' | 'reject' | 'counter';
 const props = defineProps<{
     items: OfferItem[];
     counts: Counts;
+    statCards?: StatSummaryCardItem[];
     supportTypes: string[];
     role: 'eo' | 'company';
 }>();
+
+const summaryCards = computed<StatSummaryCardItem[]>(
+    () =>
+        props.statCards ?? [
+            {
+                key: props.role === 'company' ? 'sent' : 'incoming',
+                label:
+                    props.role === 'company'
+                        ? 'Penawaran Terkirim'
+                        : 'Penawaran Masuk',
+                value: props.counts.all,
+                icon: props.role === 'company' ? 'send' : 'inbox',
+                tone: 'blue',
+                windowLabel: 'Total keseluruhan',
+            },
+            {
+                key: 'approved',
+                label: 'Disetujui',
+                value: props.counts.accepted,
+                icon: 'check',
+                tone: 'emerald',
+                windowLabel: 'Total keseluruhan',
+            },
+            {
+                key: 'waiting',
+                label: 'Menunggu Respons',
+                value: props.counts.negotiating,
+                icon: 'clock',
+                tone: 'amber',
+                windowLabel: 'Total keseluruhan',
+            },
+            {
+                key: 'rejected',
+                label: 'Ditolak',
+                value: props.counts.rejected,
+                icon: 'x',
+                tone: 'red',
+                windowLabel: 'Total keseluruhan',
+            },
+            {
+                key: 'completed',
+                label: 'Selesai',
+                value: props.counts.completed ?? 0,
+                icon: 'flag',
+                tone: 'slate',
+                windowLabel: 'Total keseluruhan',
+            },
+        ],
+);
 
 const activeFilter = ref<Filter>('all');
 const activeOffer = ref<OfferItem | null>(null);
@@ -272,103 +331,11 @@ function submit(): void {
             </div>
 
             <!-- Ringkasan -->
-            <div class="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <article
-                    class="flex h-full min-h-[116px] items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <span
-                        class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#5B7DBE] text-white"
-                    >
-                        <MessageCircle class="h-6 w-6" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-semibold text-sm-navy">
-                            Perlu Respons
-                        </p>
-                        <p
-                            class="mt-0.5 text-[30px] leading-tight font-bold text-sm-navy xl:text-[32px]"
-                        >
-                            {{ counts.action }}
-                        </p>
-                        <p
-                            class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug text-sm-card/60"
-                        >
-                            Penawaran yang menunggu jawaban kamu
-                        </p>
-                    </div>
-                </article>
-                <article
-                    class="flex h-full min-h-[116px] items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <span
-                        class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#F3B300] text-white"
-                    >
-                        <Clock class="h-6 w-6" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-semibold text-sm-navy">
-                            Negosiasi
-                        </p>
-                        <p
-                            class="mt-0.5 text-[30px] leading-tight font-bold text-sm-navy xl:text-[32px]"
-                        >
-                            {{ counts.negotiating }}
-                        </p>
-                        <p
-                            class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug text-sm-card/60"
-                        >
-                            Sedang dibahas kedua pihak
-                        </p>
-                    </div>
-                </article>
-                <article
-                    class="flex h-full min-h-[116px] items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <span
-                        class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-[#46B450] text-white"
-                    >
-                        <Handshake class="h-6 w-6" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-semibold text-sm-navy">
-                            Disetujui
-                        </p>
-                        <p
-                            class="mt-0.5 text-[30px] leading-tight font-bold text-sm-navy xl:text-[32px]"
-                        >
-                            {{ counts.accepted }}
-                        </p>
-                        <p
-                            class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug text-sm-card/60"
-                        >
-                            Kesepakatan yang sudah tercapai
-                        </p>
-                    </div>
-                </article>
-                <article
-                    class="flex h-full min-h-[116px] items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <span
-                        class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-sm-red text-white"
-                    >
-                        <X class="h-6 w-6" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-semibold text-sm-navy">
-                            Ditolak
-                        </p>
-                        <p
-                            class="mt-0.5 text-[30px] leading-tight font-bold text-sm-navy xl:text-[32px]"
-                        >
-                            {{ counts.rejected }}
-                        </p>
-                        <p
-                            class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug text-sm-card/60"
-                        >
-                            Penawaran yang tidak dilanjutkan
-                        </p>
-                    </div>
-                </article>
+            <div class="mt-6">
+                <StatSummaryCards
+                    :cards="summaryCards"
+                    aria-label="Statistik penawaran"
+                />
             </div>
 
             <!-- Filter -->
@@ -429,63 +396,80 @@ function submit(): void {
                     :key="offer.id"
                     class="rounded-2xl border border-gray-200 bg-white p-5 shadow-sm"
                 >
+                    <!-- Konteks proposal (serupa tampilan Riwayat Kolaborasi) -->
                     <div
-                        class="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between"
+                        class="mb-4 flex flex-col gap-3 border-b border-gray-100 pb-4 sm:flex-row sm:items-start sm:justify-between"
                     >
-                        <div class="flex min-w-0 items-start gap-3">
-                            <span
-                                class="flex h-11 w-11 shrink-0 items-center justify-center rounded-full bg-sm-navy text-sm font-semibold text-white"
-                            >
-                                {{ offer.company_name.charAt(0).toUpperCase() }}
-                            </span>
-                            <div class="min-w-0">
-                                <div class="flex flex-wrap items-center gap-2">
-                                    <h2
-                                        class="truncate text-[15px] font-semibold text-sm-navy"
-                                    >
-                                        {{ offer.company_name }}
-                                    </h2>
-                                    <span
-                                        class="rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
-                                        :class="statusTone(offer.status)"
-                                    >
-                                        {{ offer.status_label }}
-                                    </span>
-                                </div>
-
-                                <p
-                                    class="mt-1 flex items-center gap-1.5 truncate text-xs text-sm-card/70"
+                        <div class="min-w-0">
+                            <div class="flex flex-wrap items-center gap-2">
+                                <Link
+                                    :href="offer.proposal.url"
+                                    class="text-base font-semibold text-sm-navy transition-colors hover:text-sm-red"
                                 >
-                                    <FileText class="h-3.5 w-3.5 shrink-0" />
-                                    <Link
-                                        :href="offer.proposal.url"
-                                        class="truncate hover:text-sm-red"
-                                    >
-                                        {{ offer.proposal.title }}
-                                    </Link>
-                                </p>
-
-                                <div class="mt-2 flex flex-wrap gap-1.5">
-                                    <span
-                                        v-if="offer.proposal.category"
-                                        class="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600"
-                                    >
-                                        {{ offer.proposal.category }}
-                                    </span>
-                                    <span
-                                        v-if="offer.campaign_title"
-                                        class="inline-flex items-center gap-1 rounded-full bg-red-50 px-2 py-0.5 text-[10px] font-medium text-sm-red"
-                                    >
-                                        <Megaphone class="h-3 w-3" />
-                                        {{ offer.campaign_title }}
-                                    </span>
-                                    <span
-                                        v-else
-                                        class="rounded-full bg-gray-100 px-2 py-0.5 text-[10px] font-medium text-gray-600"
-                                    >
-                                        Berdasarkan profil perusahaan
-                                    </span>
-                                </div>
+                                    {{ offer.proposal.title }}
+                                </Link>
+                                <span
+                                    class="rounded-full px-2.5 py-0.5 text-[10px] font-semibold"
+                                    :class="statusTone(offer.status)"
+                                >
+                                    {{ offer.status_label }}
+                                </span>
+                                <span
+                                    v-if="offer.is_completed"
+                                    class="rounded-full bg-slate-100 px-2.5 py-0.5 text-[10px] font-semibold text-slate-700"
+                                >
+                                    Selesai
+                                </span>
+                            </div>
+                            <p class="mt-1 text-xs text-sm-card/65">
+                                <template v-if="role === 'company'">
+                                    Proposal oleh
+                                    <span class="font-medium text-sm-navy">{{
+                                        offer.proposal.owner_name ??
+                                        offer.counterpart_name
+                                    }}</span>
+                                </template>
+                                <template v-else>
+                                    Penawaran untuk proposal Anda · Mitra:
+                                    <span class="font-medium text-sm-navy">{{
+                                        offer.company_name
+                                    }}</span>
+                                </template>
+                            </p>
+                            <div
+                                class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[11px] text-sm-card/65"
+                            >
+                                <span
+                                    v-if="offer.proposal.category"
+                                    class="inline-flex items-center gap-1"
+                                >
+                                    <Building2 class="h-3.5 w-3.5" />
+                                    {{ offer.proposal.category }}
+                                </span>
+                                <span
+                                    v-if="offer.proposal.period"
+                                    class="inline-flex items-center gap-1"
+                                >
+                                    <CalendarDays class="h-3.5 w-3.5" />
+                                    {{ offer.proposal.period }}
+                                </span>
+                                <span
+                                    v-if="offer.proposal.location"
+                                    class="inline-flex items-center gap-1"
+                                >
+                                    <MapPin class="h-3.5 w-3.5" />
+                                    {{ offer.proposal.location }}
+                                </span>
+                                <span
+                                    v-if="offer.campaign_title"
+                                    class="inline-flex items-center gap-1 font-medium text-sm-red"
+                                >
+                                    <Megaphone class="h-3.5 w-3.5" />
+                                    {{ offer.campaign_title }}
+                                </span>
+                                <span v-else class="text-gray-500">
+                                    Berdasarkan profil perusahaan
+                                </span>
                             </div>
                         </div>
 

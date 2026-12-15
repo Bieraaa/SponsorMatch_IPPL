@@ -7,6 +7,7 @@ use App\Models\Proposal;
 use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Notifications\OfferActivityNotification;
 use App\Services\FeatureGate;
 use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
@@ -73,6 +74,8 @@ class OfferController extends Controller
             ->filter()
             ->values();
 
+        $statCards = $this->buildStatCards($items, $user);
+
         return Inertia::render('offers/Index', [
             'items' => $items,
             'counts' => [
@@ -81,7 +84,9 @@ class OfferController extends Controller
                 'negotiating' => $items->whereIn('status', ['pending', 'counter'])->count(),
                 'accepted' => $items->where('status', 'accepted')->count(),
                 'rejected' => $items->where('status', 'rejected')->count(),
+                'completed' => $items->where('is_completed', true)->count(),
             ],
+            'statCards' => $statCards,
             'supportTypes' => self::SUPPORT_TYPES,
             'role' => $user->isCompany() ? 'company' : 'eo',
             'usage' => $this->subscriptions->usage($user, 'offer_send'),
@@ -147,13 +152,13 @@ class OfferController extends Controller
         }
 
         return match ($validated['action']) {
-            'accept' => $this->accept($offer, $tracking),
-            'reject' => $this->reject($offer, $tracking, $validated),
+            'accept' => $this->accept($offer, $tracking, $proposal, $user),
+            'reject' => $this->reject($offer, $tracking, $proposal, $user, $validated),
             'counter' => $this->counter($offer, $tracking, $proposal, $user, $validated),
         };
     }
 
-    private function accept(Offer $offer, TrackingPipeline $tracking): RedirectResponse
+    private function accept(Offer $offer, TrackingPipeline $tracking, Proposal $proposal, User $acceptor): RedirectResponse
     {
         DB::transaction(function () use ($offer, $tracking): void {
             $offer->update(['status' => 'accepted']);
@@ -186,13 +191,15 @@ class OfferController extends Controller
             $this->offerEvents->recordDeal($confirmation, $offer);
         });
 
+        $this->notifyOfferAccepted($offer, $tracking, $proposal, $acceptor);
+
         return $this->success('Penawaran disetujui. Proposal ini sekarang berstatus deal.');
     }
 
     /**
      * @param  array<string, mixed>  $validated
      */
-    private function reject(Offer $offer, TrackingPipeline $tracking, array $validated): RedirectResponse
+    private function reject(Offer $offer, TrackingPipeline $tracking, Proposal $proposal, User $rejector, array $validated): RedirectResponse
     {
         DB::transaction(function () use ($offer, $tracking, $validated): void {
             $offer->update([
@@ -214,6 +221,8 @@ class OfferController extends Controller
             }
         });
 
+        $this->notifyOfferRejected($offer, $tracking, $proposal, $rejector);
+
         return $this->success('Penawaran ditolak.');
     }
 
@@ -222,7 +231,7 @@ class OfferController extends Controller
      */
     private function counter(Offer $offer, TrackingPipeline $tracking, Proposal $proposal, User $user, array $validated): RedirectResponse
     {
-        DB::transaction(function () use ($offer, $tracking, $proposal, $user, $validated): void {
+        $counterOffer = DB::transaction(function () use ($offer, $tracking, $proposal, $user, $validated): Offer {
             $lockedUser = User::query()
                 ->whereKey($user->id)
                 ->lockForUpdate()
@@ -269,7 +278,11 @@ class OfferController extends Controller
             if ($tracking->stage !== 'negotiating') {
                 $tracking->update(['stage' => 'negotiating']);
             }
+
+            return $counter;
         });
+
+        $this->notifyOfferCountered($counterOffer, $tracking, $proposal, $user);
 
         return $this->success('Penawaran balik berhasil dikirim.');
     }
@@ -302,6 +315,9 @@ class OfferController extends Controller
             ? route('sponsor.proposals.show', $tracking->idTracking)
             : route('proposals.index', ['selected' => $proposal->idProposal]);
 
+        $proposalEnded = $proposal->hasEnded();
+        $isCompleted = $tracking->stage === 'done' || $proposalEnded;
+
         return [
             'id' => (int) $offer->idOffer,
             'parent_id' => $offer->parent_offer_id === null ? null : (int) $offer->parent_offer_id,
@@ -322,6 +338,10 @@ class OfferController extends Controller
                 'id' => (int) $proposal->idProposal,
                 'title' => $proposal->title,
                 'category' => $proposal->kategori?->name,
+                'location' => $proposal->location,
+                'period' => $this->formatProposalPeriod($proposal),
+                'owner_name' => $proposal->user !== null ? $proposal->user->name : 'Event Organizer',
+                'ended' => $proposalEnded,
                 'url' => $proposalUrl,
             ],
             'company_name' => $companyName,
@@ -335,7 +355,99 @@ class OfferController extends Controller
                     : $companyName),
             'campaign_title' => $tracking->campaign?->title,
             'deal' => in_array($tracking->stage, ['deal', 'waiting_report', 'done'], true),
+            'is_completed' => $isCompleted,
         ];
+    }
+
+    /**
+     * Lima kartu statistik halaman Penawaran mengikuti struktur Proposal Saya
+     * dan disesuaikan dengan peran (perusahaan vs Event Organizer).
+     *
+     * Jendela waktu: "Total keseluruhan" (sesuai daftar penawaran yang tampil).
+     *
+     * @param  iterable<int, array<string, mixed>>  $items
+     * @return array<int, array<string, mixed>>
+     */
+    private function buildStatCards(iterable $items, User $user): array
+    {
+        $collection = collect($items);
+        $isCompany = $user->isCompany();
+        $primaryCount = $isCompany
+            ? $collection->where('from_me', true)->count()
+            : $collection->where('from_me', false)->count();
+        $approvedCount = $collection->where('status', 'accepted')->count();
+        $waitingCount = $collection
+            ->filter(fn (array $item): bool => $item['status'] === 'pending' && ! $item['is_completed'])
+            ->count();
+        $rejectedCount = $collection->where('status', 'rejected')->count();
+        $completedCount = $collection->where('is_completed', true)->count();
+
+        return [
+            [
+                'key' => $isCompany ? 'sent' : 'incoming',
+                'label' => $isCompany ? 'Penawaran Terkirim' : 'Penawaran Masuk',
+                'value' => $primaryCount,
+                'icon' => $isCompany ? 'send' : 'inbox',
+                'tone' => 'blue',
+                'hint' => $isCompany
+                    ? 'Penawaran yang dikirim ke Event Organizer'
+                    : 'Penawaran sponsor yang masuk ke proposal',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+            [
+                'key' => 'approved',
+                'label' => 'Disetujui',
+                'value' => $approvedCount,
+                'icon' => 'check',
+                'tone' => 'emerald',
+                'hint' => 'Kesepakatan yang sudah tercapai',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+            [
+                'key' => 'waiting',
+                'label' => 'Menunggu Respons',
+                'value' => $waitingCount,
+                'icon' => 'clock',
+                'tone' => 'amber',
+                'hint' => 'Penawaran aktif yang menunggu jawaban',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+            [
+                'key' => 'rejected',
+                'label' => 'Ditolak',
+                'value' => $rejectedCount,
+                'icon' => 'x',
+                'tone' => 'red',
+                'hint' => 'Penawaran yang tidak dilanjutkan',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+            [
+                'key' => 'completed',
+                'label' => 'Selesai',
+                'value' => $completedCount,
+                'icon' => 'flag',
+                'tone' => 'slate',
+                'hint' => 'Kolaborasi selesai atau acara telah berakhir',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+        ];
+    }
+
+    private function formatProposalPeriod(Proposal $proposal): string
+    {
+        if ($proposal->start_date->isSameDay($proposal->end_date)) {
+            return $proposal->start_date->translatedFormat('d M Y');
+        }
+
+        if ($proposal->start_date->isSameMonth($proposal->end_date)) {
+            return $proposal->start_date->format('d')
+                .'–'
+                .$proposal->end_date->translatedFormat('d M Y');
+        }
+
+        return $proposal->start_date->translatedFormat('d M Y')
+            .' – '
+            .$proposal->end_date->translatedFormat('d M Y');
     }
 
     /**
@@ -395,6 +507,110 @@ class OfferController extends Controller
             'Jasa' => 'Jasa',
             default => 'Dana',
         };
+    }
+
+    private function notifyOfferAccepted(Offer $offer, TrackingPipeline $tracking, Proposal $proposal, User $acceptor): void
+    {
+        $tracking->loadMissing(['company.companyProfile', 'proposal.user.eoProfile']);
+        $company = $tracking->company;
+        $eo = $proposal->user;
+
+        $companyName = $company?->companyProfile?->companyName ?: ($company !== null ? $company->name : 'Perusahaan');
+        $eoName = $eo?->eoProfile?->eo_name ?: ($eo !== null ? $eo->name : 'Event Organizer');
+        $acceptorName = $acceptor->isCompany() ? $companyName : $eoName;
+        $senderName = (int) $offer->from_user_id === (int) $tracking->company_user_id ? $companyName : $eoName;
+
+        $url = route('offers.index');
+
+        // Kirim notifikasi ke KEDUA pihak: pengirim penawaran dan penerima (konfirmasi).
+        if ($eo !== null) {
+            $eoIsAcceptor = (int) $eo->id === (int) $acceptor->id;
+            $eo->notify(new OfferActivityNotification(
+                kind: 'offer_accepted',
+                proposalId: (int) $proposal->idProposal,
+                proposalTitle: (string) $proposal->title,
+                partyName: $companyName,
+                title: $eoIsAcceptor ? 'Penawaran disetujui' : 'Penawaran Anda disetujui',
+                message: $eoIsAcceptor
+                    ? "Anda menyetujui penawaran dari {$companyName} untuk proposal \"{$proposal->title}\"."
+                    : "{$acceptorName} menyetujui penawaran untuk proposal \"{$proposal->title}\".",
+                url: $url,
+                offerId: (int) $offer->idOffer,
+            ));
+        }
+
+        if ($company !== null) {
+            $companyIsAcceptor = (int) $company->id === (int) $acceptor->id;
+            $company->notify(new OfferActivityNotification(
+                kind: 'offer_accepted',
+                proposalId: (int) $proposal->idProposal,
+                proposalTitle: (string) $proposal->title,
+                partyName: $eoName,
+                title: $companyIsAcceptor ? 'Penawaran disetujui' : 'Penawaran Anda disetujui',
+                message: $companyIsAcceptor
+                    ? "Anda menyetujui penawaran dari {$senderName} untuk proposal \"{$proposal->title}\"."
+                    : "{$acceptorName} menyetujui penawaran untuk proposal \"{$proposal->title}\".",
+                url: $url,
+                offerId: (int) $offer->idOffer,
+            ));
+        }
+    }
+
+    private function notifyOfferRejected(Offer $offer, TrackingPipeline $tracking, Proposal $proposal, User $rejector): void
+    {
+        $tracking->loadMissing(['company.companyProfile', 'proposal.user.eoProfile']);
+        $company = $tracking->company;
+        $eo = $proposal->user;
+
+        $companyName = $company?->companyProfile?->companyName ?: ($company !== null ? $company->name : 'Perusahaan');
+        $eoName = $eo?->eoProfile?->eo_name ?: ($eo !== null ? $eo->name : 'Event Organizer');
+
+        $sender = (int) $offer->from_user_id === (int) $tracking->company_user_id ? $company : $eo;
+        $rejectorName = $rejector->isCompany() ? $companyName : $eoName;
+
+        if ($sender === null) {
+            return;
+        }
+
+        $sender->notify(new OfferActivityNotification(
+            kind: 'offer_rejected',
+            proposalId: (int) $proposal->idProposal,
+            proposalTitle: (string) $proposal->title,
+            partyName: $rejectorName,
+            title: 'Penawaran ditolak',
+            message: "{$rejectorName} menolak penawaran untuk proposal \"{$proposal->title}\".",
+            url: route('offers.index'),
+            offerId: (int) $offer->idOffer,
+        ));
+    }
+
+    private function notifyOfferCountered(Offer $counterOffer, TrackingPipeline $tracking, Proposal $proposal, User $sender): void
+    {
+        $tracking->loadMissing(['company.companyProfile', 'proposal.user.eoProfile']);
+        $company = $tracking->company;
+        $eo = $proposal->user;
+
+        $companyName = $company?->companyProfile?->companyName ?: ($company !== null ? $company->name : 'Perusahaan');
+        $eoName = $eo?->eoProfile?->eo_name ?: ($eo !== null ? $eo->name : 'Event Organizer');
+
+        $senderIsCompany = (int) $sender->id === (int) $tracking->company_user_id;
+        $recipient = $senderIsCompany ? $eo : $company;
+        $senderName = $senderIsCompany ? $companyName : $eoName;
+
+        if ($recipient === null) {
+            return;
+        }
+
+        $recipient->notify(new OfferActivityNotification(
+            kind: 'offer_countered',
+            proposalId: (int) $proposal->idProposal,
+            proposalTitle: (string) $proposal->title,
+            partyName: $senderName,
+            title: 'Penawaran balik masuk',
+            message: "{$senderName} mengirim penawaran balik untuk proposal \"{$proposal->title}\".",
+            url: route('offers.index'),
+            offerId: (int) $counterOffer->idOffer,
+        ));
     }
 
     private function success(string $message): RedirectResponse

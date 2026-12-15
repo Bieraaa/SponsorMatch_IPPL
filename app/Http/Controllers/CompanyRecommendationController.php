@@ -11,6 +11,7 @@ use App\Models\SponsorMatch;
 use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Notifications\OfferActivityNotification;
 use App\Services\CompanyMatchingService;
 use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
@@ -373,6 +374,32 @@ class CompanyRecommendationController extends Controller
 
             return $tracking;
         });
+
+        $proposal->loadMissing('user.eoProfile');
+        $company->loadMissing('companyProfile');
+        $companyName = $company->companyProfile?->companyName ?: $company->name;
+        $eo = $proposal->user;
+        $eoName = $eo?->eoProfile?->eo_name ?: ($eo !== null ? $eo->name : 'Event Organizer');
+
+        $eo?->notify(new OfferActivityNotification(
+            kind: 'offer_accepted',
+            proposalId: (int) $proposal->idProposal,
+            proposalTitle: (string) $proposal->title,
+            partyName: $companyName,
+            title: 'Dukungan sponsor disetujui',
+            message: "{$companyName} mengonfirmasi dukungan untuk proposal \"{$proposal->title}\".",
+            url: route('offers.index'),
+        ));
+
+        $company->notify(new OfferActivityNotification(
+            kind: 'offer_accepted',
+            proposalId: (int) $proposal->idProposal,
+            proposalTitle: (string) $proposal->title,
+            partyName: $eoName,
+            title: 'Konfirmasi dukungan tercatat',
+            message: "Anda mengonfirmasi dukungan untuk proposal \"{$proposal->title}\" dari {$eoName}.",
+            url: route('sponsor.proposals.show', $tracking),
+        ));
 
         Inertia::flash('toast', [
             'type' => 'success',

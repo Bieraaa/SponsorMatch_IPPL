@@ -7,10 +7,21 @@ use App\Models\FollowUpMute;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Notifications\AutoFollowUpNotification;
+use Illuminate\Support\Facades\DB;
 
 /**
  * Pengiriman follow-up otomatis (KF-8.4) dari EO Premium ke perusahaan
  * mitra yang pernah menyelesaikan kerja sama (`trackingpipeline.stage = 'done'`).
+ *
+ * Pemisahan log manual vs otomatis:
+ *  - `follow_up_logs`: khusus follow-up MANUAL oleh EO pada proposal aktif
+ *    (`sent`/`viewed`), dibatasi cooldown 24 jam bergulir di `ProposalService`.
+ *  - `auto_followup_logs`: khusus follow-up OTOMATIS ke mitra kolaborasi selesai
+ *    (`stage = 'done'`), dibatasi interval `subscription.auto_followup.interval_days`
+ *    (default 30 hari, jauh lebih longgar dari 24 jam) dan dicek dalam transaksi
+ *    dengan `lockForUpdate()`.
+ *  - Karena keduanya beroperasi pada tahap siklus hidup yang berbeda (`sent`/`viewed`
+ *    vs `done`) dan tabel log terpisah, keduanya tidak saling menimpa.
  *
  * Aturan:
  *  - Hanya EO yang sedang Premium (dicek melalui SubscriptionService).
@@ -100,24 +111,37 @@ class AutoFollowUpService
                 continue;
             }
 
-            $sentRecently = AutoFollowUpLog::query()
-                ->where('eo_user_id', $eo->id)
-                ->where('company_user_id', $company->id)
-                ->where('sent_at', '>', $cutoff)
-                ->exists();
+            $created = DB::transaction(function () use ($tracking, $eo, $company, $cutoff, $now): bool {
+                TrackingPipeline::query()
+                    ->whereKey($tracking->idTracking)
+                    ->lockForUpdate()
+                    ->first();
 
-            if ($sentRecently) {
+                $sentRecently = AutoFollowUpLog::query()
+                    ->where('eo_user_id', $eo->id)
+                    ->where('company_user_id', $company->id)
+                    ->where('sent_at', '>', $cutoff)
+                    ->exists();
+
+                if ($sentRecently) {
+                    return false;
+                }
+
+                AutoFollowUpLog::create([
+                    'eo_user_id' => $eo->id,
+                    'company_user_id' => $company->id,
+                    'tracking_id' => $tracking->idTracking,
+                    'sent_at' => $now,
+                ]);
+
+                return true;
+            });
+
+            if (! $created) {
                 $stats['skipped_recent']++;
 
                 continue;
             }
-
-            AutoFollowUpLog::create([
-                'eo_user_id' => $eo->id,
-                'company_user_id' => $company->id,
-                'tracking_id' => $tracking->idTracking,
-                'sent_at' => $now,
-            ]);
 
             $eoName = $eo->eoProfile?->eo_name ?: $eo->name;
 

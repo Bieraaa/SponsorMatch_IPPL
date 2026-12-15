@@ -1,19 +1,37 @@
 <script setup lang="ts">
-import { useReveal } from '@/composables/useReveal';
 import { Link } from '@inertiajs/vue3';
+import { computed } from 'vue';
+import { useReveal } from '@/composables/useReveal';
+
+export type LandingPricingConfig = {
+    extraction_multiplier: number;
+    premium_recommendations: number;
+};
 
 /**
  * Seksi "Langganan" (#langganan).
  *
  * Manfaat mengikuti sumber tunggal aplikasi:
- *   - config/subscription.php → harga, masa aktif, dan kuota Gratis.
+ *   - config/subscription.php & config/extraction.php → angka batas & masa aktif.
  *   - BillingController::premiumFeatures() → daftar manfaat per peran.
  *
  * Harga tidak ditulis ulang di sini supaya tidak menyimpang dari config.
- * Tampilan: dua kartu berdampingan di desktop, bertumpuk di mobile.
- * Kartu kiri gradien abu (EO), kartu kanan gradien merah (Sponsor).
+ * Tampilan: dua kartu berdampingan dengan tinggi sejajar di desktop,
+ * bertumpuk di mobile.
  */
-const plans = [
+const props = defineProps<{
+    pricingConfig?: LandingPricingConfig;
+}>();
+
+const extractionMultiplier = computed(() =>
+    Math.max(1, props.pricingConfig?.extraction_multiplier ?? 3),
+);
+
+const premiumRecommendations = computed(() =>
+    Math.max(1, props.pricingConfig?.premium_recommendations ?? 24),
+);
+
+const plans = computed(() => [
     {
         name: 'Premium EO',
         audience: 'Untuk Event Organizer',
@@ -23,11 +41,11 @@ const plans = [
         benefits: [
             'Semua fitur Reguler',
             'Unggah proposal tanpa batas mingguan',
-            'Cakupan rekomendasi sponsor lebih luas & filter tersimpan',
+            `Cakupan rekomendasi sponsor lebih luas (hingga ${premiumRecommendations.value} kandidat) & filter tersimpan`,
             'Daftar perusahaan dan notifikasi saat proposal dibuka',
             'Negosiasi balik (counter offer)',
-            'Follow-up otomatis berkala ke mitra kolaborasi selesai',
-            'Batas ekstraksi PDF lebih longgar',
+            'Follow-up otomatis terjadwal ke mitra kolaborasi selesai (aktif saat penjadwalan server berjalan)',
+            `Batas ekstraksi PDF lebih longgar (${extractionMultiplier.value}x batas Reguler)`,
             'Badge Premium pada profil publik',
         ],
     },
@@ -40,14 +58,14 @@ const plans = [
         benefits: [
             'Semua fitur Reguler',
             'Penawaran dan campaign tanpa batas mingguan',
-            'Cakupan rekomendasi event lebih luas & filter tersimpan',
+            `Cakupan rekomendasi event lebih luas (hingga ${premiumRecommendations.value} kandidat) & filter tersimpan`,
             'Insight EO pembuka campaign dan pengirim proposal',
             'Notifikasi proaktif match proposal baru',
-            'Batas ekstraksi PDF lebih longgar',
+            `Batas ekstraksi PDF lebih longgar (${extractionMultiplier.value}x batas Reguler)`,
             'Badge Premium pada profil publik',
         ],
     },
-];
+]);
 
 // Animasi reveal: aktif saat masuk viewport, reset saat keluar (animasi berulang).
 const { el: sectionEl, revealed } = useReveal(0.25);
@@ -87,16 +105,16 @@ const { el: sectionEl, revealed } = useReveal(0.25);
             </div>
 
             <!--
-                Baris kartu: lg:flex-row agar di layar 768–1023px kartu
-                menumpuk dulu, berdampingan di ≥1024px.
+                Grid 2 kolom sejajar di ≥1024px dengan items-stretch + flex-col h-full
+                agar tinggi kedua kartu selalu sama meski jumlah poin berbeda.
             -->
             <div
-                class="mt-9 flex flex-col items-center gap-8 lg:flex-row lg:justify-center lg:gap-14"
+                class="mx-auto mt-9 grid max-w-[900px] grid-cols-1 gap-8 lg:grid-cols-2 lg:items-stretch lg:gap-12"
             >
                 <div
                     v-for="(plan, index) in plans"
                     :key="plan.name"
-                    class="w-full max-w-[420px] rounded-3xl border border-sm-amber shadow-[0_4px_12px_rgba(0,0,0,0.3)] transition-all duration-500 ease-out"
+                    class="mx-auto flex h-full w-full max-w-[420px] flex-col rounded-3xl border border-sm-amber shadow-[0_4px_12px_rgba(0,0,0,0.3)] transition-all duration-500 ease-out lg:max-w-none"
                     :class="
                         revealed
                             ? 'translate-y-0 opacity-100'
@@ -124,7 +142,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                     ></div>
 
                     <!-- Manfaat premium sesuai fitur yang benar-benar tersedia -->
-                    <ul class="mt-6 space-y-4 pr-5 pl-5">
+                    <ul class="mt-6 flex-1 space-y-4 pr-5 pl-5">
                         <li
                             v-for="benefit in plan.benefits"
                             :key="benefit"

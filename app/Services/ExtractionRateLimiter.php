@@ -52,8 +52,7 @@ class ExtractionRateLimiter
         if ($user !== null) {
             $decay = max(1, (int) config('extraction.rate_limit.per_user_decay_seconds', 3600));
             $limit = $this->perUserLimit($user);
-            $window = intdiv(now()->timestamp, $decay);
-            $userKey = 'ai-extraction:user:'.$user->id.':'.$window;
+            $userKey = $this->userKey($user, $decay);
 
             Cache::add($userKey, 0, $decay);
 
@@ -65,6 +64,37 @@ class ExtractionRateLimiter
         }
 
         Cache::increment($globalKey);
+    }
+
+    /**
+     * Kembalikan 1 kuota bila percobaan gagal karena keterbatasan waktu
+     * (`WAKTU_TIDAK_CUKUP` / `TIMEOUT`) agar kuota pengguna tidak terbuang.
+     */
+    public function release(?User $user): void
+    {
+        $globalKey = $this->globalKey();
+        $globalCurrent = (int) Cache::get($globalKey, 0);
+
+        if ($globalCurrent > 0) {
+            Cache::decrement($globalKey);
+        }
+
+        if ($user !== null) {
+            $decay = max(1, (int) config('extraction.rate_limit.per_user_decay_seconds', 3600));
+            $userKey = $this->userKey($user, $decay);
+            $userCurrent = (int) Cache::get($userKey, 0);
+
+            if ($userCurrent > 0) {
+                Cache::decrement($userKey);
+            }
+        }
+    }
+
+    private function userKey(User $user, int $decay): string
+    {
+        $window = intdiv(now()->timestamp, $decay);
+
+        return 'ai-extraction:user:'.$user->id.':'.$window;
     }
 
     private function globalKey(): string

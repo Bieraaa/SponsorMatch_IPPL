@@ -8,6 +8,7 @@ use App\Models\Proposal;
 use App\Models\SupportConfirmation;
 use App\Models\TrackingPipeline;
 use App\Models\User;
+use App\Notifications\OfferActivityNotification;
 use App\Services\FeatureGate;
 use App\Services\InteractionGuard;
 use App\Services\OfferEventService;
@@ -212,7 +213,7 @@ class ProposalController extends Controller
             'detail.required_if' => 'Isi nama barang atau bentuk jasa bantuan.',
         ]);
 
-        DB::transaction(function () use ($tracking, $proposal, $user, $validated) {
+        $createdOffer = DB::transaction(function () use ($tracking, $proposal, $user, $validated): Offer {
             $lockedUser = User::query()
                 ->whereKey($user->id)
                 ->lockForUpdate()
@@ -240,7 +241,24 @@ class ProposalController extends Controller
             if (in_array($tracking->stage, ['sent', 'viewed'], true)) {
                 $tracking->update(['stage' => 'negotiating']);
             }
+
+            return $offer;
         });
+
+        $proposal->loadMissing('user');
+        $user->loadMissing('companyProfile');
+        $companyName = $user->companyProfile?->companyName ?: $user->name;
+
+        $proposal->user?->notify(new OfferActivityNotification(
+            kind: 'offer_received',
+            proposalId: (int) $proposal->idProposal,
+            proposalTitle: (string) $proposal->title,
+            partyName: $companyName,
+            title: 'Penawaran baru masuk',
+            message: "{$companyName} mengirim penawaran untuk proposal \"{$proposal->title}\".",
+            url: route('offers.index'),
+            offerId: (int) $createdOffer->idOffer,
+        ));
 
         return $this->success('Penawaran berhasil dikirim ke EO.');
     }
@@ -295,6 +313,47 @@ class ProposalController extends Controller
                 }
             }
         });
+
+        $tracking->loadMissing(['proposal.user.eoProfile', 'company.companyProfile']);
+        $proposal = $tracking->proposal;
+
+        if ($proposal !== null) {
+            $companyName = $user->companyProfile?->companyName ?: $user->name;
+            $eo = $proposal->user;
+            $eoName = $eo?->eoProfile?->eo_name ?: ($eo !== null ? $eo->name : 'Event Organizer');
+
+            if ($accepted) {
+                $eo?->notify(new OfferActivityNotification(
+                    kind: 'offer_accepted',
+                    proposalId: (int) $proposal->idProposal,
+                    proposalTitle: (string) $proposal->title,
+                    partyName: $companyName,
+                    title: 'Proposal disetujui',
+                    message: "{$companyName} menyetujui proposal \"{$proposal->title}\".",
+                    url: route('offers.index'),
+                ));
+
+                $user->notify(new OfferActivityNotification(
+                    kind: 'offer_accepted',
+                    proposalId: (int) $proposal->idProposal,
+                    proposalTitle: (string) $proposal->title,
+                    partyName: $eoName,
+                    title: 'Proposal disetujui',
+                    message: "Anda menyetujui proposal \"{$proposal->title}\" dari {$eoName}.",
+                    url: route('offers.index'),
+                ));
+            } else {
+                $eo?->notify(new OfferActivityNotification(
+                    kind: 'offer_rejected',
+                    proposalId: (int) $proposal->idProposal,
+                    proposalTitle: (string) $proposal->title,
+                    partyName: $companyName,
+                    title: 'Proposal ditolak',
+                    message: "{$companyName} menolak proposal \"{$proposal->title}\".",
+                    url: route('proposals.index', ['selected' => $proposal->idProposal]),
+                ));
+            }
+        }
 
         return $this->success($accepted ? 'Proposal disetujui. Kolaborasi siap dijalankan.' : 'Proposal ditolak.');
     }

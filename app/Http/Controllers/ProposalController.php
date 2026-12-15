@@ -212,6 +212,8 @@ class ProposalController extends Controller
                 'RATE_LIMIT_GLOBAL' => 'Kuota ekstraksi Gemini harian habis. Silakan isi form manual atau coba lagi besok.',
                 'FILE_TOO_LARGE' => 'Ukuran dokumen melebihi batas ekstraksi. Silakan isi form manual.',
                 'TOO_MANY_PAGES' => 'Jumlah halaman dokumen melebihi batas ekstraksi. Silakan isi form manual.',
+                'WAKTU_TIDAK_CUKUP' => 'Waktu proses tidak cukup untuk mengekstrak dokumen ini. PDF pindaian butuh waktu lebih lama; unggah PDF berbasis teks atau isi form secara manual.',
+                'TIMEOUT' => 'Koneksi ke layanan ekstraksi melebihi batas waktu. Unggah PDF berbasis teks atau isi form secara manual.',
                 default => 'Ekstraksi Gemini gagal. Silakan isi form secara manual.',
             };
 
@@ -240,9 +242,13 @@ class ProposalController extends Controller
         }
 
         if ($result['fields'] === []) {
+            $isTimeLimited = ($result['ai_error'] ?? null) === 'WAKTU_TIDAK_CUKUP';
+
             return response()->json([
-                'code' => 'NO_FIELDS_FOUND',
-                'message' => 'Tidak ada isian yang dikenali dari PDF ini. Kamu bisa mengisi form secara manual.',
+                'code' => $isTimeLimited ? 'WAKTU_TIDAK_CUKUP' : 'NO_FIELDS_FOUND',
+                'message' => $isTimeLimited
+                    ? 'Waktu proses tidak cukup untuk mengekstrak dokumen ini. PDF pindaian butuh waktu lebih lama; unggah PDF berbasis teks atau isi form secara manual.'
+                    : 'Tidak ada isian yang dikenali dari PDF ini. Kamu bisa mengisi form secara manual.',
                 'read_sections' => $result['read_sections'],
                 'skipped_sections' => $result['skipped_sections'],
                 'allow_scanned_upload' => (bool) config('extraction.allow_scanned_upload', false),
@@ -575,6 +581,11 @@ class ProposalController extends Controller
 
     /**
      * Catat follow-up baru terhadap sponsor (tabel `follow_up_logs`).
+     *
+     * Aturan batas 1x per 24 jam bergulir (sejak pengiriman atau follow-up
+     * terakhir) serta larangan follow-up pada proposal yang sudah berakhir/selesai
+     * ditegakkan di SERVER di dalam transaksi dengan `lockForUpdate()` untuk
+     * mencegah race condition dari dua permintaan bersamaan.
      */
     public function followUp(Request $request, TrackingPipeline $tracking): RedirectResponse
     {
@@ -584,11 +595,49 @@ class ProposalController extends Controller
             abort(403, 'Anda tidak berhak melakukan follow-up pada proposal ini.');
         }
 
-        $tracking->followUps()->create([]);
+        $result = DB::transaction(function () use ($tracking): array {
+            $locked = TrackingPipeline::query()
+                ->whereKey($tracking->idTracking)
+                ->lockForUpdate()
+                ->with(['proposal', 'company.companyProfile', 'followUps'])
+                ->firstOrFail();
+
+            $blockedReason = $this->proposals->manualFollowUpBlockedReason($locked);
+            $company = $locked->company;
+            $companyName = $company?->companyProfile?->companyName
+                ?: ($company !== null ? $company->name : 'sponsor');
+
+            if ($blockedReason !== null) {
+                return [
+                    'ok' => false,
+                    'message' => $blockedReason,
+                    'companyName' => $companyName,
+                ];
+            }
+
+            $locked->followUps()->create([]);
+
+            return [
+                'ok' => true,
+                'message' => null,
+                'companyName' => $companyName,
+            ];
+        });
+
+        if (! $result['ok']) {
+            $message = (string) $result['message'];
+
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => $message,
+            ]);
+
+            return back()->withErrors(['follow_up' => $message]);
+        }
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => 'Follow-up berhasil dicatat untuk '.($tracking->company?->name ?? 'sponsor').'.',
+            'message' => 'Follow-up berhasil dicatat untuk '.$result['companyName'].'.',
         ]);
 
         return back();

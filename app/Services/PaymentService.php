@@ -120,13 +120,24 @@ class PaymentService
                 ],
             ]);
         } catch (MidtransRequestException $exception) {
+            Log::warning('Pembuatan transaksi Midtrans gagal.', [
+                'payment_id' => $payment->id,
+                'order_id' => $payment->external_id,
+                'error_code' => $exception->verificationErrorCode(),
+                'http_status' => (int) $exception->getCode(),
+            ]);
+
             $payment->update([
                 'status' => 'failed',
-                'payload' => ['error' => 'transaction_creation_failed', 'message' => $exception->getMessage()],
+                'payload' => [
+                    'error' => 'transaction_creation_failed',
+                    'code' => $exception->verificationErrorCode(),
+                    'message' => Str::limit($exception->getMessage(), 300),
+                ],
             ]);
 
             throw ValidationException::withMessages([
-                'billing' => $exception->getMessage(),
+                'billing' => 'Transaksi pembayaran belum dapat dibuat saat ini. Coba lagi sebentar lagi atau hubungi admin.',
             ]);
         }
 

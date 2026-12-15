@@ -4,8 +4,14 @@ import Faq from '@/components/landing/Faq.vue';
 import Footer from '@/components/landing/Footer.vue';
 import Hero from '@/components/landing/Hero.vue';
 import Navbar from '@/components/landing/Navbar.vue';
-import Pricing from '@/components/landing/Pricing.vue';
+import Pricing, {
+    type LandingPricingConfig,
+} from '@/components/landing/Pricing.vue';
 import WhyUs from '@/components/landing/WhyUs.vue';
+
+defineProps<{
+    pricingConfig?: LandingPricingConfig;
+}>();
 </script>
 
 <template>
@@ -24,7 +30,7 @@ import WhyUs from '@/components/landing/WhyUs.vue';
         <main>
             <Hero />
             <WhyUs />
-            <Pricing />
+            <Pricing :pricing-config="pricingConfig" />
             <Faq />
         </main>
         <Footer />

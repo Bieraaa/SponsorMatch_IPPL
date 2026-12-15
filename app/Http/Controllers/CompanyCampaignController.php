@@ -66,6 +66,55 @@ class CompanyCampaignController extends Controller
         ))->values();
 
         $banner = config('sponsormatch.campaign_banner');
+        $stats = Campaign::summarizeStats($campaigns, (int) $counts->sum());
+
+        $statCards = [
+            [
+                'key' => 'total',
+                'label' => 'Total Campaign',
+                'value' => $stats['total'],
+                'icon' => 'list',
+                'tone' => 'blue',
+                'hint' => 'Seluruh campaign yang dibuat',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+            [
+                'key' => 'active',
+                'label' => 'Campaign Aktif',
+                'value' => $stats['active'],
+                'icon' => 'megaphone',
+                'tone' => 'emerald',
+                'hint' => 'Tayang sebagai peluang sponsor',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+            [
+                'key' => 'inactive',
+                'label' => 'Draft / Nonaktif',
+                'value' => $stats['inactive'],
+                'icon' => 'file',
+                'tone' => 'amber',
+                'hint' => 'Termasuk draft dan campaign yang dijeda',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+            [
+                'key' => 'ended',
+                'label' => 'Campaign Selesai',
+                'value' => $stats['ended'],
+                'icon' => 'flag',
+                'tone' => 'slate',
+                'hint' => 'Periode berakhir atau sudah ditutup',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+            [
+                'key' => 'proposals',
+                'label' => 'Proposal Masuk',
+                'value' => $stats['proposals'],
+                'icon' => 'inbox',
+                'tone' => 'indigo',
+                'hint' => 'Proposal yang masuk ke campaign kamu',
+                'windowLabel' => 'Total keseluruhan',
+            ],
+        ];
 
         return Inertia::render('company/campaigns/Index', [
             'campaigns' => $mapped,
@@ -89,16 +138,8 @@ class CompanyCampaignController extends Controller
                     'description' => $kategori->deskripsiKategori,
                 ])
                 ->values(),
-            'stats' => [
-                'total' => $mapped->count(),
-                'active' => $mapped->where('effective_status', 'active')->count(),
-                'draft' => $mapped->where('effective_status', 'draft')->count(),
-                'paused' => $mapped->where('effective_status', 'paused')->count(),
-                'ended' => $mapped->where('effective_status', 'ended')->count(),
-                // Kompatibilitas dengan UI lama.
-                'closed' => $mapped->where('effective_status', 'ended')->count(),
-                'proposals' => (int) $counts->sum(),
-            ],
+            'stats' => $stats,
+            'statCards' => $statCards,
             'bannerConfig' => [
                 'max_kb' => $banner['max_kb'],
                 'extensions' => $banner['extensions'],
@@ -165,6 +206,8 @@ class CompanyCampaignController extends Controller
                 'RATE_LIMIT_GLOBAL' => 'Kuota ekstraksi Gemini harian habis. Silakan isi form manual atau coba lagi besok.',
                 'FILE_TOO_LARGE' => 'Ukuran dokumen melebihi batas ekstraksi. Silakan isi form manual.',
                 'TOO_MANY_PAGES' => 'Jumlah halaman dokumen melebihi batas ekstraksi. Silakan isi form manual.',
+                'WAKTU_TIDAK_CUKUP' => 'Waktu proses tidak cukup untuk mengekstrak dokumen ini. PDF pindaian butuh waktu lebih lama; unggah PDF berbasis teks atau isi form secara manual.',
+                'TIMEOUT' => 'Koneksi ke layanan ekstraksi melebihi batas waktu. Unggah PDF berbasis teks atau isi form secara manual.',
                 default => 'Ekstraksi Gemini gagal. Silakan isi form campaign secara manual.',
             };
 
@@ -192,9 +235,13 @@ class CompanyCampaignController extends Controller
         }
 
         if ($result['fields'] === []) {
+            $isTimeLimited = ($result['ai_error'] ?? null) === 'WAKTU_TIDAK_CUKUP';
+
             return response()->json([
-                'code' => 'NO_FIELDS_FOUND',
-                'message' => 'Tidak ada informasi campaign yang dikenali dari PDF ini. Kamu bisa mengisi form secara manual.',
+                'code' => $isTimeLimited ? 'WAKTU_TIDAK_CUKUP' : 'NO_FIELDS_FOUND',
+                'message' => $isTimeLimited
+                    ? 'Waktu proses tidak cukup untuk mengekstrak dokumen ini. PDF pindaian butuh waktu lebih lama; unggah PDF berbasis teks atau isi form secara manual.'
+                    : 'Tidak ada informasi campaign yang dikenali dari PDF ini. Kamu bisa mengisi form secara manual.',
                 'read_sections' => $result['read_sections'],
                 'skipped_sections' => $result['skipped_sections'],
                 'allow_scanned_upload' => (bool) config('extraction.allow_scanned_upload', false),
@@ -253,7 +300,9 @@ class CompanyCampaignController extends Controller
 
         Inertia::flash('toast', [
             'type' => 'success',
-            'message' => 'Campaign berhasil dibuat.',
+            'message' => $status === Campaign::STATUS_DRAFT
+                ? 'Campaign berhasil disimpan sebagai draft. Aktifkan dari kartu campaign saat siap ditayangkan.'
+                : 'Campaign berhasil dibuat.',
         ]);
 
         return to_route('company.campaigns.index');

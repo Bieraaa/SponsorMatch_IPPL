@@ -2,13 +2,9 @@
 
 namespace App\Providers;
 
-use App\Listeners\RecordFailedLogin;
-use App\Listeners\RecordSuccessfulLogin;
 use App\Listeners\SendOtpOnRegistration;
 use App\Services\SubscriptionService;
 use Carbon\CarbonImmutable;
-use Illuminate\Auth\Events\Failed;
-use Illuminate\Auth\Events\Login;
 use Illuminate\Auth\Events\Registered;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -38,18 +34,16 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Daftarkan pendengar event autentikasi (Blok A — keamanan).
+     * Konfigurasi pendengar event autentikasi (Blok A — keamanan).
      *
-     * Laravel 11+ tidak lagi punya EventServiceProvider bawaan, jadi
-     * pemetaan event → listener dilakukan di sini:
-     *   - Login  berhasil → isi last_login_at + catat ke loginattemp
-     *   - Failed          → catat percobaan login gagal ke loginattemp
+     * Catatan Laravel 11+: listener di `app/Listeners` (termasuk
+     * `RecordSuccessfulLogin` untuk `Login` dan `RecordFailedLogin` untuk
+     * `Failed`) sudah otomatis ditemukan lewat event auto-discovery.
+     * Jangan mendaftarkannya lagi secara manual dengan `Event::listen()`
+     * karena akan menggandakan eksekusi dan menulis dua baris `loginattemp`.
      */
     protected function configureEventListeners(): void
     {
-        Event::listen(Login::class, RecordSuccessfulLogin::class);
-        Event::listen(Failed::class, RecordFailedLogin::class);
-
         // ---------------------------------------------------------------
         // PENDAFTARAN → KIRIM KODE OTP (bukan link verifikasi email).
         //

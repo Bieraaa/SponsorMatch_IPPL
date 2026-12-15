@@ -192,6 +192,50 @@ class CampaignExtensionTest extends TestCase
         $this->assertStringEndsWith('.pdf', (string) $campaign->briefDocumentName());
     }
 
+    public function test_creating_campaign_without_status_defaults_to_draft_and_edit_preserves_existing_status(): void
+    {
+        $company = User::factory()->company()->create();
+
+        // Buat campaign tanpa mengirim `status` (sesuai form UI baru) -> tersimpan sebagai draft.
+        $this->actingAs($company)
+            ->post(route('company.campaigns.store'), $this->payload([
+                'title' => 'Campaign Tanpa Status',
+                'objectives' => ['brand_awareness'],
+                'event_categories' => ['teknologi'],
+            ]))
+            ->assertRedirect(route('company.campaigns.index'));
+
+        $campaign = Campaign::query()->where('title', 'Campaign Tanpa Status')->firstOrFail();
+        $this->assertSame(Campaign::STATUS_DRAFT, $campaign->status);
+
+        // Aktifkan dari kartu campaign, lalu edit isian tanpa mengirim `status` -> status tetap active.
+        $campaign->status = Campaign::STATUS_ACTIVE;
+        $campaign->save();
+
+        $this->actingAs($company)
+            ->patch(route('company.campaigns.update', $campaign), [
+                'title' => 'Campaign Aktif Diperbarui',
+                'description' => 'Deskripsi baru yang lebih lengkap.',
+            ])
+            ->assertRedirect(route('company.campaigns.index'));
+
+        $campaign->refresh();
+        $this->assertSame('Campaign Aktif Diperbarui', $campaign->title);
+        $this->assertSame(Campaign::STATUS_ACTIVE, $campaign->status);
+
+        // Sama untuk campaign dijeda: edit tanpa `status` tidak menimpa status paused.
+        $campaign->status = Campaign::STATUS_PAUSED;
+        $campaign->save();
+
+        $this->actingAs($company)
+            ->patch(route('company.campaigns.update', $campaign), [
+                'description' => 'Deskripsi saat dijeda.',
+            ])
+            ->assertRedirect(route('company.campaigns.index'));
+
+        $this->assertSame(Campaign::STATUS_PAUSED, $campaign->fresh()->status);
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>

@@ -1,20 +1,14 @@
 <script setup lang="ts">
 import { Head, Link, router } from '@inertiajs/vue3';
-import {
-    ClipboardList,
-    Crown,
-    Eye,
-    FileText,
-    Lock,
-    Megaphone,
-    Plus,
-    Send,
-} from '@lucide/vue';
+import { Crown, Eye, Lock, Megaphone, Plus } from '@lucide/vue';
 import { computed, onMounted, ref } from 'vue';
 import { toast } from 'vue-sonner';
 import CampaignCard from '@/components/company/CampaignCard.vue';
 import CampaignEmptyState from '@/components/company/CampaignEmptyState.vue';
 import CampaignFormModal from '@/components/company/CampaignFormModal.vue';
+import StatSummaryCards, {
+    type StatSummaryCardItem,
+} from '@/components/layout/StatSummaryCards.vue';
 import { formatTokenReset, type TokenUsage } from '@/lib/subscription';
 import { destroy, status as updateStatus } from '@/routes/company/campaigns';
 import type {
@@ -88,6 +82,7 @@ const props = defineProps<{
     objectiveOptions: CampaignObjectiveOption[];
     taxonomyOptions: CampaignTaxonomyOption[];
     stats: CampaignStats;
+    statCards?: StatSummaryCardItem[];
     bannerConfig: UploadConfig;
     pdfMaxKb: number;
     usage?: TokenUsage;
@@ -120,48 +115,58 @@ const activeCount = computed(
     () => props.campaigns.filter((campaign) => campaign.is_active).length,
 );
 
-const statCards = computed(() => [
-    {
-        key: 'total',
-        label: 'Total campaign',
-        value: props.stats.total,
-        icon: ClipboardList,
-        circle: 'bg-sm-navy',
-        hint: 'Seluruh campaign yang pernah dibuat',
-    },
-    {
-        key: 'active',
-        label: 'Campaign aktif',
-        value: props.stats.active,
-        icon: Megaphone,
-        circle: 'bg-[#46B450]',
-        hint: 'Tayang sebagai peluang sponsor',
-    },
-    {
-        key: 'draft',
-        label: 'Draft / nonaktif',
-        value: props.stats.draft,
-        icon: FileText,
-        circle: 'bg-[#F3B300]',
-        hint: 'Belum ditayangkan ke Event Organizer',
-    },
-    {
-        key: 'paused',
-        label: 'Campaign dijeda',
-        value: props.stats.paused,
-        icon: FileText,
-        circle: 'bg-[#8B7BB8]',
-        hint: 'Ditunda sementara, bisa diaktifkan lagi',
-    },
-    {
-        key: 'proposals',
-        label: 'Proposal masuk',
-        value: props.stats.proposals,
-        icon: Send,
-        circle: 'bg-[#5B7DBE]',
-        hint: 'Proposal yang masuk ke campaign kamu',
-    },
-]);
+const statCards = computed<StatSummaryCardItem[]>(
+    () =>
+        props.statCards ?? [
+            {
+                key: 'total',
+                label: 'Total Campaign',
+                value: props.stats.total,
+                icon: 'list',
+                tone: 'blue',
+                hint: 'Seluruh campaign yang dibuat',
+                windowLabel: 'Total keseluruhan',
+            },
+            {
+                key: 'active',
+                label: 'Campaign Aktif',
+                value: props.stats.active,
+                icon: 'megaphone',
+                tone: 'emerald',
+                hint: 'Tayang sebagai peluang sponsor',
+                windowLabel: 'Total keseluruhan',
+            },
+            {
+                key: 'inactive',
+                label: 'Draft / Nonaktif',
+                value:
+                    props.stats.inactive ??
+                    props.stats.draft + props.stats.paused,
+                icon: 'file',
+                tone: 'amber',
+                hint: 'Termasuk draft dan campaign yang dijeda',
+                windowLabel: 'Total keseluruhan',
+            },
+            {
+                key: 'ended',
+                label: 'Campaign Selesai',
+                value: props.stats.ended,
+                icon: 'flag',
+                tone: 'slate',
+                hint: 'Periode berakhir atau sudah ditutup',
+                windowLabel: 'Total keseluruhan',
+            },
+            {
+                key: 'proposals',
+                label: 'Proposal Masuk',
+                value: props.stats.proposals,
+                icon: 'inbox',
+                tone: 'indigo',
+                hint: 'Proposal yang masuk ke campaign kamu',
+                windowLabel: 'Total keseluruhan',
+            },
+        ],
+);
 
 function openCreate(): void {
     editing.value = null;
@@ -287,34 +292,11 @@ onMounted(() => {
             </div>
 
             <!-- Ringkasan -->
-            <div class="mt-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
-                <article
-                    v-for="card in statCards"
-                    :key="card.key"
-                    class="flex h-full min-h-[116px] items-start gap-3 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm"
-                >
-                    <span
-                        class="flex h-12 w-12 shrink-0 items-center justify-center rounded-full text-white"
-                        :class="card.circle"
-                    >
-                        <component :is="card.icon" class="h-6 w-6" />
-                    </span>
-                    <div class="min-w-0 flex-1">
-                        <p class="truncate text-sm font-semibold text-sm-navy">
-                            {{ card.label }}
-                        </p>
-                        <p
-                            class="mt-0.5 text-[30px] leading-tight font-bold text-sm-navy xl:text-[32px]"
-                        >
-                            {{ card.value }}
-                        </p>
-                        <p
-                            class="mt-1 line-clamp-2 min-h-[2.4em] text-[11px] leading-snug text-sm-card/60"
-                        >
-                            {{ card.hint }}
-                        </p>
-                    </div>
-                </article>
+            <div class="mt-6">
+                <StatSummaryCards
+                    :cards="statCards"
+                    aria-label="Statistik campaign"
+                />
             </div>
 
             <!-- Catatan opsional -->

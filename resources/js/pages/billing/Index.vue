@@ -15,7 +15,9 @@ import {
     Sparkles,
     Wallet,
 } from '@lucide/vue';
-import { computed, ref } from 'vue';
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue';
+import axios from 'axios';
+import { toast } from 'vue-sonner';
 import PageHeader from '@/components/layout/PageHeader.vue';
 import PageShell from '@/components/layout/PageShell.vue';
 import {
@@ -53,6 +55,7 @@ type Invoice = {
     verification_notice?: string | null;
     can_check: boolean;
     check_url: string;
+    status_url?: string;
     check_unavailable_message?: string | null;
 };
 
@@ -63,6 +66,7 @@ const props = defineProps<{
     current_plan_ends_at?: string | null;
     plans: Plan[];
     invoices: Invoice[];
+    poll_payment_id?: number | null;
     usage?: {
         proposal_upload?: TokenUsage;
         offer_send?: TokenUsage;
@@ -74,10 +78,133 @@ const props = defineProps<{
 }>();
 
 const page = usePage();
+const pollError = ref<string | null>(null);
+const pollingActive = ref(false);
+let pollTimer: ReturnType<typeof setTimeout> | null = null;
+let pollAttempts = 0;
+const MAX_POLL_ATTEMPTS = 12;
+const POLL_INTERVAL_MS = 3000;
+
 const billingError = computed<string | null>(() => {
+    if (pollError.value) {
+        return pollError.value;
+    }
+
     const errors = page.props.errors as Record<string, string> | undefined;
 
     return errors?.billing ?? null;
+});
+
+function stopPolling(): void {
+    pollingActive.value = false;
+
+    if (pollTimer !== null) {
+        clearTimeout(pollTimer);
+        pollTimer = null;
+    }
+}
+
+async function pollPaymentStatus(statusUrl: string): Promise<void> {
+    if (!pollingActive.value || pollAttempts >= MAX_POLL_ATTEMPTS) {
+        stopPolling();
+
+        return;
+    }
+
+    pollAttempts += 1;
+
+    try {
+        const response = await axios.get<{
+            status: string;
+            status_key: string;
+            is_premium: boolean;
+            stop_polling: boolean;
+            message: string | null;
+        }>(statusUrl);
+
+        const data = response.data;
+
+        if (data.status === 'paid' || data.is_premium) {
+            stopPolling();
+            pollError.value = null;
+
+            if (data.message) {
+                toast.success(data.message);
+            }
+
+            // Muat ulang props bersama agar badge navbar dan halaman Langganan
+            // langsung berubah dari Reguler ke Premium tanpa refresh manual.
+            router.reload({
+                only: [
+                    'plan',
+                    'auth',
+                    'current_plan',
+                    'current_plan_label',
+                    'current_plan_ends_at',
+                    'invoices',
+                    'usage',
+                    'poll_payment_id',
+                ],
+            });
+
+            return;
+        }
+
+        if (data.stop_polling) {
+            stopPolling();
+
+            if (data.status_key === 'awaiting_verification' && data.message) {
+                pollError.value = data.message;
+            } else if (data.message) {
+                toast.info(data.message);
+            }
+
+            router.reload({
+                only: ['invoices', 'poll_payment_id'],
+            });
+
+            return;
+        }
+    } catch {
+        stopPolling();
+
+        return;
+    }
+
+    if (pollAttempts < MAX_POLL_ATTEMPTS) {
+        pollTimer = setTimeout(() => {
+            void pollPaymentStatus(statusUrl);
+        }, POLL_INTERVAL_MS);
+    } else {
+        stopPolling();
+    }
+}
+
+onMounted(() => {
+    if (!props.poll_payment_id) {
+        return;
+    }
+
+    const target = props.invoices.find(
+        (invoice) =>
+            invoice.id === props.poll_payment_id &&
+            invoice.status_key === 'pending' &&
+            Boolean(invoice.status_url),
+    );
+
+    if (!target?.status_url) {
+        return;
+    }
+
+    pollingActive.value = true;
+    pollAttempts = 0;
+    pollTimer = setTimeout(() => {
+        void pollPaymentStatus(target.status_url as string);
+    }, POLL_INTERVAL_MS);
+});
+
+onBeforeUnmount(() => {
+    stopPolling();
 });
 
 const currentPlanEndsLabel = computed(() =>
@@ -201,6 +328,21 @@ function choosePlan(key: 'free' | 'premium'): void {
                 </Link>
             </template>
         </PageHeader>
+
+        <div
+            v-if="pollingActive"
+            class="mt-5 flex items-center gap-2 rounded-2xl border border-blue-200 bg-blue-50/80 px-4 py-3 text-xs text-blue-900"
+            role="status"
+        >
+            <span
+                class="size-2 animate-ping rounded-full bg-blue-600"
+                aria-hidden="true"
+            ></span>
+            <span>
+                Memeriksa pembaruan status pembayaran secara otomatis. Badge
+                paket akan langsung diperbarui setelah pembayaran terkonfirmasi.
+            </span>
+        </div>
 
         <div
             v-if="billingError"

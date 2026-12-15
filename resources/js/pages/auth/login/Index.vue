@@ -77,6 +77,7 @@ const remember = ref(false);
                     class="mt-[clamp(1.25rem,3.2vh,3rem)]"
                 >
                     <!-- Input Email -->
+                    <label for="email" class="sr-only">Email</label>
                     <div
                         class="flex h-[clamp(3.25rem,6.6vh,4.3125rem)] items-center gap-4 rounded-xl border-2 border-sm-red-dark bg-white px-5"
                     >
@@ -87,13 +88,13 @@ const remember = ref(false);
                         />
                         <input
                             id="email"
-                            type="text"
+                            type="email"
                             name="email"
                             required
                             v-focus
                             :tabindex="1"
-                            autocomplete="username"
-                            placeholder="Email atau nomor telepon"
+                            autocomplete="email"
+                            placeholder="Email"
                             class="h-full w-full border-0 bg-transparent text-[clamp(0.95rem,1.7vh,1.125rem)] text-sm-card outline-none placeholder:text-sm-card/70"
                         />
                     </div>

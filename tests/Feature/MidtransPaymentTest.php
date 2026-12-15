@@ -830,12 +830,154 @@ class MidtransPaymentTest extends TestCase
         $this->assertFalse(app(SubscriptionService::class)->isPremium($eo));
         $this->assertSame(0, Subscription::query()->where('user_id', $eo->id)->count());
 
-        // Klik tombol "Periksa status pembayaran" di Billing mengembalikan error bersih (bukan 500).
+        // Klik tombol "Periksa status pembayaran" di Billing mengembalikan error bersih (bukan 500) tanpa bocor kode HTTP.
         $this->fakeStatus(['status_message' => 'Access denied.'], 403);
-        $this->actingAs($eo)
+        $response = $this->actingAs($eo)
             ->post(route('billing.payments.check', $payment))
             ->assertRedirect()
             ->assertSessionHasErrors('billing');
+
+        $billingError = (string) session('errors')->first('billing');
+        $this->assertStringNotContainsString('403', $billingError);
+        $this->assertStringNotContainsString('Access denied', $billingError);
+    }
+
+    public function test_polling_status_endpoint_returns_paid_from_db_without_status_api_and_shared_plan_is_premium(): void
+    {
+        $eo = User::factory()->create();
+        $payment = $this->createPendingPayment($eo);
+
+        // Webhook menyelesaikan pembayaran di DB.
+        $this->webhook($payment, ['transaction_status' => 'settlement'])->assertOk();
+
+        // Reset HTTP dengan preventStrayRequests: polling TIDAK boleh memanggil Status API lagi karena DB sudah paid.
+        $this->resetHttp();
+
+        $this->actingAs($eo)
+            ->getJson(route('billing.payments.status', $payment))
+            ->assertOk()
+            ->assertJson([
+                'status' => 'paid',
+                'status_key' => 'paid',
+                'is_premium' => true,
+                'plan_label' => 'Premium',
+                'stop_polling' => true,
+            ]);
+
+        Http::assertNothingSent();
+
+        $this->actingAs($eo)
+            ->get(route('billing.index'))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('plan.is_premium', true)
+                ->where('plan.label', 'Premium')
+                ->where('current_plan_label', 'Premium'),
+            );
+    }
+
+    public function test_polling_status_endpoint_rejects_other_users_idor(): void
+    {
+        $owner = User::factory()->create();
+        $stranger = User::factory()->create();
+        $payment = $this->createPendingPayment($owner);
+
+        $this->resetHttp();
+
+        $this->actingAs($stranger)
+            ->getJson(route('billing.payments.status', $payment))
+            ->assertForbidden();
+
+        Http::assertNothingSent();
+    }
+
+    public function test_polling_status_endpoint_stops_fast_on_403_with_friendly_message_and_no_leak(): void
+    {
+        $eo = User::factory()->create();
+        $payment = $this->createPendingPayment($eo);
+
+        $this->fakeStatus([
+            'status_code' => '403',
+            'status_message' => 'Access denied due to transaction status permission.',
+        ], 403);
+
+        $first = $this->actingAs($eo)
+            ->getJson(route('billing.payments.status', $payment))
+            ->assertOk()
+            ->assertJson([
+                'status' => 'pending',
+                'status_key' => 'awaiting_verification',
+                'is_premium' => false,
+                'plan_label' => 'Reguler',
+                'stop_polling' => true,
+            ]);
+
+        $message = (string) $first->json('message');
+        $this->assertNotSame('', $message);
+        $this->assertStringNotContainsString('403', $message);
+        $this->assertStringNotContainsString('Access denied', $message);
+        $this->assertFalse(app(SubscriptionService::class)->isPremium($eo));
+
+        // Panggilan kedua tidak boleh menghubungi Midtrans lagi karena sudah ditandai menunggu verifikasi.
+        $this->resetHttp();
+
+        $this->actingAs($eo)
+            ->getJson(route('billing.payments.status', $payment))
+            ->assertOk()
+            ->assertJson([
+                'status_key' => 'awaiting_verification',
+                'stop_polling' => true,
+            ]);
+
+        Http::assertNothingSent();
+    }
+
+    public function test_polling_status_endpoint_throttles_status_api_via_cache_and_stops_on_expired(): void
+    {
+        $eo = User::factory()->create();
+        $payment = $this->createPendingPayment($eo);
+
+        $this->fakeStatus([
+            'status_code' => '201',
+            'transaction_status' => 'pending',
+            'gross_amount' => $this->grossAmount($payment),
+            'currency' => 'IDR',
+        ]);
+
+        // Panggilan pertama memanggil Status API; panggilan kedua langsung setelahnya ditahan oleh cooldown cache.
+        $this->actingAs($eo)
+            ->getJson(route('billing.payments.status', $payment))
+            ->assertOk()
+            ->assertJson([
+                'status' => 'pending',
+                'stop_polling' => false,
+            ]);
+
+        $this->actingAs($eo)
+            ->getJson(route('billing.payments.status', $payment))
+            ->assertOk()
+            ->assertJson([
+                'status' => 'pending',
+                'stop_polling' => false,
+            ]);
+
+        Http::assertSentCount(1);
+
+        // Pembayaran yang sudah kedaluwarsa di DB langsung menghentikan polling tanpa memanggil Status API.
+        $expiredPayment = $this->createPendingPayment($eo);
+        $expiredPayment->update(['status' => 'expired']);
+        $this->resetHttp();
+
+        $this->actingAs($eo)
+            ->getJson(route('billing.payments.status', $expiredPayment))
+            ->assertOk()
+            ->assertJson([
+                'status' => 'expired',
+                'is_premium' => false,
+                'stop_polling' => true,
+            ]);
+
+        Http::assertNothingSent();
     }
 
     /**
@@ -845,6 +987,7 @@ class MidtransPaymentTest extends TestCase
     private function resetHttp(): void
     {
         Http::swap(new Factory);
+        Http::preventStrayRequests();
     }
 
     private function fakeSnap(): void

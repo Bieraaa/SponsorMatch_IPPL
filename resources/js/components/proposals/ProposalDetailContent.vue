@@ -600,6 +600,18 @@ function formatBytes(size: number | null): string {
             >
                 Follow Up Proposal
             </button>
+            <p
+                v-else-if="
+                    detail.actions.trackingId &&
+                    detail.actions.followUpBlockedReason &&
+                    !detail.event.ended &&
+                    detail.status !== 'approved' &&
+                    detail.status !== 'rejected'
+                "
+                class="w-full rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-[11px] leading-relaxed text-amber-900"
+            >
+                {{ detail.actions.followUpBlockedReason }}
+            </p>
             <button
                 v-if="detail.report"
                 type="button"

@@ -45,6 +45,12 @@ class OtpCodeCommand extends Command
 
     public function handle(OtpService $otpService): int
     {
+        if (! $this->laravel->environment(['local', 'testing'])) {
+            $this->error('Perintah otp:code ditolak: hanya diizinkan pada environment local atau testing.');
+
+            return self::FAILURE;
+        }
+
         $email = (string) $this->argument('email');
         $purpose = (string) $this->option('purpose');
 

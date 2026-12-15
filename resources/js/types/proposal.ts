@@ -15,7 +15,12 @@ export type ProposalStatusKey =
     | 'rejected';
 
 /** Key kartu statistik. */
-export type ProposalStatKey = 'sent' | 'approved' | 'waiting' | 'rejected';
+export type ProposalStatKey =
+    | 'sent'
+    | 'approved'
+    | 'waiting'
+    | 'rejected'
+    | 'completed';
 
 /** Satu kartu statistik. */
 export type ProposalStat = {
@@ -25,6 +30,8 @@ export type ProposalStat = {
     previous: number;
     /** Persen perubahan vs periode sebelumnya; null = tidak ada pembanding. */
     change: number | null;
+    /** Label jendela waktu periode statistik. */
+    windowLabel?: string | null;
 };
 
 /** Perusahaan tujuan pengiriman pada grafik yang difilter per proposal. */
@@ -111,6 +118,7 @@ export type ProposalRow = {
     budgetMax: number;
     trackingId: number | null;
     canFollowUp: boolean;
+    followUpBlockedReason?: string | null;
     documentAvailable: boolean;
 };
 
@@ -216,6 +224,7 @@ export type ProposalDetail = {
     actions: {
         hasReport: boolean;
         canFollowUp: boolean;
+        followUpBlockedReason?: string | null;
         canSendMore: boolean;
         /** Masih ada kolaborasi berjalan yang bisa dibuatkan laporan. */
         canSubmitReport: boolean;

@@ -166,15 +166,62 @@ class Campaign extends Model
      * Status yang DIBACA pengguna, tanpa mengubah data tersimpan.
      *
      * `close` tetap dipertahankan di database tetapi dilaporkan `ended`,
-     * begitu pula `active` yang sudah melewati `periodEnd`.
+     * begitu pula campaign non-draft (`active`/`paused`) yang sudah melewati
+     * `periodEnd`.
      */
     public function effectiveStatus(): string
     {
-        if ($this->status === self::STATUS_CLOSED || ($this->status === self::STATUS_ACTIVE && $this->hasEnded())) {
+        if (
+            $this->status === self::STATUS_CLOSED
+            || ($this->status !== self::STATUS_DRAFT && $this->hasEnded())
+        ) {
             return self::STATUS_ENDED;
         }
 
         return $this->status;
+    }
+
+    /**
+     * Ringkas angka statistik campaign perusahaan secara terpusat.
+     *
+     * Status `paused` yang belum berakhir dihitung ke `inactive` (Draft / Nonaktif)
+     * agar tidak ada campaign yang tercecer di luar kartu statistik, sementara
+     * campaign `close` atau melewati `periodEnd` dihitung ke `ended` (Campaign Selesai).
+     *
+     * @param  iterable<int, self>  $campaigns
+     * @return array<string, int>
+     */
+    public static function summarizeStats(iterable $campaigns, int $proposalCount): array
+    {
+        $total = 0;
+        $active = 0;
+        $draft = 0;
+        $paused = 0;
+        $ended = 0;
+
+        foreach ($campaigns as $campaign) {
+            $total++;
+
+            match ($campaign->effectiveStatus()) {
+                self::STATUS_ACTIVE => $active++,
+                self::STATUS_DRAFT => $draft++,
+                self::STATUS_PAUSED => $paused++,
+                self::STATUS_ENDED => $ended++,
+                default => $draft++,
+            };
+        }
+
+        return [
+            'total' => $total,
+            'active' => $active,
+            'draft' => $draft,
+            'paused' => $paused,
+            'inactive' => $draft + $paused,
+            'ended' => $ended,
+            // Kompatibilitas dengan UI/tes lama.
+            'closed' => $ended,
+            'proposals' => $proposalCount,
+        ];
     }
 
     /**
