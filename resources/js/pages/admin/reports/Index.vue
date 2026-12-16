@@ -124,16 +124,19 @@ function statusTone(status: string): string {
             </button>
         </div>
 
-        <form class="mt-4 flex flex-wrap gap-2" @submit.prevent="submitSearch">
+        <form
+            class="mt-4 flex w-full max-w-lg items-center gap-2"
+            @submit.prevent="submitSearch"
+        >
             <input
                 v-model="search"
                 type="search"
                 placeholder="Cari nama atau email pelapor/terlapor"
-                class="h-10 w-full max-w-md rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
+                class="h-10 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-3 text-sm outline-none focus:border-sm-red focus:ring-2 focus:ring-sm-red/15"
             />
             <button
                 type="submit"
-                class="inline-flex h-10 items-center justify-center rounded-lg bg-sm-navy px-4 text-xs font-semibold text-white hover:bg-sm-navy/90"
+                class="inline-flex h-10 shrink-0 items-center justify-center rounded-lg bg-sm-navy px-4 text-xs font-semibold text-white hover:bg-sm-navy/90"
             >
                 Cari
             </button>
@@ -142,7 +145,7 @@ function statusTone(status: string): string {
         <div
             class="mt-5 overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm"
         >
-            <table class="w-full text-left text-sm">
+            <table class="w-full min-w-[640px] text-left text-sm">
                 <thead
                     class="border-b border-gray-100 text-xs tracking-wide text-sm-card/60 uppercase"
                 >

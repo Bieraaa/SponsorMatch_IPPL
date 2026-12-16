@@ -117,7 +117,7 @@ function changePage(page: number) {
         <div
             class="mt-5 overflow-x-auto rounded-2xl border border-gray-200 bg-white shadow-sm"
         >
-            <table class="w-full text-left text-sm">
+            <table class="w-full min-w-[680px] text-left text-sm">
                 <thead
                     class="border-b border-gray-100 text-xs tracking-wide text-sm-card/60 uppercase"
                 >

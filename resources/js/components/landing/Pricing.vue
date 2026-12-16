@@ -179,19 +179,19 @@ const { el: sectionEl, revealed } = useReveal(0.25);
 
                     <!-- Harga & masa aktif dibaca di halaman Langganan -->
                     <div
-                        class="flex items-center justify-between gap-4 px-6 py-6"
+                        class="flex flex-col items-stretch gap-4 px-5 py-5 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-6"
                     >
-                        <div>
+                        <div class="min-w-0">
                             <p class="text-xs text-white/85">Harga terbaru</p>
                             <p
-                                class="mt-1 font-poppins text-lg leading-none font-bold sm:text-xl"
+                                class="mt-1 font-poppins text-base leading-snug font-bold sm:text-xl sm:leading-none"
                             >
                                 Lihat di halaman Langganan
                             </p>
                         </div>
                         <Link
                             href="/register"
-                            class="inline-flex h-11 w-[140px] shrink-0 items-center justify-center rounded-xl font-poppins text-sm font-semibold text-white transition-colors"
+                            class="inline-flex h-11 w-full shrink-0 items-center justify-center rounded-xl font-poppins text-sm font-semibold text-white transition-colors sm:w-[140px]"
                             :class="plan.buttonClass"
                         >
                             Pilih Paket

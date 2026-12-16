@@ -26,22 +26,24 @@ defineProps<{
 
 <template>
     <div class="min-h-screen bg-sm-navy text-white">
-        <div class="mx-auto w-full max-w-[520px] px-4 pb-14">
+        <div class="mx-auto w-full max-w-[520px] px-4 pb-12 sm:pb-14">
             <!-- Kembali ke layar Role Pick (/register), bukan ke landing -->
             <Link
                 href="/register"
-                class="mt-[40px] inline-flex items-center gap-[18px] text-base text-white transition-colors hover:text-sm-peach"
+                class="mt-6 inline-flex items-center gap-3 text-sm text-white transition-colors hover:text-sm-peach sm:mt-[40px] sm:gap-[18px] sm:text-base"
             >
                 <ArrowLeft class="h-[18px] w-[18px]" aria-hidden="true" />
                 Kembali
             </Link>
 
             <div
-                class="mt-8 w-full rounded-[24px] border-[5px] border-[#384358] bg-[linear-gradient(180deg,#384358_0%,#232D46_8%,#192134_100%)] p-[34px]"
+                class="mt-5 w-full rounded-[24px] border-[4px] border-[#384358] bg-[linear-gradient(180deg,#384358_0%,#232D46_8%,#192134_100%)] p-5 sm:mt-8 sm:border-[5px] sm:p-[34px]"
             >
-                <h2 class="text-center text-[28px] font-bold">{{ title }}</h2>
+                <h2 class="text-center text-2xl font-bold sm:text-[28px]">
+                    {{ title }}
+                </h2>
                 <p
-                    class="mt-2 text-center text-base leading-[30px] text-white/80"
+                    class="mt-2 text-center text-sm leading-relaxed text-white/80 sm:text-base sm:leading-[30px]"
                 >
                     {{ subtitle }}
                 </p>

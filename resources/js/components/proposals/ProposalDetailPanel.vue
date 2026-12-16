@@ -151,12 +151,12 @@ function destroy(): void {
     <Dialog :open="open" @update:open="handleOpenChange">
         <DialogContent
             :show-close-button="false"
-            class="flex max-h-[90vh] flex-col gap-0 overflow-hidden bg-white p-0 text-sm-navy sm:max-w-3xl"
+            class="flex max-h-[90vh] w-[calc(100%-1.5rem)] flex-col gap-0 overflow-hidden bg-white p-0 text-sm-navy sm:max-w-3xl"
             @close-auto-focus="handleCloseAutoFocus"
         >
             <!-- Header tetap terlihat saat isi di-scroll -->
             <DialogHeader
-                class="shrink-0 border-b border-gray-100 px-6 py-4 text-left"
+                class="shrink-0 border-b border-gray-100 px-4 py-4 text-left sm:px-6"
             >
                 <div class="flex items-start justify-between gap-3">
                     <div class="min-w-0 flex-1">

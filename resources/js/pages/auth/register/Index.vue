@@ -58,21 +58,21 @@ const roles = [
     <Head title="Daftar" />
 
     <div class="min-h-screen bg-sm-navy text-white">
-        <div class="mx-auto w-full max-w-[1102px] px-4 pb-14">
-            <div class="pt-[124px]">
+        <div class="mx-auto w-full max-w-[1102px] px-4 pb-12 sm:pb-14">
+            <div class="pt-10 sm:pt-16 lg:pt-[124px]">
                 <!--
                     Heading tengah 40px bold. "Sponsor" merah di dalam kata
                     SponsorMatch (dua warna dalam satu kata = pola brand).
                 -->
                 <h1
-                    class="text-center text-[30px] leading-tight font-bold sm:text-[40px]"
+                    class="text-center text-[28px] leading-tight font-bold sm:text-[40px]"
                 >
                     Mulai Perjalanan di <span class="text-sm-red">Sponsor</span
                     ><span>Match</span>
                 </h1>
                 <!-- Sub-heading 2 baris; max-w memaksa wrap sebelum "SponsorMatch" seperti desain -->
                 <p
-                    class="mx-auto mt-[14px] max-w-[625px] text-center text-base leading-[30px]"
+                    class="mx-auto mt-3 max-w-[625px] text-center text-sm leading-relaxed text-white/90 sm:mt-[14px] sm:text-base sm:leading-[30px]"
                 >
                     Pilih peran sesuai dengan kebutuhan anda untuk memperoleh
                     pengalaman terbaik di SponsorMatch
@@ -81,33 +81,39 @@ const roles = [
 
             <!-- Dua kartu peran — 500×550, border 5px, radius 24 (diukur dari Figma) -->
             <div
-                class="mt-[64px] flex flex-col items-center gap-8 lg:flex-row lg:justify-center lg:gap-[70px]"
+                class="mt-8 flex flex-col items-center gap-6 sm:mt-12 sm:gap-8 lg:mt-[64px] lg:flex-row lg:justify-center lg:gap-[70px]"
             >
                 <div
                     v-for="r in roles"
                     :key="r.href"
-                    class="flex h-[550px] w-full max-w-[500px] shrink-0 flex-col rounded-[24px] border-[5px] border-[#384358] bg-[linear-gradient(180deg,#384358_0%,#232D46_8%,#192134_100%)] transition-colors duration-200 focus-within:border-sm-red hover:border-sm-red"
+                    class="flex min-h-[420px] w-full max-w-[500px] shrink-0 flex-col rounded-[24px] border-[4px] border-[#384358] bg-[linear-gradient(180deg,#384358_0%,#232D46_8%,#192134_100%)] transition-colors duration-200 focus-within:border-sm-red hover:border-sm-red sm:border-[5px] lg:min-h-[550px]"
                 >
                     <div
-                        class="flex h-full flex-col px-[22px] pt-[20px] pb-[34px]"
+                        class="flex h-full flex-1 flex-col px-5 pt-5 pb-6 sm:px-[22px] sm:pt-[20px] sm:pb-[34px]"
                     >
                         <!-- Baris judul: ikon peran (crop dari Figma, PNG transparan) + judul/subjudul -->
-                        <div class="flex items-center gap-[13px]">
+                        <div class="flex items-center gap-3 sm:gap-[13px]">
                             <img
                                 :src="r.icon"
                                 alt=""
-                                class="h-16 w-16 shrink-0 object-contain"
+                                class="h-12 w-12 shrink-0 object-contain sm:h-16 sm:w-16"
                             />
                             <div class="min-w-0">
-                                <h3 class="text-[28px] leading-tight font-bold">
+                                <h3
+                                    class="text-2xl leading-tight font-bold sm:text-[28px]"
+                                >
                                     {{ r.title }}
                                 </h3>
-                                <p class="mt-1.5 text-base">{{ r.subtitle }}</p>
+                                <p class="mt-1 text-sm sm:mt-1.5 sm:text-base">
+                                    {{ r.subtitle }}
+                                </p>
                             </div>
                         </div>
 
                         <!-- Deskripsi peran 16px leading 30px -->
-                        <p class="mt-[10px] text-base leading-[30px]">
+                        <p
+                            class="mt-3 text-sm leading-relaxed text-white/90 sm:mt-[10px] sm:text-base sm:leading-[30px]"
+                        >
                             {{ r.desc }}
                         </p>
 
@@ -115,18 +121,18 @@ const roles = [
                             Daftar fitur: lingkaran peach Ø40 + centang knockout
                             #161E2F — pola identik dengan manfaat di Pricing.vue.
                         -->
-                        <ul class="mt-[10px] space-y-2">
+                        <ul class="mt-3 mb-6 space-y-2 sm:mt-[10px]">
                             <li
                                 v-for="f in r.features"
                                 :key="f"
-                                class="flex items-center gap-[13px]"
+                                class="flex items-center gap-3 sm:gap-[13px]"
                             >
                                 <span
-                                    class="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-sm-peach"
+                                    class="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-sm-peach sm:h-10 sm:w-10"
                                 >
                                     <svg
                                         viewBox="0 0 24 24"
-                                        class="h-[18px] w-[18px]"
+                                        class="h-4 w-4 sm:h-[18px] sm:w-[18px]"
                                         fill="none"
                                         stroke="#161E2F"
                                         stroke-width="3"
@@ -137,14 +143,16 @@ const roles = [
                                         <path d="M5 13l4 4L19 7" />
                                     </svg>
                                 </span>
-                                <span class="text-base">{{ f }}</span>
+                                <span class="text-sm sm:text-base">{{
+                                    f
+                                }}</span>
                             </li>
                         </ul>
 
                         <!-- Tombol full-width 58px r14 merah → buka form peran terkait -->
                         <Link
                             :href="r.href"
-                            class="mt-auto grid h-[58px] w-full cursor-pointer place-items-center rounded-[14px] bg-sm-red font-semibold text-white transition-colors hover:bg-[#C41F31] focus-visible:ring-2 focus-visible:ring-sm-peach focus-visible:outline-none"
+                            class="mt-auto grid h-[52px] w-full cursor-pointer place-items-center rounded-[14px] bg-sm-red text-sm font-semibold text-white transition-colors hover:bg-[#C41F31] focus-visible:ring-2 focus-visible:ring-sm-peach focus-visible:outline-none sm:h-[58px] sm:text-base"
                         >
                             Daftar Sekarang
                         </Link>

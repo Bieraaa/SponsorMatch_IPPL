@@ -21,13 +21,13 @@ function closeMobile(): void {
     <header class="sticky top-0 z-50 bg-white text-sm-navy shadow-sm">
         <!-- h-16 dipakai sebagai acuan scroll-mt-16 di semua seksi. -->
         <nav
-            class="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-4 px-5 lg:px-10"
+            class="mx-auto flex h-16 max-w-[1440px] items-center justify-between gap-3 px-4 sm:gap-4 sm:px-5 lg:px-10"
         >
             <a href="#beranda" aria-label="SponsorMatch" class="shrink-0">
                 <img
                     src="/assets/logo_sponsormatch_lengkap.svg"
                     alt="SponsorMatch"
-                    class="h-8 w-auto"
+                    class="h-7 w-auto sm:h-8"
                 />
             </a>
 

@@ -678,7 +678,9 @@ function submit(): void {
 
         <!-- Dialog respons -->
         <Dialog :open="dialogOpen" @update:open="closeDialog">
-            <DialogContent class="max-h-[90vh] overflow-y-auto sm:max-w-lg">
+            <DialogContent
+                class="max-h-[90vh] w-[calc(100%-1.5rem)] overflow-y-auto p-5 sm:max-w-lg sm:p-6"
+            >
                 <DialogHeader>
                     <DialogTitle class="text-lg font-semibold text-sm-navy">
                         {{ dialogTitle }}

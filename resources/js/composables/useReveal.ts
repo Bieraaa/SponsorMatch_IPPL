@@ -19,9 +19,28 @@ export function useReveal(threshold = 0.25) {
     useIntersectionObserver(
         el,
         ([entry]) => {
-            revealed.value = !!entry?.isIntersecting;
+            if (!entry) {
+                return;
+            }
+
+            const isCompactOrTall =
+                typeof window !== 'undefined' &&
+                (window.innerWidth < 1024 ||
+                    entry.boundingClientRect.height >
+                        window.innerHeight * 0.85);
+
+            if (isCompactOrTall) {
+                if (entry.isIntersecting) {
+                    revealed.value = true;
+                }
+
+                return;
+            }
+
+            revealed.value =
+                entry.isIntersecting && entry.intersectionRatio >= threshold;
         },
-        { threshold },
+        { threshold: [0, threshold] },
     );
 
     return { el, revealed };

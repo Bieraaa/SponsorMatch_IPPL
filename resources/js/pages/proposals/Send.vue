@@ -227,7 +227,7 @@ function submit(): void {
             </ul>
 
             <footer
-                class="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-3"
+                class="flex flex-wrap items-center justify-end gap-2 border-t border-gray-100 px-4 py-3 sm:px-5"
             >
                 <Link
                     :href="proposalsIndex().url"

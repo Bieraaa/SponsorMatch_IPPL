@@ -273,13 +273,13 @@ const errorMessage = computed(() => props.error ?? form.errors.code ?? null);
                     class="mx-auto w-full max-w-145"
                 >
                     <InputOTPGroup
-                        class="grid w-full grid-cols-6 gap-2.5 lg:gap-5"
+                        class="grid w-full grid-cols-6 gap-1.5 sm:gap-2.5 lg:gap-5"
                     >
                         <InputOTPSlot
                             v-for="index in 6"
                             :key="index"
                             :index="index - 1"
-                            class="h-[56px] w-full !rounded-[12px] border border-[#384358] bg-white text-[26px] leading-none font-semibold text-sm-card shadow-none first:!rounded-[12px] last:!rounded-[12px] data-[active=true]:border-sm-red lg:h-[80px] lg:text-[38px] dark:bg-white"
+                            class="h-12 w-full !rounded-[10px] border border-[#384358] bg-white text-xl leading-none font-semibold text-sm-card shadow-none first:!rounded-[10px] last:!rounded-[10px] data-[active=true]:border-sm-red sm:h-[56px] sm:!rounded-[12px] sm:text-[26px] sm:first:!rounded-[12px] sm:last:!rounded-[12px] lg:h-[80px] lg:text-[38px] dark:bg-white"
                         />
                     </InputOTPGroup>
                 </InputOTP>

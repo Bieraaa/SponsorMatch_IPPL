@@ -505,18 +505,18 @@ function deletePreset(id: number): void {
                     </button>
                 </div>
 
-                <div class="flex flex-wrap items-center gap-2">
+                <div class="flex w-full items-center gap-2 sm:w-auto">
                     <input
                         v-model="presetName"
                         type="text"
                         maxlength="80"
                         placeholder="Nama preset filter..."
-                        class="h-8 w-44 rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-sm-navy"
+                        class="h-8 min-w-0 flex-1 rounded-lg border border-gray-200 bg-white px-2.5 text-xs text-sm-navy sm:w-44 sm:flex-none"
                     />
                     <button
                         type="button"
                         :disabled="saving"
-                        class="inline-flex h-8 items-center gap-1 rounded-lg border border-sm-red/30 bg-red-50 px-3 text-xs font-semibold text-sm-red hover:bg-red-100 disabled:opacity-60"
+                        class="inline-flex h-8 shrink-0 items-center gap-1 rounded-lg border border-sm-red/30 bg-red-50 px-3 text-xs font-semibold text-sm-red hover:bg-red-100 disabled:opacity-60"
                         @click="savePreset"
                     >
                         <Save class="size-3.5" />

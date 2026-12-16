@@ -24,7 +24,7 @@ defineProps<{
         - scroll-pt-16: kompensasi tinggi navbar sticky (h-16) agar seksi tidak tertutup
     -->
     <div
-        class="h-svh snap-y snap-mandatory scroll-pt-16 overflow-y-auto scroll-smooth bg-sm-navy font-jakarta text-white"
+        class="min-h-svh overflow-x-clip scroll-smooth bg-sm-navy font-jakarta text-white lg:h-svh lg:snap-y lg:snap-mandatory lg:scroll-pt-16 lg:overflow-y-auto"
     >
         <Navbar />
         <main>

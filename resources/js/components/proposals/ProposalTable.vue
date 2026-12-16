@@ -735,14 +735,14 @@ function linkLabel(label: string): string {
         <!-- Pagination -->
         <footer
             v-if="pagination.lastPage > 1"
-            class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-5 py-3"
+            class="flex flex-wrap items-center justify-between gap-3 border-t border-gray-100 px-4 py-3 sm:px-5"
         >
             <p class="text-[11px] text-gray-500">
                 Halaman {{ pagination.currentPage }} dari
                 {{ pagination.lastPage }}
             </p>
             <nav
-                class="flex items-center gap-1"
+                class="flex flex-wrap items-center justify-center gap-1"
                 aria-label="Pagination proposal"
             >
                 <template

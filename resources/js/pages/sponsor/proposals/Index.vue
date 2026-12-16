@@ -203,39 +203,47 @@ function formatDate(value: string | null): string {
                 <li v-for="item in filtered" :key="item.trackingId">
                     <Link
                         :href="show(item.trackingId).url"
-                        class="flex flex-wrap items-center gap-4 px-5 py-4 transition-colors hover:bg-gray-50"
+                        class="flex flex-col gap-3 px-4 py-4 transition-colors hover:bg-gray-50 sm:flex-row sm:items-center sm:gap-4 sm:px-5"
                     >
                         <div
-                            class="flex size-11 shrink-0 items-center justify-center rounded-xl bg-sm-navy text-white"
+                            class="flex min-w-0 flex-1 items-start gap-3 sm:items-center sm:gap-4"
                         >
-                            <FileText class="size-5" />
-                        </div>
-                        <div class="min-w-0 flex-1">
-                            <p
-                                class="truncate text-[14px] font-medium text-sm-navy"
+                            <div
+                                class="flex size-10 shrink-0 items-center justify-center rounded-xl bg-sm-navy text-white sm:size-11"
                             >
-                                {{ item.title }}
-                            </p>
-                            <p
-                                class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500"
-                            >
-                                <span class="flex items-center gap-1">
-                                    <Building2 class="size-3.5" />{{
-                                        item.eoName ?? 'EO'
-                                    }}
-                                </span>
-                                <span class="flex items-center gap-1">
-                                    <MapPin class="size-3.5" />{{
-                                        item.location ?? '-'
-                                    }}
-                                </span>
-                                <span class="flex items-center gap-1">
-                                    <CalendarDays class="size-3.5" />Dikirim
-                                    {{ formatDate(item.sentAt) }}
-                                </span>
-                            </p>
+                                <FileText class="size-5" />
+                            </div>
+                            <div class="min-w-0 flex-1">
+                                <p
+                                    class="truncate text-[14px] font-medium text-sm-navy"
+                                >
+                                    {{ item.title }}
+                                </p>
+                                <p
+                                    class="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[11px] text-gray-500"
+                                >
+                                    <span class="flex items-center gap-1">
+                                        <Building2
+                                            class="size-3.5 shrink-0"
+                                        />{{ item.eoName ?? 'EO' }}
+                                    </span>
+                                    <span class="flex items-center gap-1">
+                                        <MapPin class="size-3.5 shrink-0" />{{
+                                            item.location ?? '-'
+                                        }}
+                                    </span>
+                                    <span class="flex items-center gap-1">
+                                        <CalendarDays
+                                            class="size-3.5 shrink-0"
+                                        />Dikirim
+                                        {{ formatDate(item.sentAt) }}
+                                    </span>
+                                </p>
+                            </div>
                         </div>
-                        <div class="flex flex-col items-end gap-1">
+                        <div
+                            class="flex shrink-0 flex-wrap items-center justify-between gap-2 pl-[52px] sm:flex-col sm:items-end sm:gap-1 sm:pl-0"
+                        >
                             <p class="text-[12px] font-medium text-sm-navy">
                                 {{
                                     formatRupiahRange(
@@ -244,21 +252,25 @@ function formatDate(value: string | null): string {
                                     )
                                 }}
                             </p>
-                            <span
-                                class="rounded-full border px-2 py-0.5 text-[10px] font-medium"
-                                :class="
-                                    stageStyle[item.stage] ??
-                                    'border-gray-200 bg-gray-50 text-gray-600'
-                                "
+                            <div
+                                class="flex items-center gap-2 sm:flex-col sm:items-end sm:gap-1"
                             >
-                                {{ item.stageLabel }}
-                            </span>
-                            <p
-                                v-if="item.offerCount > 0"
-                                class="text-[10px] text-gray-400"
-                            >
-                                {{ item.offerCount }} penawaran
-                            </p>
+                                <span
+                                    class="rounded-full border px-2 py-0.5 text-[10px] font-medium"
+                                    :class="
+                                        stageStyle[item.stage] ??
+                                        'border-gray-200 bg-gray-50 text-gray-600'
+                                    "
+                                >
+                                    {{ item.stageLabel }}
+                                </span>
+                                <p
+                                    v-if="item.offerCount > 0"
+                                    class="text-[10px] text-gray-400"
+                                >
+                                    {{ item.offerCount }} penawaran
+                                </p>
+                            </div>
                         </div>
                     </Link>
                 </li>

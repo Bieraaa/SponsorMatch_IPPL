@@ -66,7 +66,7 @@ function go(page: number): void {
         class="mt-6 flex flex-col items-center justify-between gap-3 rounded-2xl border border-gray-200 bg-white px-4 py-3 shadow-sm sm:flex-row"
         aria-label="Navigasi halaman"
     >
-        <p class="text-xs text-sm-card/70">
+        <p class="text-center text-xs text-sm-card/70 sm:text-left">
             <template v-if="total > 0">
                 Menampilkan {{ from ?? 0 }}–{{ to ?? 0 }} dari {{ total }}
                 {{ entityLabel }}
@@ -76,7 +76,7 @@ function go(page: number): void {
             >
         </p>
 
-        <div class="flex items-center gap-1.5">
+        <div class="flex flex-wrap items-center justify-center gap-1.5">
             <button
                 type="button"
                 class="inline-flex h-8 items-center gap-1 rounded-lg border border-gray-200 px-2.5 text-xs font-medium text-sm-navy transition-colors hover:bg-gray-50 disabled:cursor-not-allowed disabled:opacity-40"

@@ -442,7 +442,7 @@ function submitReview(decision: string) {
 
         <Dialog :open="previewOpen" @update:open="closePreview">
             <DialogContent
-                class="flex max-h-[90vh] flex-col overflow-hidden sm:max-w-4xl"
+                class="flex max-h-[90vh] w-[calc(100%-1.5rem)] flex-col overflow-hidden p-4 sm:max-w-4xl sm:p-6"
             >
                 <DialogHeader>
                     <DialogTitle class="text-base font-semibold text-sm-navy">

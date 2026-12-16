@@ -44,7 +44,7 @@ function formatDate(value: string | null): string | null {
     <div
         class="flex min-h-svh items-center justify-center bg-sm-navy px-4 py-10"
     >
-        <div class="w-full max-w-xl rounded-2xl bg-white p-7 shadow-xl">
+        <div class="w-full max-w-xl rounded-2xl bg-white p-5 shadow-xl sm:p-7">
             <div class="flex items-start gap-3">
                 <span
                     class="flex size-11 shrink-0 items-center justify-center rounded-full"

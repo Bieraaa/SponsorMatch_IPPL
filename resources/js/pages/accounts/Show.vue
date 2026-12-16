@@ -130,13 +130,13 @@ function formatDate(value: string | null): string {
             >
                 <div class="h-28 bg-gradient-to-r from-sm-navy to-sm-card" />
 
-                <div class="px-6 pb-6">
+                <div class="px-4 pb-5 sm:px-6 sm:pb-6">
                     <div
-                        class="-mt-12 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+                        class="-mt-10 flex flex-col gap-4 sm:-mt-12 sm:flex-row sm:items-end sm:justify-between"
                     >
-                        <div class="flex items-end gap-4">
+                        <div class="flex items-end gap-3 sm:gap-4">
                             <Avatar
-                                class="size-24 rounded-2xl ring-4 ring-white"
+                                class="size-20 rounded-2xl ring-4 ring-white sm:size-24"
                             >
                                 <AvatarImage
                                     v-if="account.avatar_url"
@@ -144,14 +144,16 @@ function formatDate(value: string | null): string {
                                     :alt="account.name"
                                 />
                                 <AvatarFallback
-                                    class="rounded-2xl bg-sm-card text-2xl font-semibold text-white"
+                                    class="rounded-2xl bg-sm-card text-xl font-semibold text-white sm:text-2xl"
                                 >
                                     {{ getInitials(account.name) }}
                                 </AvatarFallback>
                             </Avatar>
 
-                            <div class="pb-1">
-                                <h1 class="text-2xl font-semibold text-sm-navy">
+                            <div class="min-w-0 pb-1">
+                                <h1
+                                    class="truncate text-xl font-semibold text-sm-navy sm:text-2xl"
+                                >
                                     {{ account.name }}
                                 </h1>
                                 <p
@@ -176,7 +178,7 @@ function formatDate(value: string | null): string {
                             </div>
                         </div>
 
-                        <div class="flex items-center gap-3">
+                        <div class="flex flex-wrap items-center gap-3">
                             <div
                                 class="rounded-xl border border-amber-200 bg-amber-50 px-4 py-2 text-center"
                             >
@@ -336,7 +338,7 @@ function formatDate(value: string | null): string {
                 class="mt-5 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
             >
                 <div
-                    class="flex items-center justify-between border-b border-gray-100 px-6 py-4"
+                    class="flex flex-wrap items-center justify-between gap-2 border-b border-gray-100 px-4 py-4 sm:px-6"
                 >
                     <h2 class="text-base font-semibold text-sm-navy">Ulasan</h2>
                     <span class="text-xs text-sm-card/60"
@@ -346,7 +348,7 @@ function formatDate(value: string | null): string {
 
                 <div
                     v-if="account.review_count > 0"
-                    class="border-b border-gray-100 px-6 py-4"
+                    class="border-b border-gray-100 px-4 py-4 sm:px-6"
                 >
                     <p class="mb-2 text-[11px] font-medium text-sm-card/60">
                         Sebaran rating
@@ -359,7 +361,7 @@ function formatDate(value: string | null): string {
 
                 <div
                     v-if="account.can_review"
-                    class="border-b border-gray-100 px-6 py-4"
+                    class="border-b border-gray-100 px-4 py-4 sm:px-6"
                 >
                     <p class="text-sm font-semibold text-sm-navy">
                         Beri ulasan & rating

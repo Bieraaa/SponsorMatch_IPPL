@@ -466,7 +466,7 @@ onMounted(() => {
                                 <li
                                     v-for="viewer in entry.viewers"
                                     :key="viewer.eo_user_id"
-                                    class="flex items-center justify-between gap-2 rounded-lg border border-gray-200/80 bg-white px-3 py-2 text-xs"
+                                    class="flex flex-col gap-1.5 rounded-lg border border-gray-200/80 bg-white px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-2"
                                 >
                                     <div class="min-w-0">
                                         <Link
@@ -523,7 +523,7 @@ onMounted(() => {
                                 v-for="sender in insights.incoming_senders
                                     .items"
                                 :key="`${sender.eo_user_id}-${sender.proposal_id}`"
-                                class="flex items-center justify-between gap-2 rounded-lg border border-gray-200/80 bg-white px-3 py-2 text-xs"
+                                class="flex flex-col gap-1.5 rounded-lg border border-gray-200/80 bg-white px-3 py-2 text-xs sm:flex-row sm:items-center sm:justify-between sm:gap-2"
                             >
                                 <div class="min-w-0">
                                     <Link

@@ -163,7 +163,7 @@ function formatDate(value: string | null): string {
                 </div>
 
                 <div v-else class="mt-4 overflow-x-auto">
-                    <table class="w-full text-left text-sm">
+                    <table class="w-full min-w-[600px] text-left text-sm">
                         <thead
                             class="text-xs tracking-wide text-sm-card/60 uppercase"
                         >

@@ -28,7 +28,7 @@ const remember = ref(false);
         scroll di desktop. overflow-y-auto disiapkan sebagai jaring pengaman
         untuk layar yang SANGAT pendek saja.
     -->
-    <div class="flex h-screen overflow-hidden bg-white">
+    <div class="flex min-h-screen bg-white lg:h-screen lg:overflow-hidden">
         <!-- Ilustrasi kiri (600x1024, sesuai Figma) — hanya tampil di layar besar -->
         <div class="hidden shrink-0 bg-white lg:block lg:w-[42%] xl:w-150">
             <img

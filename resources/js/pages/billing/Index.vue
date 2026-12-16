@@ -624,7 +624,7 @@ function choosePlan(key: 'free' | 'premium'): void {
                         <li
                             v-for="invoice in invoices"
                             :key="invoice.id"
-                            class="flex items-center justify-between gap-3 py-3"
+                            class="flex flex-col gap-2 py-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3"
                         >
                             <div class="min-w-0">
                                 <p
@@ -636,7 +636,7 @@ function choosePlan(key: 'free' | 'premium'): void {
                                     {{ invoice.date }}
                                 </p>
                             </div>
-                            <div class="text-right">
+                            <div class="sm:text-right">
                                 <p class="text-xs font-semibold text-sm-navy">
                                     {{ rupiah(invoice.amount) }}
                                 </p>

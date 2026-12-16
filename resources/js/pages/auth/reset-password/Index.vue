@@ -23,7 +23,7 @@ const inputEmail = ref(props.email);
     <div
         class="flex min-h-svh items-center justify-center bg-sm-navy px-4 py-10"
     >
-        <div class="w-full max-w-lg rounded-2xl bg-white p-7 shadow-xl sm:p-9">
+        <div class="w-full max-w-lg rounded-2xl bg-white p-5 shadow-xl sm:p-9">
             <div class="text-center">
                 <img
                     src="/assets/logo.png"

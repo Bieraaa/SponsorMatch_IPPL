@@ -87,7 +87,7 @@ function formatBytes(size: number | null): string {
 </script>
 
 <template>
-    <div :class="hideHeader ? 'p-6' : 'p-5'">
+    <div :class="hideHeader ? 'p-4 sm:p-6' : 'p-4 sm:p-5'">
         <!-- Header (disembunyikan saat dipakai di dalam DialogHeader) -->
         <header
             v-if="!hideHeader"
