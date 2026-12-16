@@ -132,13 +132,50 @@ class AuthRegressionTest extends TestCase
 
         $this->assertGuest();
         $response->assertRedirect(route('login'));
-        $response->assertSessionHasErrors('email');
+        $response->assertSessionHasErrors('password');
+        $response->assertSessionDoesntHaveErrors('email');
 
         $this->assertSame(
             1,
             DB::table('loginattemp')->where('email', $eo->email)->where('succes', 0)->count(),
             'Satu percobaan login gagal harus menulis tepat 1 baris ke loginattemp.',
         );
+    }
+
+    public function test_login_shows_specific_error_for_wrong_email_and_wrong_password(): void
+    {
+        $eo = User::factory()->create([
+            'email' => 'eo-spesifik@sponsormatch.invalid',
+            'password' => 'SandiBenar#2026!',
+            'role' => UserRole::EventOrganizer,
+            'verification_status' => VerificationStatus::Verified,
+            'account_status' => AccountStatus::Active,
+            'email_verified_at' => now(),
+        ]);
+
+        $wrongEmailResponse = $this->from(route('login'))->post(route('login.store'), [
+            'email' => 'tidak-ada@sponsormatch.invalid',
+            'password' => 'SandiBenar#2026!',
+        ]);
+
+        $this->assertGuest();
+        $wrongEmailResponse->assertRedirect(route('login'));
+        $wrongEmailResponse->assertSessionHasErrors(['email' => 'Email salah atau belum terdaftar.']);
+        $wrongEmailResponse->assertSessionDoesntHaveErrors('password');
+        $this->assertDatabaseHas('loginattemp', [
+            'email' => 'tidak-ada@sponsormatch.invalid',
+            'succes' => 0,
+        ]);
+
+        $wrongPasswordResponse = $this->from(route('login'))->post(route('login.store'), [
+            'email' => $eo->email,
+            'password' => 'SandiKeliru#2026!',
+        ]);
+
+        $this->assertGuest();
+        $wrongPasswordResponse->assertRedirect(route('login'));
+        $wrongPasswordResponse->assertSessionHasErrors(['password' => 'Password salah.']);
+        $wrongPasswordResponse->assertSessionDoesntHaveErrors('email');
     }
 
     public function test_login_records_single_audit_row_per_successful_attempt(): void
@@ -182,7 +219,7 @@ class AuthRegressionTest extends TestCase
             $this->post(route('login.store'), [
                 'email' => $email,
                 'password' => 'SandiSalah#'.$attempt,
-            ])->assertSessionHasErrors('email');
+            ])->assertSessionHasErrors('password');
         }
 
         // Percobaan ke-6 dalam menit yang sama ditolak oleh throttle (429),

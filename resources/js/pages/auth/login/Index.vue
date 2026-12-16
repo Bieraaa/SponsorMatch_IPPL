@@ -97,7 +97,10 @@ const remember = ref(false);
                             class="h-full w-full border-0 bg-transparent text-[clamp(0.95rem,1.7vh,1.125rem)] text-sm-card outline-none placeholder:text-sm-card/70"
                         />
                     </div>
-                    <InputError :message="errors.email" class="mt-2" />
+                    <InputError
+                        :message="errors.email"
+                        class="mt-2 [&_p]:font-medium [&_p]:text-[#FF8A8A]"
+                    />
 
                     <!-- Input Password (+ toggle lihat password) -->
                     <div
@@ -131,7 +134,10 @@ const remember = ref(false);
                             <EyeOff v-else class="h-[1.4em] w-[1.4em]" />
                         </button>
                     </div>
-                    <InputError :message="errors.password" class="mt-2" />
+                    <InputError
+                        :message="errors.password"
+                        class="mt-2 [&_p]:font-medium [&_p]:text-[#FF8A8A]"
+                    />
 
                     <!-- Baris: checkbox "Ingat Saya" (kiri) + "Lupa Password?" (kanan) -->
                     <div

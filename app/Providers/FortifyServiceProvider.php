@@ -5,6 +5,7 @@ namespace App\Providers;
 use App\Actions\Fortify\CreateNewUser;
 use App\Actions\Fortify\ResetUserPassword;
 use App\Models\User;
+use Illuminate\Auth\Events\Failed;
 use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
@@ -12,11 +13,13 @@ use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
+use Illuminate\Validation\ValidationException;
 use Inertia\Inertia;
 use Laravel\Fortify\Contracts\LoginResponse;
 use Laravel\Fortify\Contracts\RegisterResponse;
 use Laravel\Fortify\Features;
 use Laravel\Fortify\Fortify;
+use Laravel\Fortify\LoginRateLimiter;
 
 class FortifyServiceProvider extends ServiceProvider
 {
@@ -65,7 +68,7 @@ class FortifyServiceProvider extends ServiceProvider
     }
 
     /**
-     * Autentikasi kustom (Blok A — keamanan).
+     * Autentikasi kustom (Blok A).
      *
      * Pencocokan password memakai Hash::check (aman, constant-time).
      *
@@ -73,9 +76,11 @@ class FortifyServiceProvider extends ServiceProvider
      * halaman status agar bisa membaca alasan sanksi dan menghubungi admin.
      * Pembatasan akses dilakukan middleware, bukan di sini.
      *
-     * Mengembalikan null hanya bila kredensial tidak cocok — Fortify akan
-     * menampilkan pesan error umum, sehingga status akun tidak bocor ke
-     * penyerang.
+     * Saat email tidak ditemukan atau kata sandi tidak cocok, listener Failed
+     * dan pembatas percobaan login tetap dijalankan sebelum melempar pesan
+     * error spesifik ke field `email` atau `password`.
+     *
+     * @throws ValidationException
      */
     private function authenticateUser(Request $request): ?User
     {
@@ -84,16 +89,32 @@ class FortifyServiceProvider extends ServiceProvider
 
         $user = User::where('email', $email)->first();
 
-        // Hash::check SELALU dijalankan, walau emailnya tidak ada (dicek
-        // terhadap hash palsu), supaya waktu responsnya sama dan penyerang
-        // tidak bisa menebak email mana yang terdaftar dari kecepatan balasan.
         static $dummyHash = null;
         $dummyHash ??= Hash::make('password-palsu-untuk-pembanding-waktu');
 
         $passwordMatches = Hash::check($password, $user?->password ?? $dummyHash);
 
         if ($user === null || ! $passwordMatches) {
-            return null;
+            event(new Failed(
+                config('fortify.guard', 'web'),
+                $user,
+                [
+                    Fortify::username() => $email,
+                    'password' => $password,
+                ],
+            ));
+
+            app(LoginRateLimiter::class)->increment($request);
+
+            if ($user === null) {
+                throw ValidationException::withMessages([
+                    Fortify::username() => ['Email salah atau belum terdaftar.'],
+                ]);
+            }
+
+            throw ValidationException::withMessages([
+                'password' => ['Password salah.'],
+            ]);
         }
 
         return $user;
