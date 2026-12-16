@@ -105,17 +105,11 @@ class DashboardController extends Controller
         $terkirim = $pipeline['dikirim'] + $pipeline['ditinjau']
             + $pipeline['negosiasi'] + $pipeline['disetujui'] + $pipeline['ditolak'];
 
-        // Dana yang BENAR-BENAR dikonfirmasi = offer berstatus accepted.
-        $pendanaan = (int) Offer::query()
-            ->where('status', 'accepted')
-            ->whereHas('tracking.proposal', fn ($q) => $q->where('idUser', $user->id))
-            ->sum('amount');
+        $offersBase = Offer::query()
+            ->whereHas('tracking.proposal', fn ($q) => $q->where('idUser', $user->id));
 
-        // Target = kebutuhan dana maksimum semua proposal non-draft (lihat pertanyaan 1).
-        $targetPendanaan = (int) Proposal::query()
-            ->where('idUser', $user->id)
-            ->where('status', '!=', 'draft')
-            ->sum('budgetMax');
+        $penawaran = (clone $offersBase)->count();
+        $penawaranMenunggu = (clone $offersBase)->where('status', 'pending')->count();
 
         $followUpData = $this->proposalService->followUps($user);
 
@@ -124,11 +118,8 @@ class DashboardController extends Controller
                 'stats' => [
                     'terkirim' => ['value' => $terkirim, 'diff' => $selisih('sent')],
                     'disetujui' => ['value' => $pipeline['disetujui'], 'diff' => $selisih('approved')],
-                    'pendanaan' => $pendanaan,
-                    'target_pendanaan' => $targetPendanaan,
-                    'persentase_pendanaan' => $targetPendanaan > 0
-                        ? (int) round($pendanaan / $targetPendanaan * 100)
-                        : 0,
+                    'penawaran' => $penawaran,
+                    'penawaran_menunggu' => $penawaranMenunggu,
                     'perlu_tindak_lanjut' => $followUpData['total'],
                 ],
                 'pipeline' => $pipeline,

@@ -18,7 +18,6 @@ import {
     Send,
     Sparkles,
     CircleCheck,
-    Wallet,
     Clock,
     Crown,
 } from '@lucide/vue';
@@ -56,9 +55,8 @@ type DashboardEoData = {
     stats: {
         terkirim: { value: number; diff: number };
         disetujui: { value: number; diff: number };
-        pendanaan: number;
-        target_pendanaan: number;
-        persentase_pendanaan: number;
+        penawaran: number;
+        penawaran_menunggu: number;
         perlu_tindak_lanjut: number;
     };
     pipeline: {
@@ -151,10 +149,9 @@ const companyName = computed(() => {
     return user.value?.name ?? 'Perusahaan';
 });
 
-const rupiah = (n: number) => `Rp ${n.toLocaleString('id-ID')}`;
-
 const statCards = computed(() => {
     const s = props.dashboardEo?.stats;
+    const pendingOffers = s?.penawaran_menunggu ?? 0;
 
     return [
         {
@@ -166,6 +163,7 @@ const statCards = computed(() => {
             tone: 'bg-blue-50 text-blue-600',
             hint: null as string | null,
             windowLabel: 'Total keseluruhan',
+            href: null as string | null,
         },
         {
             key: 'disetujui',
@@ -176,16 +174,21 @@ const statCards = computed(() => {
             tone: 'bg-emerald-50 text-emerald-600',
             hint: null,
             windowLabel: 'Total keseluruhan',
+            href: null,
         },
         {
-            key: 'pendanaan',
-            label: 'Target Pendanaan',
-            display: `${s?.persentase_pendanaan ?? 0}%`,
+            key: 'penawaran',
+            label: 'Penawaran',
+            display: String(s?.penawaran ?? 0),
             diff: null,
-            icon: Wallet,
+            icon: Handshake,
             tone: 'bg-amber-50 text-amber-600',
-            hint: `Terkumpul ${rupiah(s?.pendanaan ?? 0)} dari target ${rupiah(s?.target_pendanaan ?? 0)}`,
+            hint:
+                pendingOffers > 0
+                    ? `${pendingOffers} menunggu respons`
+                    : 'Penawaran sponsor pada proposal',
             windowLabel: 'Total keseluruhan',
+            href: '/offers',
         },
         {
             key: 'tindak',
@@ -196,6 +199,7 @@ const statCards = computed(() => {
             tone: 'bg-red-50 text-sm-red',
             hint: 'Proposal menunggu follow up proposal',
             windowLabel: 'Saat ini',
+            href: null,
         },
     ];
 });
@@ -386,6 +390,7 @@ const matchBadgeTint = (match: number) =>
                     :hint="card.hint"
                     :diff="card.diff"
                     :window-label="card.windowLabel"
+                    :href="card.href"
                 />
             </div>
 
