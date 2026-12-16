@@ -50,7 +50,7 @@ const chips = [
     -->
     <section
         id="beranda"
-        class="relative isolate flex min-h-svh snap-start items-center overflow-hidden"
+        class="relative isolate flex items-center overflow-hidden md:min-h-svh lg:snap-start"
     >
         <!--
             Kontainer isi2 kolom:
@@ -61,7 +61,7 @@ const chips = [
             - pt-20 → jarak atas mengompensasi navbar sticky (h-16) + napas
         -->
         <div
-            class="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-10 px-5 pt-20 pb-12 sm:px-8 md:gap-12 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10 lg:px-10 lg:py-16"
+            class="mx-auto grid w-full max-w-[1440px] grid-cols-1 items-center gap-10 px-5 pt-12 pb-10 sm:px-8 sm:pt-14 sm:pb-12 md:gap-12 md:pt-20 lg:grid-cols-[0.9fr_1.1fr] lg:gap-10 lg:px-10 lg:py-16"
         >
             <!--
                 KOLOM KIRI — Konten teks.
@@ -132,7 +132,7 @@ const chips = [
                 lg:ml-auto lg:mr-0 → di layar lebar kolom ini menempel kanan.
             -->
             <div
-                class="relative mx-auto w-full max-w-[760px] min-w-0 self-center lg:mr-0 lg:ml-auto"
+                class="relative mx-auto hidden w-full max-w-[760px] min-w-0 self-center md:block lg:mr-0 lg:ml-auto"
             >
                 <!--
                     GLOW peach di BELAKANG ilustrasi:

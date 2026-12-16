@@ -58,7 +58,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
     <section
         id="tentang"
         ref="sectionEl"
-        class="flex min-h-svh snap-start scroll-mt-16 items-center bg-sm-navy font-jakarta text-white"
+        class="flex scroll-mt-16 items-center bg-sm-navy font-jakarta text-white md:min-h-svh lg:snap-start"
     >
         <!--
             Kontainer isi: max-w-[1440px] = lebar maks desain.
@@ -67,7 +67,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
             kolom teks flex-1 (mengambil semua sisa ruang di sebelahnya).
         -->
         <div
-            class="mx-auto flex w-full max-w-[1440px] flex-col items-center gap-10 px-5 py-16 lg:flex-row lg:gap-14 lg:px-10 lg:py-20"
+            class="mx-auto flex w-full max-w-[1440px] flex-col items-center gap-10 px-5 py-10 sm:py-12 md:py-16 lg:flex-row lg:gap-14 lg:px-10 lg:py-20"
         >
             <!--
                 KOLOM KIRI — Foto + dekorasi.
@@ -77,7 +77,7 @@ const { el: sectionEl, revealed } = useReveal(0.25);
                 shrink-0 = lebar kotak tidak menyusut (pas max-w-[340px]).
             -->
             <div
-                class="relative w-full max-w-[340px] shrink-0 transition-all duration-700 ease-out"
+                class="relative hidden w-full max-w-[340px] shrink-0 transition-all duration-700 ease-out md:block"
                 :class="
                     revealed
                         ? 'translate-y-0 opacity-100'
