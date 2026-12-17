@@ -571,4 +571,138 @@ class CompanyVerificationFlowTest extends TestCase
 
         $this->assertSame('pending', $companyB->fresh()->verification_status?->value);
     }
+
+    public function test_revision_highlights_revised_files_and_carries_over_non_revised_files(): void
+    {
+        Http::preventStrayRequests();
+        Storage::fake('local');
+
+        $admin = User::factory()->admin()->create();
+        $company = User::factory()->company()->unsubmitted()->create();
+        CompanyProfile::create([
+            'idUser' => $company->id,
+            'companyName' => 'PT Revisi Parsial',
+        ]);
+
+        $pdf = fn (string $name) => UploadedFile::fake()->createWithContent($name, "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF");
+
+        // 1. User mengirim pengajuan awal dengan 3 dokumen wajib.
+        $this->actingAs($company)
+            ->post(route('verification.submit'), [
+                'type' => 'initial',
+                'business_form' => 'ud',
+                'is_authorized_representative' => '1',
+                'numbers' => [
+                    'nik' => '3273010101900099',
+                    'nib' => '9120304050699',
+                    'npwp' => '098765432109099',
+                ],
+                'documents' => [
+                    'ktp' => $pdf('ktp-lama.pdf'),
+                    'nib_document' => $pdf('nib-tetap.pdf'),
+                    'npwp_document' => $pdf('npwp-tetap.pdf'),
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $s1 = VerificationSubmission::query()->where('user_id', $company->id)->latest('id')->firstOrFail();
+        $docsByType = $s1->documents()->get()->keyBy('document_type');
+        $ktpDoc = $docsByType['ktp'];
+        $nibDoc = $docsByType['nib_document'];
+        $npwpDoc = $docsByType['npwp_document'];
+
+        // 2. Admin meminta revisi HANYA pada KTP; NIB dan NPWP disetujui.
+        $this->actingAs($admin)
+            ->post(route('admin.verifications.review', $s1), [
+                'decision' => 'revision',
+                'note' => 'Mohon perbaiki KTP yang buram.',
+                'document_statuses' => [
+                    (string) $ktpDoc->id => VerificationDocument::STATUS_REVISION,
+                    (string) $nibDoc->id => VerificationDocument::STATUS_APPROVED,
+                    (string) $npwpDoc->id => VerificationDocument::STATUS_APPROVED,
+                ],
+                'document_notes' => [
+                    (string) $ktpDoc->id => 'KTP buram, unggah foto yang terbaca.',
+                ],
+            ])
+            ->assertRedirect();
+
+        $company->refresh();
+        $this->assertSame('revision', $company->verification_status?->value);
+        $this->assertSame('revision', $ktpDoc->fresh()->review_status);
+        $this->assertSame('KTP buram, unggah foto yang terbaca.', $ktpDoc->fresh()->review_note);
+        $this->assertSame('approved', $nibDoc->fresh()->review_status);
+        $this->assertNull($nibDoc->fresh()->review_note);
+
+        // 3. Halaman profil user mengetahui file mana yang perlu revisi vs tersimpan.
+        $profileProps = $this->actingAs($company)
+            ->get(route('profile.edit'))
+            ->assertOk()
+            ->viewData('page')['props'];
+        $ownerDocs = collect($profileProps['ownerVerification']['documents'])->keyBy('type');
+        $this->assertSame('revision', $ownerDocs['ktp']['review_status']);
+        $this->assertSame('approved', $ownerDocs['nib_document']['review_status']);
+        $this->assertTrue($ownerDocs['nib_document']['uploaded']);
+        $this->assertSame('nib-tetap.pdf', $ownerDocs['nib_document']['original_name']);
+
+        // 4. Mengirim ulang tanpa mengganti berkas yang diminta revisi harus ditolak.
+        $this->actingAs($company)
+            ->post(route('verification.submit'), [
+                'type' => 'initial',
+                'business_form' => 'ud',
+                'is_authorized_representative' => '1',
+                'numbers' => [
+                    'nik' => '3273010101900099',
+                    'nib' => '9120304050699',
+                    'npwp' => '098765432109099',
+                ],
+            ])
+            ->assertSessionHasErrors('documents.ktp');
+
+        // 5. Mengirim ulang HANYA dengan mengganti KTP -> NIB & NPWP lama tetap terbawa.
+        $this->actingAs($company)
+            ->post(route('verification.submit'), [
+                'type' => 'initial',
+                'business_form' => 'ud',
+                'is_authorized_representative' => '1',
+                'numbers' => [
+                    'nik' => '3273010101900099',
+                    'nib' => '9120304050699',
+                    'npwp' => '098765432109099',
+                ],
+                'documents' => [
+                    'ktp' => $pdf('ktp-baru-jelas.pdf'),
+                ],
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('profile.edit').'#verifikasi-akun');
+
+        $s2 = VerificationSubmission::query()->where('user_id', $company->id)->latest('id')->firstOrFail();
+        $this->assertGreaterThan($s1->id, $s2->id);
+        $s2Docs = $s2->documents()->get()->keyBy('document_type');
+
+        $this->assertSame('ktp-baru-jelas.pdf', $s2Docs['ktp']->original_name);
+        $this->assertNotSame($ktpDoc->file_path, $s2Docs['ktp']->file_path);
+        $this->assertSame('pending', $s2Docs['ktp']->review_status);
+
+        $this->assertSame('nib-tetap.pdf', $s2Docs['nib_document']->original_name);
+        $this->assertSame($nibDoc->file_path, $s2Docs['nib_document']->file_path);
+        $this->assertSame('approved', $s2Docs['nib_document']->review_status);
+
+        $this->assertSame('npwp-tetap.pdf', $s2Docs['npwp_document']->original_name);
+        $this->assertSame($npwpDoc->file_path, $s2Docs['npwp_document']->file_path);
+        $this->assertSame('approved', $s2Docs['npwp_document']->review_status);
+
+        // 6. Admin cukup menyetujui KTP baru dan menyetujui pengajuan.
+        $this->actingAs($admin)
+            ->post(route('admin.verifications.review', $s2), [
+                'decision' => 'approve',
+                'document_statuses' => [
+                    (string) $s2Docs['ktp']->id => VerificationDocument::STATUS_APPROVED,
+                ],
+            ])
+            ->assertSessionHasNoErrors();
+
+        $this->assertSame('verified', $company->fresh()->verification_status?->value);
+    }
 }

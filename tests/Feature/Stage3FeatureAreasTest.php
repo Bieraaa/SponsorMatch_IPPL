@@ -170,7 +170,8 @@ class Stage3FeatureAreasTest extends TestCase
     public function test_account_deletion_is_blocked_while_a_collaboration_is_active(): void
     {
         $user = User::factory()->create();
-        $tracking = $this->tracking($this->proposal($user), $this->company(), 'negotiating');
+        $proposal = $this->proposal($user);
+        $tracking = $this->tracking($proposal, $this->company(), 'negotiating');
 
         $payload = ['password' => 'password', 'password_confirmation' => 'password'];
 
@@ -182,8 +183,10 @@ class Stage3FeatureAreasTest extends TestCase
         $this->assertNotNull($user->fresh());
         $this->assertNull($user->fresh()->deleted_at);
 
-        // Setelah kerja sama selesai, penghapusan diizinkan seperti biasa.
+        // Setelah kerja sama selesai dan proposal sudah melewati masa event,
+        // penghapusan akun diizinkan.
         $tracking->update(['stage' => 'done']);
+        $proposal->forceFill(['end_date' => now()->subDay()->toDateString()])->save();
 
         $this->actingAs($user)
             ->delete(route('profile.destroy'), $payload)

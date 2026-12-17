@@ -78,6 +78,8 @@ export type CompanyCampaign = {
     /** Nama berkas brief campaign (kolom `file_path`). */
     brief_document: string | null;
     proposal_count: number | null;
+    can_delete?: boolean | null;
+    delete_blocked_reason?: string | null;
 };
 
 export type CompanyTab = 'profile' | 'campaign';

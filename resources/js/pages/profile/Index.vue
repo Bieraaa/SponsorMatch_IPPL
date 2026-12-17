@@ -78,6 +78,8 @@ const props = withDefaults(
         reviews?: ProfileReview[];
         publicProfileUrl?: string | null;
         activeCollaborationCount?: number;
+        activeCampaignCount?: number;
+        activeProposalCount?: number;
         /** Profil perusahaan (hanya untuk akun sponsor). */
         companyProfile?: CompanyProfileFormData | null;
         companyCategories?: CampaignCategoryOption[];
@@ -122,6 +124,8 @@ const props = withDefaults(
         reviews: () => [],
         publicProfileUrl: null,
         activeCollaborationCount: 0,
+        activeCampaignCount: 0,
+        activeProposalCount: 0,
     },
 );
 
@@ -1007,6 +1011,8 @@ const inputClass =
             <DeleteUser
                 class="mt-6"
                 :active-collaboration-count="activeCollaborationCount"
+                :active-campaign-count="activeCampaignCount"
+                :active-proposal-count="activeProposalCount"
             />
         </div>
     </div>

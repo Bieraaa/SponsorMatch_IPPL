@@ -55,9 +55,18 @@ class ProposalDeletionTest extends TestCase
         $this->actingAs($eo)
             ->from(route('proposals.index'))
             ->delete(route('proposals.destroy', $proposal))
+            ->assertSessionHasErrors('proposal')
             ->assertRedirect(route('proposals.index'));
 
         $this->assertNull($proposal->fresh()->deleteAt);
+
+        $pageProps = $this->actingAs($eo)
+            ->get(route('proposals.index'))
+            ->assertOk()
+            ->viewData('page')['props'];
+        $row = collect($pageProps['proposals']['data'])->firstWhere('id', $proposal->idProposal);
+        $this->assertFalse($row['canDelete']);
+        $this->assertStringContainsString('masih ada kolaborasi yang berjalan', (string) $row['deleteBlockedReason']);
     }
 
     public function test_eo_cannot_delete_proposal_with_accepted_offer(): void

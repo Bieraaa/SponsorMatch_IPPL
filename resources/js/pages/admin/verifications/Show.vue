@@ -124,11 +124,27 @@ const docStatuses = ref<Record<string, string>>(
         ]),
     ),
 );
+const docNotes = ref<Record<string, string>>(
+    Object.fromEntries(
+        props.submission.documents.map((d) => [
+            String(d.id),
+            d.review_note ?? '',
+        ]),
+    ),
+);
 const form = useForm({
     decision: 'approve',
     note: '',
     document_statuses: docStatuses.value as Record<string, string>,
+    document_notes: docNotes.value as Record<string, string>,
 });
+
+const revisionDocCount = computed(
+    () =>
+        props.submission.documents.filter(
+            (doc) => docStatuses.value[String(doc.id)] === 'revision',
+        ).length,
+);
 
 async function reveal(type: string) {
     try {
@@ -147,6 +163,7 @@ async function reveal(type: string) {
 function submitReview(decision: string) {
     form.decision = decision;
     form.document_statuses = docStatuses.value;
+    form.document_notes = docNotes.value;
     form.post(`/admin/verifications/${props.submission.id}/review`, {
         preserveScroll: true,
     });
@@ -271,21 +288,47 @@ function submitReview(decision: string) {
                     <div
                         v-for="doc in props.submission.documents"
                         :key="doc.id"
-                        class="rounded-lg border border-gray-200 p-3 text-sm"
+                        class="rounded-lg border p-3 text-sm transition-colors"
+                        :class="
+                            docStatuses[String(doc.id)] === 'revision'
+                                ? 'border-amber-400 bg-amber-50/70'
+                                : 'border-gray-200 bg-white'
+                        "
                     >
                         <div
                             class="flex flex-wrap items-center justify-between gap-2"
                         >
                             <div>
-                                <p class="font-medium text-sm-navy">
-                                    {{
-                                        documentTypeLabels[doc.document_type] ??
-                                        doc.document_type
-                                    }}
-                                    <span class="text-xs text-sm-card/60"
-                                        >v{{ doc.version }}</span
+                                <div class="flex flex-wrap items-center gap-2">
+                                    <p class="font-medium text-sm-navy">
+                                        {{
+                                            documentTypeLabels[
+                                                doc.document_type
+                                            ] ?? doc.document_type
+                                        }}
+                                        <span class="text-xs text-sm-card/60"
+                                            >v{{ doc.version }}</span
+                                        >
+                                    </p>
+                                    <span
+                                        v-if="
+                                            docStatuses[String(doc.id)] ===
+                                            'revision'
+                                        "
+                                        class="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[11px] font-semibold text-amber-800"
                                     >
-                                </p>
+                                        Perlu revisi
+                                    </span>
+                                    <span
+                                        v-else-if="
+                                            docStatuses[String(doc.id)] ===
+                                            'approved'
+                                        "
+                                        class="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700"
+                                    >
+                                        Disetujui
+                                    </span>
+                                </div>
                                 <p class="text-xs text-sm-card/60">
                                     {{ doc.original_name }} ·
                                     {{ doc.mime_type }}
@@ -324,21 +367,43 @@ function submitReview(decision: string) {
                                 </a>
                             </div>
                         </div>
-                        <div class="mt-2">
-                            <label class="text-xs text-sm-card/60"
-                                >Status dokumen</label
+                        <div class="mt-2 grid gap-2 sm:grid-cols-2">
+                            <div>
+                                <label class="text-xs text-sm-card/60"
+                                    >Status dokumen</label
+                                >
+                                <select
+                                    v-model="docStatuses[String(doc.id)]"
+                                    class="mt-1 w-full rounded-lg border border-gray-200 bg-white px-3 py-2 text-sm"
+                                >
+                                    <option value="pending">
+                                        Menunggu tinjauan
+                                    </option>
+                                    <option value="approved">Disetujui</option>
+                                    <option value="revision">
+                                        Perlu revisi
+                                    </option>
+                                    <option value="rejected">Ditolak</option>
+                                </select>
+                            </div>
+                            <div
+                                v-if="
+                                    docStatuses[String(doc.id)] ===
+                                        'revision' ||
+                                    docStatuses[String(doc.id)] === 'rejected'
+                                "
                             >
-                            <select
-                                v-model="docStatuses[String(doc.id)]"
-                                class="mt-1 w-full rounded-lg border border-gray-200 px-3 py-2 text-sm"
-                            >
-                                <option value="pending">
-                                    Menunggu tinjauan
-                                </option>
-                                <option value="approved">Disetujui</option>
-                                <option value="revision">Perlu revisi</option>
-                                <option value="rejected">Ditolak</option>
-                            </select>
+                                <label class="text-xs text-amber-800"
+                                    >Catatan khusus berkas (opsional)</label
+                                >
+                                <input
+                                    v-model="docNotes[String(doc.id)]"
+                                    type="text"
+                                    maxlength="500"
+                                    placeholder="Misal: Foto KTP buram, mohon unggah ulang yang jelas"
+                                    class="mt-1 w-full rounded-lg border border-amber-300 bg-white px-3 py-2 text-sm"
+                                />
+                            </div>
                         </div>
                     </div>
                     <p
@@ -404,8 +469,19 @@ function submitReview(decision: string) {
                         Minta Verifikasi Ulang
                     </button>
                 </div>
+                <p class="mt-2 text-xs text-sm-card/70">
+                    Saat meminta revisi, tandai berkas yang bermasalah dengan
+                    status <strong>Perlu revisi</strong>. Berkas lain yang tidak
+                    ditandai revisi akan tetap tersimpan pada akun pengguna ({{
+                        revisionDocCount
+                    }}
+                    berkas ditandai perlu revisi).
+                </p>
                 <p v-if="form.errors.decision" class="mt-2 text-sm text-sm-red">
                     {{ form.errors.decision }}
+                </p>
+                <p v-if="form.errors.note" class="mt-2 text-sm text-sm-red">
+                    {{ form.errors.note }}
                 </p>
             </div>
 

@@ -257,13 +257,34 @@ const isActive = computed(
                 <button
                     v-if="!isEnded"
                     type="button"
-                    class="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border border-red-200 px-3 text-[11px] font-semibold text-sm-red transition-colors hover:bg-red-50 disabled:opacity-50"
-                    :disabled="busy"
+                    class="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg border px-3 text-[11px] font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50"
+                    :class="
+                        campaign.can_delete === false
+                            ? 'border-gray-200 bg-gray-100 text-gray-400'
+                            : 'border-red-200 text-sm-red hover:bg-red-50'
+                    "
+                    :disabled="busy || campaign.can_delete === false"
+                    :title="
+                        campaign.can_delete === false
+                            ? (campaign.delete_blocked_reason ??
+                              'Campaign masih memiliki kolaborasi yang berjalan')
+                            : 'Akhiri campaign'
+                    "
                     @click="emit('end', campaign)"
                 >
                     Akhiri
                 </button>
             </div>
+
+            <p
+                v-if="
+                    campaign.can_delete === false &&
+                    campaign.delete_blocked_reason
+                "
+                class="mt-2.5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] leading-relaxed text-amber-800"
+            >
+                {{ campaign.delete_blocked_reason }}
+            </p>
         </div>
     </article>
 </template>

@@ -718,7 +718,29 @@ function linkLabel(label: string): string {
                         <ClipboardCheck class="size-3.5" />
                         Buat Laporan Event
                     </button>
+                    <button
+                        type="button"
+                        class="mt-2 inline-flex items-center gap-1 rounded-md border px-2 py-1 text-[11px] font-medium transition-colors"
+                        :class="
+                            row.canDelete
+                                ? 'border-red-200 text-red-600 hover:bg-red-50'
+                                : 'cursor-not-allowed border-gray-200 bg-gray-100 text-gray-400'
+                        "
+                        :disabled="!row.canDelete"
+                        :title="row.deleteBlockedReason ?? 'Hapus proposal'"
+                        @click.stop="deleteRow(row)"
+                    >
+                        <Trash2 class="size-3.5" />
+                        Hapus
+                    </button>
                 </div>
+
+                <p
+                    v-if="!row.canDelete && row.deleteBlockedReason"
+                    class="mt-2 rounded-lg border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-800"
+                >
+                    {{ row.deleteBlockedReason }}
+                </p>
 
                 <dl class="mt-3 space-y-1.5 text-[11px]">
                     <div class="flex justify-between gap-2">

@@ -148,6 +148,8 @@ class ProfileController extends Controller
                 ? route('companies.show', $user->id)
                 : route('accounts.show', $user->id),
             'activeCollaborationCount' => $user->activeCollaborationCount(),
+            'activeCampaignCount' => $user->activeCampaignCount(),
+            'activeProposalCount' => $user->activeProposalCount(),
         ]);
     }
 
@@ -232,11 +234,12 @@ class ProfileController extends Controller
     {
         $user = $request->user();
 
-        // Kerja sama yang belum selesai harus dituntaskan lebih dulu agar
-        // tidak ada mitra yang kehilangan akses di tengah proses.
-        if ($user->activeCollaborationCount() > 0) {
+        // Kerja sama yang berjalan maupun campaign/proposal aktif harus diselesaikan
+        // atau dinonaktifkan terlebih dahulu sebelum akun bisa dihapus.
+        $blockers = $user->accountDeletionBlockers();
+        if ($blockers['message'] !== null) {
             throw ValidationException::withMessages([
-                'account' => __('Akun tidak dapat dihapus karena masih ada kerja sama yang aktif. Selesaikan semua kerja sama terlebih dahulu.'),
+                'account' => $blockers['message'],
             ]);
         }
 

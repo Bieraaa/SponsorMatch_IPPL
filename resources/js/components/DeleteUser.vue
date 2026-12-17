@@ -30,14 +30,43 @@ import { Spinner } from '@/components/ui/spinner';
 const props = withDefaults(
     defineProps<{
         activeCollaborationCount?: number;
+        activeCampaignCount?: number;
+        activeProposalCount?: number;
     }>(),
     {
         activeCollaborationCount: 0,
+        activeCampaignCount: 0,
+        activeProposalCount: 0,
     },
 );
 
 const passwordInput = useTemplateRef('passwordInput');
-const canDelete = computed(() => props.activeCollaborationCount === 0);
+const canDelete = computed(
+    () =>
+        props.activeCollaborationCount === 0 &&
+        props.activeCampaignCount === 0 &&
+        props.activeProposalCount === 0,
+);
+
+const deletionBlockerReasons = computed<string[]>(() => {
+    const reasons: string[] = [];
+
+    if (props.activeCollaborationCount > 0) {
+        reasons.push(
+            `${props.activeCollaborationCount} kolaborasi yang berjalan`,
+        );
+    }
+
+    if (props.activeCampaignCount > 0) {
+        reasons.push(`${props.activeCampaignCount} campaign aktif`);
+    }
+
+    if (props.activeProposalCount > 0) {
+        reasons.push(`${props.activeProposalCount} proposal aktif`);
+    }
+
+    return reasons;
+});
 </script>
 
 <template>
@@ -69,8 +98,8 @@ const canDelete = computed(() => props.activeCollaborationCount === 0);
                     role="alert"
                 >
                     Akun belum bisa dihapus: masih ada
-                    {{ activeCollaborationCount }} kerja sama aktif. Selesaikan
-                    semuanya terlebih dahulu.
+                    {{ deletionBlockerReasons.join(' dan ') }}. Selesaikan atau
+                    nonaktifkan terlebih dahulu.
                 </p>
             </div>
         </div>

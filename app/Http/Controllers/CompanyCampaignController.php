@@ -59,10 +59,21 @@ class CompanyCampaignController extends Controller
             ->groupBy('idCampaign')
             ->pluck('aggregate', 'idCampaign');
 
+        $collaboratedIds = TrackingPipeline::query()
+            ->whereIn('idCampaign', $campaigns->pluck('idCampaign')->all())
+            ->where(function ($query): void {
+                $query->whereIn('stage', ['deal', 'waiting_report', 'done'])
+                    ->orWhereHas('offers', fn ($offers) => $offers->where('status', 'accepted'));
+            })
+            ->distinct()
+            ->pluck('idCampaign')
+            ->flip();
+
         $mapped = $campaigns->map(fn (Campaign $campaign) => CompanyPresenter::campaign(
             $campaign,
             forOwner: true,
             proposalCount: (int) ($counts[$campaign->idCampaign] ?? 0),
+            hasCollaboration: $collaboratedIds->has($campaign->idCampaign),
         ))->values();
 
         $banner = config('sponsormatch.campaign_banner');
@@ -425,6 +436,17 @@ class CompanyCampaignController extends Controller
     public function destroy(Request $request, Campaign $campaign): RedirectResponse
     {
         $this->authorizeCampaign($request->user(), $campaign);
+
+        if ($campaign->hasCollaboration()) {
+            $message = 'Campaign tidak dapat dihapus karena masih ada kolaborasi yang berjalan atau sudah memiliki kerja sama.';
+
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => $message,
+            ]);
+
+            return back()->withErrors(['campaign' => $message]);
+        }
 
         $campaign->deleteAt = now();
         $campaign->status = 'close';

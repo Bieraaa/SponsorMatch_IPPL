@@ -296,6 +296,22 @@ const dynamicDocuments = computed(() => {
     });
 });
 
+const revisionDocuments = computed(() =>
+    dynamicDocuments.value.filter((doc) => doc.review_status === 'revision'),
+);
+
+function isRevisionDocument(doc: OwnerVerificationDocument): boolean {
+    return doc.review_status === 'revision';
+}
+
+function isPreservedDocument(doc: OwnerVerificationDocument): boolean {
+    return (
+        doc.uploaded &&
+        doc.review_status !== 'revision' &&
+        doc.review_status !== 'rejected'
+    );
+}
+
 function documentError(docType: string): string | undefined {
     const errors = form.errors as Record<string, string | undefined>;
 
@@ -548,17 +564,63 @@ function docReviewLabel(status: string | null): string | null {
 
         <div
             v-if="
+                verification.is_revision ||
                 verification.submission?.review_note ||
                 verification.submission?.rejection_reason
             "
-            class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900"
+            class="mt-4 rounded-xl border border-amber-300 bg-amber-50 px-4 py-3 text-xs text-amber-900"
         >
-            <p class="font-semibold">Catatan admin</p>
-            <p class="mt-1 whitespace-pre-line">
+            <p class="font-semibold">
+                {{
+                    verification.is_revision
+                        ? 'Admin meminta revisi verifikasi'
+                        : 'Catatan admin'
+                }}
+            </p>
+            <p
+                v-if="
+                    verification.submission?.review_note ||
+                    verification.submission?.rejection_reason
+                "
+                class="mt-1 whitespace-pre-line"
+            >
                 {{
                     verification.submission.review_note ||
                     verification.submission.rejection_reason
                 }}
+            </p>
+            <div
+                v-if="revisionDocuments.length > 0"
+                class="mt-2 rounded-lg border border-amber-200 bg-white/80 px-3 py-2"
+            >
+                <p class="font-semibold text-amber-900">
+                    Berkas yang perlu direvisi:
+                </p>
+                <ul class="mt-1 list-disc space-y-0.5 pl-4 text-amber-900">
+                    <li v-for="doc in revisionDocuments" :key="doc.type">
+                        <span class="font-semibold">{{ doc.label }}</span>
+                        <span
+                            v-if="
+                                doc.review_note &&
+                                doc.review_note !==
+                                    verification.submission?.review_note
+                            "
+                        >
+                            — {{ doc.review_note }}
+                        </span>
+                    </li>
+                </ul>
+                <p class="mt-1.5 text-[11px] text-amber-800">
+                    Berkas lain yang sudah Anda unggah sebelumnya tetap
+                    tersimpan dan tidak perlu diunggah ulang.
+                </p>
+            </div>
+            <p
+                v-else-if="verification.is_revision"
+                class="mt-1.5 text-[11px] text-amber-800"
+            >
+                Berkas yang sudah Anda unggah sebelumnya tetap tersimpan; Anda
+                hanya perlu mengganti data atau berkas yang diminta admin.
             </p>
         </div>
 
@@ -791,7 +853,14 @@ function docReviewLabel(status: string | null): string | null {
                     <div
                         v-for="doc in dynamicDocuments"
                         :key="doc.type"
-                        class="rounded-xl border border-gray-200 bg-white p-3.5"
+                        class="rounded-xl border p-3.5 transition-colors"
+                        :class="
+                            isRevisionDocument(doc)
+                                ? 'border-amber-400 bg-amber-50/75'
+                                : isPreservedDocument(doc)
+                                  ? 'border-emerald-200 bg-white'
+                                  : 'border-gray-200 bg-white'
+                        "
                     >
                         <div
                             class="flex flex-wrap items-center justify-between gap-2"
@@ -802,17 +871,46 @@ function docReviewLabel(status: string | null): string | null {
                                     >*</span
                                 >
                             </span>
-                            <span
-                                class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
-                                :class="
-                                    doc.required
-                                        ? 'bg-red-50 text-sm-red'
-                                        : 'bg-gray-100 text-gray-600'
-                                "
-                            >
-                                {{ doc.required ? 'Wajib' : 'Opsional' }}
-                            </span>
+                            <div class="flex flex-wrap items-center gap-1.5">
+                                <span
+                                    v-if="isRevisionDocument(doc)"
+                                    class="rounded-full border border-amber-300 bg-amber-100 px-2 py-0.5 text-[10px] font-semibold text-amber-900"
+                                >
+                                    Perlu revisi
+                                </span>
+                                <span
+                                    v-else-if="isPreservedDocument(doc)"
+                                    class="rounded-full bg-emerald-50 px-2 py-0.5 text-[10px] font-semibold text-emerald-700"
+                                >
+                                    {{
+                                        doc.review_status === 'approved'
+                                            ? 'Disetujui · Tersimpan'
+                                            : 'Tersimpan'
+                                    }}
+                                </span>
+                                <span
+                                    class="rounded-full px-2 py-0.5 text-[10px] font-semibold"
+                                    :class="
+                                        doc.required
+                                            ? 'bg-red-50 text-sm-red'
+                                            : 'bg-gray-100 text-gray-600'
+                                    "
+                                >
+                                    {{ doc.required ? 'Wajib' : 'Opsional' }}
+                                </span>
+                            </div>
                         </div>
+
+                        <p
+                            v-if="isRevisionDocument(doc)"
+                            class="mt-1.5 rounded-lg border border-amber-300/80 bg-amber-100/70 px-2.5 py-1.5 text-[11px] leading-relaxed text-amber-900"
+                        >
+                            <span class="font-semibold">Perlu revisi:</span>
+                            {{
+                                doc.review_note ||
+                                'Silakan unggah berkas pengganti yang valid dan terbaca jelas.'
+                            }}
+                        </p>
 
                         <div class="mt-2.5">
                             <input
@@ -821,7 +919,12 @@ function docReviewLabel(status: string | null): string | null {
                                 type="file"
                                 accept=".pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png"
                                 :disabled="form.processing"
-                                class="block w-full cursor-pointer rounded-lg border border-dashed border-gray-300 bg-gray-50/70 p-2 text-xs text-gray-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-sm-navy file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:border-sm-red/50 hover:file:bg-sm-card disabled:cursor-not-allowed disabled:opacity-60"
+                                class="block w-full cursor-pointer rounded-lg border border-dashed p-2 text-xs text-gray-600 file:mr-3 file:cursor-pointer file:rounded-md file:border-0 file:bg-sm-navy file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-sm-card disabled:cursor-not-allowed disabled:opacity-60"
+                                :class="
+                                    isRevisionDocument(doc)
+                                        ? 'border-amber-400 bg-white hover:border-amber-500'
+                                        : 'border-gray-300 bg-gray-50/70 hover:border-sm-red/50'
+                                "
                                 @change="onFileChange(doc.type, $event)"
                             />
 
@@ -873,18 +976,42 @@ function docReviewLabel(status: string | null): string | null {
 
                         <div
                             v-if="doc.uploaded && doc.download_url"
-                            class="mt-2 flex items-center justify-between text-[11px] text-gray-500"
+                            class="mt-2 space-y-1 text-[11px]"
+                            :class="
+                                isRevisionDocument(doc)
+                                    ? 'text-amber-800'
+                                    : 'text-gray-600'
+                            "
                         >
-                            <span class="truncate">
-                                Berkas sebelumnya: {{ doc.original_name }}
-                            </span>
-                            <a
-                                :href="doc.download_url"
-                                class="inline-flex shrink-0 items-center gap-1 font-semibold text-sm-navy hover:text-sm-red"
+                            <div
+                                class="flex items-center justify-between gap-2"
                             >
-                                <Download class="size-3" />
-                                Unduh
-                            </a>
+                                <span class="truncate">
+                                    {{
+                                        isRevisionDocument(doc)
+                                            ? 'Berkas lama (harus diganti):'
+                                            : 'Berkas tersimpan:'
+                                    }}
+                                    {{ doc.original_name }}
+                                </span>
+                                <a
+                                    :href="doc.download_url"
+                                    class="inline-flex shrink-0 items-center gap-1 font-semibold text-sm-navy hover:text-sm-red"
+                                >
+                                    <Download class="size-3" />
+                                    Unduh
+                                </a>
+                            </div>
+                            <p
+                                v-if="
+                                    isPreservedDocument(doc) &&
+                                    !selectedFileNames[doc.type]
+                                "
+                                class="text-[11px] text-emerald-700"
+                            >
+                                Berkas ini tetap tersimpan. Biarkan kosong jika
+                                tidak perlu diganti.
+                            </p>
                         </div>
 
                         <p
@@ -918,9 +1045,11 @@ function docReviewLabel(status: string | null): string | null {
                               ? 'Mengirim pengajuan...'
                               : verification.is_verified
                                 ? 'Kirim Perubahan Data'
-                                : isEo
-                                  ? 'Ajukan Verifikasi EO'
-                                  : 'Ajukan Verifikasi Perusahaan'
+                                : verification.is_revision
+                                  ? 'Kirim Ulang Verifikasi'
+                                  : isEo
+                                    ? 'Ajukan Verifikasi EO'
+                                    : 'Ajukan Verifikasi Perusahaan'
                     }}
                 </button>
             </div>

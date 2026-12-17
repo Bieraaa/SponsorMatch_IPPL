@@ -301,4 +301,18 @@ class Campaign extends Model
     {
         return $this->hasMany(TrackingPipeline::class, 'idCampaign', 'idCampaign');
     }
+
+    /**
+     * Campaign yang sudah memiliki kerja sama atau penawaran yang diterima
+     * tidak dapat dihapus agar riwayat kolaborasi tetap terjaga.
+     */
+    public function hasCollaboration(): bool
+    {
+        return $this->trackings()
+            ->where(function (Builder $query): void {
+                $query->whereIn('stage', ['deal', 'waiting_report', 'done'])
+                    ->orWhereHas('offers', fn (Builder $offers) => $offers->where('status', 'accepted'));
+            })
+            ->exists();
+    }
 }

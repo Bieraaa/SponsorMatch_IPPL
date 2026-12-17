@@ -14,6 +14,7 @@ use App\Notifications\VerificationResultNotification;
 use Carbon\CarbonInterface;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 
@@ -194,6 +195,9 @@ class VerificationService
         $proposed = is_array($rawPayload) && is_array($rawPayload['proposed_identity'] ?? null)
             ? $rawPayload['proposed_identity']
             : [];
+        $storedNumbers = is_array($rawPayload) && is_array($rawPayload['numbers'] ?? null)
+            ? $rawPayload['numbers']
+            : [];
 
         $businessForm = $this->businessForm($user, $proposed ?: null);
         $isAuthorizedRep = $this->isAuthorizedRepresentative($user, $proposed ?: null);
@@ -222,7 +226,8 @@ class VerificationService
             $record = $identityByType->get($typeStr);
             $rawValue = $record instanceof IdentityNumber && filled($record->number_encrypted)
                 ? $record->number_encrypted
-                : (data_get($proposed, "numbers.{$typeStr}")
+                : ($storedNumbers[$typeStr]
+                    ?? data_get($proposed, "numbers.{$typeStr}")
                     ?? ($typeStr === 'npwp' ? $profile?->npwp : ($typeStr === 'nib' ? $profile?->nib : null)));
             $value = is_string($rawValue) && trim($rawValue) !== '' ? trim($rawValue) : null;
 
@@ -318,8 +323,14 @@ class VerificationService
         $proposed = is_array($rawPayload) && is_array($rawPayload['proposed_identity'] ?? null)
             ? $rawPayload['proposed_identity']
             : [];
+        $storedNumbers = is_array($rawPayload) && is_array($rawPayload['numbers'] ?? null)
+            ? $rawPayload['numbers']
+            : [];
         $storedTextFields = is_array($rawPayload) && is_array($rawPayload['text_fields'] ?? null)
             ? $rawPayload['text_fields']
+            : [];
+        $storedNumbers = is_array($rawPayload) && is_array($rawPayload['numbers'] ?? null)
+            ? $rawPayload['numbers']
             : [];
 
         $rawEoType = $proposed['eo_type'] ?? $profile?->eo_type;
@@ -352,14 +363,16 @@ class VerificationService
         $identityByType = $user->identityNumbers->keyBy('type');
         $docsByType = $submission?->documents?->keyBy('document_type') ?? collect();
 
-        $buildNumbers = function (array $numberTypes) use ($identityByType, $proposed, $numberLabels): array {
+        $buildNumbers = function (array $numberTypes) use ($identityByType, $proposed, $storedNumbers, $numberLabels): array {
             $out = [];
             foreach ($numberTypes as $type) {
                 $typeStr = (string) $type;
                 $record = $identityByType->get($typeStr);
                 $rawValue = $record instanceof IdentityNumber && filled($record->number_encrypted)
                     ? $record->number_encrypted
-                    : (data_get($proposed, "numbers.{$typeStr}") ?? data_get($proposed, $typeStr));
+                    : ($storedNumbers[$typeStr]
+                        ?? data_get($proposed, "numbers.{$typeStr}")
+                        ?? data_get($proposed, $typeStr));
                 $value = is_string($rawValue) && trim($rawValue) !== '' ? trim($rawValue) : null;
 
                 $out[] = [
@@ -515,11 +528,25 @@ class VerificationService
         $numberTypes = array_values($matrix['numbers'] ?? []);
         $textReqs = $matrix['text_fields'] ?? [];
 
+        $previousSubmission = VerificationSubmission::query()
+            ->where('user_id', $user->id)
+            ->where('type', $type)
+            ->with('documents')
+            ->orderByDesc('id')
+            ->first();
+
+        // Berkas yang tidak diminta revisi dari pengajuan `revision` sebelumnya
+        // tetap dipertahankan agar user cukup mengganti berkas yang bermasalah.
+        $reusablePreviousDocs = $previousSubmission !== null
+            && $previousSubmission->status === VerificationSubmission::STATUS_REVISION
+            ? $previousSubmission->documents->keyBy('document_type')
+            : collect();
+
         $this->validateNumbers($numberTypes, $numbers);
         $this->validateTextFields($textReqs, $textFields);
-        $this->validateDocuments($docMatrix, $documents, $user, $proposed);
+        $this->validateDocuments($docMatrix, $documents, $user, $proposed, $reusablePreviousDocs);
 
-        return DB::transaction(function () use ($user, $documents, $numbers, $textFields, $type, $docMatrix, $proposed): VerificationSubmission {
+        return DB::transaction(function () use ($user, $documents, $numbers, $textFields, $type, $docMatrix, $proposed, $reusablePreviousDocs): VerificationSubmission {
             $lockedUser = User::query()->whereKey($user->id)->lockForUpdate()->firstOrFail();
 
             if ($type === VerificationSubmission::TYPE_CHANGE) {
@@ -554,10 +581,39 @@ class VerificationService
                 ],
             ]);
 
+            $disk = (string) config('verification.documents.disk', 'local');
+
             foreach ($docMatrix as $docType => $meta) {
-                $file = $documents[$docType] ?? null;
+                $docKey = (string) $docType;
+                $file = $documents[$docKey] ?? null;
                 if ($file instanceof UploadedFile) {
-                    $this->storeDocument($submission, (string) $docType, $file, $version);
+                    $this->storeDocument($submission, $docKey, $file, $version);
+
+                    continue;
+                }
+
+                /** @var VerificationDocument|null $prevDoc */
+                $prevDoc = $reusablePreviousDocs->get($docKey);
+
+                if (
+                    $prevDoc !== null
+                    && ! in_array($prevDoc->review_status, [VerificationDocument::STATUS_REVISION, VerificationDocument::STATUS_REJECTED], true)
+                    && filled($prevDoc->file_path)
+                    && Storage::disk($disk)->exists($prevDoc->file_path)
+                ) {
+                    VerificationDocument::create([
+                        'verification_submission_id' => $submission->id,
+                        'document_type' => $docKey,
+                        'file_path' => $prevDoc->file_path,
+                        'original_name' => $prevDoc->original_name,
+                        'mime_type' => $prevDoc->mime_type,
+                        'file_size' => $prevDoc->file_size,
+                        'version' => $prevDoc->version,
+                        'review_status' => $prevDoc->review_status === VerificationDocument::STATUS_APPROVED
+                            ? VerificationDocument::STATUS_APPROVED
+                            : VerificationDocument::STATUS_PENDING,
+                        'review_note' => null,
+                    ]);
                 }
             }
 
@@ -664,12 +720,15 @@ class VerificationService
      * @param  array<string, mixed>  $docMatrix
      * @param  array<string, UploadedFile|null>  $documents
      * @param  array<string, mixed>|null  $proposed
+     * @param  \Illuminate\Support\Collection<string, VerificationDocument>|null  $reusablePreviousDocs
      */
-    private function validateDocuments(array $docMatrix, array $documents, User $user, ?array $proposed = null): void
+    private function validateDocuments(array $docMatrix, array $documents, User $user, ?array $proposed = null, $reusablePreviousDocs = null): void
     {
+        $disk = (string) config('verification.documents.disk', 'local');
         $maxKb = (int) config('verification.documents.max_kb', 5120);
         $allowedMimes = (array) config('verification.documents.mimetypes', []);
         $allowedExt = (array) config('verification.documents.extensions', []);
+        $prevDocs = $reusablePreviousDocs ?? collect();
 
         $errors = [];
 
@@ -677,10 +736,29 @@ class VerificationService
             $meta = is_array($meta) ? $meta : [];
             $required = $this->isDocumentRequired($user, $meta, $proposed);
             $file = $documents[$docType] ?? null;
+            /** @var VerificationDocument|null $prevDoc */
+            $prevDoc = $prevDocs->get((string) $docType);
 
             if (! $file instanceof UploadedFile) {
+                if ($prevDoc !== null && $prevDoc->review_status === VerificationDocument::STATUS_REVISION) {
+                    $errors["documents.{$docType}"] = 'Berkas ini perlu direvisi. Silakan unggah berkas pengganti.';
+
+                    continue;
+                }
+
+                $canReusePrevious = $prevDoc !== null
+                    && $prevDoc->review_status !== VerificationDocument::STATUS_REJECTED
+                    && filled($prevDoc->file_path)
+                    && Storage::disk($disk)->exists($prevDoc->file_path);
+
+                if ($canReusePrevious) {
+                    continue;
+                }
+
                 if ($required) {
-                    $errors["documents.{$docType}"] = 'Dokumen wajib diunggah.';
+                    $errors["documents.{$docType}"] = $prevDoc?->review_status === VerificationDocument::STATUS_REJECTED
+                        ? 'Berkas sebelumnya ditolak. Silakan unggah berkas baru.'
+                        : 'Dokumen wajib diunggah.';
                 }
 
                 continue;
@@ -808,8 +886,14 @@ class VerificationService
         ]);
     }
 
-    public function review(User $admin, VerificationSubmission $submission, string $decision, ?string $note = null, array $documentStatuses = []): VerificationSubmission
-    {
+    public function review(
+        User $admin,
+        VerificationSubmission $submission,
+        string $decision,
+        ?string $note = null,
+        array $documentStatuses = [],
+        array $documentNotes = [],
+    ): VerificationSubmission {
         $allowed = ['approve', 'revision', 'reject'];
         if (! in_array($decision, $allowed, true)) {
             throw ValidationException::withMessages(['decision' => 'Keputusan tidak valid.']);
@@ -819,14 +903,20 @@ class VerificationService
             throw ValidationException::withMessages(['note' => 'Alasan wajib diisi untuk revisi/tolak.']);
         }
 
-        return DB::transaction(function () use ($admin, $submission, $decision, $note, $documentStatuses): VerificationSubmission {
+        return DB::transaction(function () use ($admin, $submission, $decision, $note, $documentStatuses, $documentNotes): VerificationSubmission {
             $submission = VerificationSubmission::query()->whereKey($submission->id)->lockForUpdate()->with(['documents', 'user'])->firstOrFail();
             $user = $submission->user;
 
             foreach ($submission->documents as $doc) {
                 $status = $documentStatuses[$doc->id] ?? $documentStatuses[(string) $doc->id] ?? null;
+                $rawDocNote = $documentNotes[$doc->id] ?? $documentNotes[(string) $doc->id] ?? null;
+                $docNote = is_string($rawDocNote) && trim($rawDocNote) !== '' ? trim($rawDocNote) : null;
+
                 if (is_string($status) && in_array($status, [VerificationDocument::STATUS_APPROVED, VerificationDocument::STATUS_REVISION, VerificationDocument::STATUS_REJECTED, VerificationDocument::STATUS_PENDING], true)) {
-                    $doc->forceFill(['review_status' => $status, 'review_note' => $note])->save();
+                    $effectiveNote = $docNote
+                        ?? (in_array($status, [VerificationDocument::STATUS_REVISION, VerificationDocument::STATUS_REJECTED], true) ? $note : null);
+
+                    $doc->forceFill(['review_status' => $status, 'review_note' => $effectiveNote])->save();
                 }
             }
 

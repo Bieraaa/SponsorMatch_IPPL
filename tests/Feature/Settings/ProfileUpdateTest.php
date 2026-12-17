@@ -3,6 +3,9 @@
 namespace Tests\Feature\Settings;
 
 use App\Enums\UserRole;
+use App\Models\Campaign;
+use App\Models\Kategori;
+use App\Models\Proposal;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
@@ -362,5 +365,104 @@ class ProfileUpdateTest extends TestCase
             ->assertRedirect(route('profile.edit'));
 
         $this->assertNotNull($user->fresh());
+    }
+
+    public function test_company_with_active_campaign_cannot_delete_account_until_deactivated(): void
+    {
+        $kategori = Kategori::create([
+            'name' => 'Teknologi',
+            'deskripsiKategori' => 'Event teknologi.',
+        ]);
+        $company = User::factory()->company()->create();
+        $campaign = Campaign::create([
+            'idUser' => $company->id,
+            'idKategori' => $kategori->idKategori,
+            'title' => 'Campaign Aktif Blokir Hapus',
+            'description' => 'Deskripsi campaign.',
+            'target_audience' => 'Umum',
+            'budgetMin' => 1_000_000,
+            'budgetMax' => 5_000_000,
+            'supportType' => 'Dana',
+            'estimatedParticipant' => 200,
+            'file_path' => '',
+            'periodStart' => now()->toDateString(),
+            'periodEnd' => now()->addWeek()->toDateString(),
+            'status' => Campaign::STATUS_ACTIVE,
+        ]);
+
+        $this->actingAs($company)
+            ->from(route('profile.edit'))
+            ->delete(route('profile.destroy'), [
+                'password' => 'password',
+                'password_confirmation' => 'password',
+            ])
+            ->assertSessionHasErrors('account')
+            ->assertRedirect(route('profile.edit'));
+
+        $this->assertNotNull($company->fresh());
+        $this->assertNull($company->fresh()->deleted_at);
+
+        // Setelah campaign dinonaktifkan menjadi draft/selesai, akun boleh dihapus.
+        $campaign->forceFill(['status' => Campaign::STATUS_CLOSED])->save();
+
+        $this->actingAs($company)
+            ->delete(route('profile.destroy'), [
+                'password' => 'password',
+                'password_confirmation' => 'password',
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('home'));
+
+        $this->assertSoftDeleted($company);
+    }
+
+    public function test_eo_with_active_proposal_cannot_delete_account_until_removed_or_ended(): void
+    {
+        $kategori = Kategori::create([
+            'name' => 'Musik',
+            'deskripsiKategori' => 'Event musik.',
+        ]);
+        $eo = User::factory()->create();
+        $proposal = Proposal::create([
+            'idUser' => $eo->id,
+            'idKategori' => $kategori->idKategori,
+            'title' => 'Proposal Aktif Blokir Hapus',
+            'desctiption' => 'Deskripsi proposal.',
+            'target_audience' => 'Mahasiswa',
+            'location' => 'Bandung',
+            'needType' => 'Dana',
+            'budgetMin' => 5_000_000,
+            'budgetMax' => 15_000_000,
+            'benefits' => 'Logo panggung',
+            'file_path' => 'proposals/uji.pdf',
+            'status' => 'published',
+            'start_date' => now()->addWeek()->toDateString(),
+            'end_date' => now()->addWeeks(2)->toDateString(),
+        ]);
+
+        $this->actingAs($eo)
+            ->from(route('profile.edit'))
+            ->delete(route('profile.destroy'), [
+                'password' => 'password',
+                'password_confirmation' => 'password',
+            ])
+            ->assertSessionHasErrors('account')
+            ->assertRedirect(route('profile.edit'));
+
+        $this->assertNotNull($eo->fresh());
+        $this->assertNull($eo->fresh()->deleted_at);
+
+        // Proposal berstatus draft tidak dihitung aktif, sehingga akun dapat dihapus.
+        $proposal->forceFill(['status' => 'draft'])->save();
+
+        $this->actingAs($eo)
+            ->delete(route('profile.destroy'), [
+                'password' => 'password',
+                'password_confirmation' => 'password',
+            ])
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('home'));
+
+        $this->assertSoftDeleted($eo);
     }
 }

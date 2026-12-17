@@ -169,6 +169,16 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
     }
 
     /**
+     * Proposal sponsorship milik akun Event Organizer.
+     *
+     * @return HasMany<Proposal, $this>
+     */
+    public function proposals(): HasMany
+    {
+        return $this->hasMany(Proposal::class, 'idUser', 'id');
+    }
+
+    /**
      * Riwayat langganan Premium (tabel baru `subscriptions`, bukan
      * `subscription` legacy).
      *
@@ -281,6 +291,70 @@ class User extends Authenticatable implements MustVerifyEmail, PasskeyUser
         }
 
         return $query->count();
+    }
+
+    /**
+     * Jumlah campaign perusahaan yang masih terhitung aktif.
+     */
+    public function activeCampaignCount(): int
+    {
+        if (! $this->isCompany()) {
+            return 0;
+        }
+
+        return $this->campaigns()->active()->count();
+    }
+
+    /**
+     * Jumlah proposal EO yang sudah terbit dan tanggal eventnya belum lewat.
+     */
+    public function activeProposalCount(): int
+    {
+        if (! $this->isEventOrganizer()) {
+            return 0;
+        }
+
+        return $this->proposals()
+            ->where('status', '!=', 'draft')
+            ->notEnded()
+            ->count();
+    }
+
+    /**
+     * Ringkasan penghalang penghapusan akun (kolaborasi, campaign, atau proposal aktif).
+     *
+     * @return array{collaborations: int, campaigns: int, proposals: int, message: string|null}
+     */
+    public function accountDeletionBlockers(): array
+    {
+        $collaborations = $this->activeCollaborationCount();
+        $campaigns = $this->activeCampaignCount();
+        $proposals = $this->activeProposalCount();
+
+        $reasons = [];
+
+        if ($collaborations > 0) {
+            $reasons[] = "{$collaborations} kolaborasi yang masih berjalan";
+        }
+
+        if ($campaigns > 0) {
+            $reasons[] = "{$campaigns} campaign yang masih aktif";
+        }
+
+        if ($proposals > 0) {
+            $reasons[] = "{$proposals} proposal yang masih aktif";
+        }
+
+        $message = $reasons !== []
+            ? 'Akun tidak dapat dihapus karena masih ada '.implode(' dan ', $reasons).'. Selesaikan atau nonaktifkan terlebih dahulu.'
+            : null;
+
+        return [
+            'collaborations' => $collaborations,
+            'campaigns' => $campaigns,
+            'proposals' => $proposals,
+            'message' => $message,
+        ];
     }
 
     public function sendPasswordResetNotification($token): void

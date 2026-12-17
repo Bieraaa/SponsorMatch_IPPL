@@ -38,8 +38,16 @@ class CompanyPresenter
      * @param  bool  $forOwner  Sertakan informasi internal (mis. jumlah proposal).
      * @return array<string, mixed>
      */
-    public static function campaign(Campaign $campaign, bool $forOwner = false, ?int $proposalCount = null): array
-    {
+    public static function campaign(
+        Campaign $campaign,
+        bool $forOwner = false,
+        ?int $proposalCount = null,
+        ?bool $hasCollaboration = null,
+    ): array {
+        $lockedByCollaboration = $forOwner
+            ? ($hasCollaboration ?? $campaign->hasCollaboration())
+            : false;
+
         return [
             'id' => (int) $campaign->idCampaign,
             'title' => $campaign->title,
@@ -69,6 +77,10 @@ class CompanyPresenter
             'is_active' => $campaign->isActive(),
             'brief_document' => $campaign->briefDocumentName(),
             'proposal_count' => $forOwner ? (int) ($proposalCount ?? 0) : null,
+            'can_delete' => $forOwner ? ! $lockedByCollaboration : null,
+            'delete_blocked_reason' => $forOwner && $lockedByCollaboration
+                ? 'Campaign tidak dapat dihapus karena masih ada kolaborasi yang berjalan atau sudah memiliki kerja sama.'
+                : null,
         ];
     }
 }

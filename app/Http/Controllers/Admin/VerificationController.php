@@ -135,6 +135,8 @@ class VerificationController extends Controller
             'decision' => ['required', 'string', 'in:approve,revision,reject,reopen,request_reverify'],
             'note' => ['nullable', 'string', 'max:2000'],
             'document_statuses' => ['nullable', 'array'],
+            'document_notes' => ['nullable', 'array'],
+            'document_notes.*' => ['nullable', 'string', 'max:500'],
         ]);
 
         $admin = $request->user();
@@ -185,6 +187,7 @@ class VerificationController extends Controller
             $decision,
             $validated['note'] ?? null,
             $validated['document_statuses'] ?? [],
+            $validated['document_notes'] ?? [],
         );
 
         return back();

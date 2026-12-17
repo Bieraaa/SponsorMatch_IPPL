@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\Campaign;
 use App\Models\Kategori;
 use App\Models\Proposal;
+use App\Models\TrackingPipeline;
 use App\Models\User;
 use App\Services\CompanyMatchingService;
 use App\Services\CompanyPresenter;
@@ -261,6 +262,62 @@ class CampaignExtensionTest extends TestCase
         $this->assertSame([], $campaign->objectives);
         $this->assertSame([], $campaign->event_categories);
         $this->assertSame([], $campaign->regions);
+    }
+
+    public function test_campaign_with_collaboration_cannot_be_deleted_and_shows_warning(): void
+    {
+        $company = User::factory()->company()->create();
+        $eo = User::factory()->create();
+        $campaign = $this->campaign($company, [
+            'status' => Campaign::STATUS_ACTIVE,
+        ]);
+        $proposal = Proposal::create([
+            'idUser' => $eo->id,
+            'idKategori' => $this->kategori->idKategori,
+            'title' => 'Proposal Kolaborasi',
+            'desctiption' => 'Deskripsi',
+            'target_audience' => 'Umum',
+            'location' => 'Jakarta',
+            'needType' => 'Dana',
+            'budgetMin' => 1_000_000,
+            'budgetMax' => 5_000_000,
+            'benefits' => 'Logo',
+            'file_path' => 'proposals/kolab.pdf',
+            'status' => 'published',
+            'start_date' => now()->addWeek()->toDateString(),
+            'end_date' => now()->addWeeks(2)->toDateString(),
+        ]);
+        TrackingPipeline::create([
+            'idProposal' => $proposal->idProposal,
+            'idCampaign' => $campaign->idCampaign,
+            'company_user_id' => $company->id,
+            'stage' => 'deal',
+            'initiatedBy' => 'Event_Organizer',
+        ]);
+
+        $this->actingAs($company)
+            ->from(route('company.campaigns.index'))
+            ->delete(route('company.campaigns.destroy', $campaign))
+            ->assertSessionHasErrors('campaign')
+            ->assertRedirect(route('company.campaigns.index'));
+
+        $this->assertNull($campaign->fresh()->deleteAt);
+
+        $props = $this->actingAs($company)
+            ->get(route('company.campaigns.index'))
+            ->assertOk()
+            ->viewData('page')['props'];
+        $presented = collect($props['campaigns'])->firstWhere('id', $campaign->idCampaign);
+        $this->assertFalse($presented['can_delete']);
+        $this->assertStringContainsString('masih ada kolaborasi yang berjalan', (string) $presented['delete_blocked_reason']);
+
+        // Campaign tanpa kerja sama tetap bisa diakhiri/dihapus.
+        $cleanCampaign = $this->campaign($company, ['status' => Campaign::STATUS_DRAFT]);
+        $this->actingAs($company)
+            ->delete(route('company.campaigns.destroy', $cleanCampaign))
+            ->assertSessionHasNoErrors()
+            ->assertRedirect();
+        $this->assertNotNull($cleanCampaign->fresh()->deleteAt);
     }
 
     /**

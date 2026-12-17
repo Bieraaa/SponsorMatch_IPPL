@@ -862,7 +862,7 @@ class ProposalService
             'canSubmitReport' => $this->canSubmitReport($proposal),
             'canDelete' => ! $accepted,
             'deleteBlockedReason' => $accepted
-                ? 'Proposal tidak bisa dihapus karena sudah diterima atau sedang berjalan sebagai kolaborasi.'
+                ? 'Proposal tidak bisa dihapus karena masih ada kolaborasi yang berjalan atau sudah memiliki kerja sama.'
                 : null,
             'sponsorName' => $profile?->companyName ?? $company?->name,
             'sponsorIndustry' => $profile?->industry,
@@ -1125,7 +1125,7 @@ class ProposalService
                 'canSubmitReport' => $this->canSubmitReport($proposal),
                 'canDelete' => ! $this->hasAcceptedCollaboration($proposal),
                 'deleteBlockedReason' => $this->hasAcceptedCollaboration($proposal)
-                    ? 'Proposal tidak bisa dihapus karena sudah diterima atau sedang berjalan sebagai kolaborasi.'
+                    ? 'Proposal tidak bisa dihapus karena masih ada kolaborasi yang berjalan atau sudah memiliki kerja sama.'
                     : null,
                 'trackingId' => $tracking?->idTracking,
             ],

@@ -1093,12 +1093,14 @@ class ProposalController extends Controller
         $proposal->loadMissing(['trackings.offers', 'trackings.report', 'trackings.supportConfirmation']);
 
         if ($proposal->isLockedForEditing()) {
+            $message = 'Proposal tidak bisa dihapus karena masih ada kolaborasi yang berjalan atau sudah memiliki kerja sama.';
+
             Inertia::flash('toast', [
                 'type' => 'error',
-                'message' => 'Proposal tidak bisa dihapus karena sudah diterima atau sedang berjalan sebagai kolaborasi.',
+                'message' => $message,
             ]);
 
-            return back();
+            return back()->withErrors(['proposal' => $message]);
         }
 
         DB::transaction(function () use ($proposal): void {
