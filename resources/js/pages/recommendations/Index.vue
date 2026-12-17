@@ -130,7 +130,13 @@ function changePage(page: number): void {
 
     router.get(
         recommendationsIndex().url,
-        { proposal: props.selectedProposalId, page },
+        {
+            proposal: props.selectedProposalId,
+            ...(props.active_saved_filter_id
+                ? { saved_filter: props.active_saved_filter_id }
+                : (props.active_filters ?? {})),
+            page,
+        },
         {
             preserveState: true,
             preserveScroll: true,

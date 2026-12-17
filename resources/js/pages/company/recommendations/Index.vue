@@ -94,7 +94,12 @@ function changePage(page: number): void {
 
     router.get(
         companyRecommendationsIndex().url,
-        { page },
+        {
+            ...(props.active_saved_filter_id
+                ? { saved_filter: props.active_saved_filter_id }
+                : (props.active_filters ?? {})),
+            page,
+        },
         {
             preserveState: true,
             preserveScroll: true,

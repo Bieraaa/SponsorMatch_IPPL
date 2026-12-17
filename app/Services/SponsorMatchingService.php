@@ -128,8 +128,15 @@ class SponsorMatchingService
             ->pluck('name')
             ->map(fn ($name) => (string) $name)
             ->all();
-        if ($campaign !== null && $campaign->kategori?->name) {
-            $categories[] = (string) $campaign->kategori->name;
+        if ($campaign !== null) {
+            if ($campaign->kategori?->name) {
+                $categories[] = (string) $campaign->kategori->name;
+            }
+            foreach ((array) ($campaign->event_categories ?? []) as $eventCategory) {
+                if (is_string($eventCategory) && trim($eventCategory) !== '') {
+                    $categories[] = $eventCategory;
+                }
+            }
         }
 
         $categoryKeys = collect($categories)
@@ -213,8 +220,15 @@ class SponsorMatchingService
                     ->pluck('name')
                     ->map(fn ($name) => (string) $name)
                     ->all();
-                if ($campaign !== null && $campaign->kategori?->name) {
-                    $categories[] = (string) $campaign->kategori->name;
+                foreach ($activeCampaigns as $activeCampaign) {
+                    if ($activeCampaign->kategori?->name) {
+                        $categories[] = (string) $activeCampaign->kategori->name;
+                    }
+                    foreach ((array) ($activeCampaign->event_categories ?? []) as $eventCategory) {
+                        if (is_string($eventCategory) && trim($eventCategory) !== '') {
+                            $categories[] = $eventCategory;
+                        }
+                    }
                 }
 
                 $categoryKeys = collect($categories)
@@ -268,8 +282,15 @@ class SponsorMatchingService
         $limit = max(1, (int) config('recommendation.limits.max_candidates', 24));
 
         return $pool
-            ->sortByDesc(fn (array $row) => $row['local']['score'])
-            ->sortBy(fn (array $row) => $row['local']['company_name'])
+            ->sort(function (array $left, array $right): int {
+                $scoreCmp = (int) $right['local']['score'] <=> (int) $left['local']['score'];
+
+                if ($scoreCmp !== 0) {
+                    return $scoreCmp;
+                }
+
+                return strcmp((string) $left['local']['company_name'], (string) $right['local']['company_name']);
+            })
             ->take($limit)
             ->values();
     }
@@ -278,9 +299,22 @@ class SponsorMatchingService
     {
         return $campaigns
             ->filter(function (Campaign $campaign) use ($proposalKey): bool {
-                $key = $this->scoring->normalizeCategory($campaign->kategori?->name, true);
+                if ($proposalKey === null) {
+                    return false;
+                }
 
-                return $proposalKey !== null && $key === $proposalKey;
+                $key = $this->scoring->normalizeCategory($campaign->kategori?->name, true);
+                if ($key === $proposalKey) {
+                    return true;
+                }
+
+                foreach ((array) ($campaign->event_categories ?? []) as $eventCategory) {
+                    if ($this->scoring->normalizeCategory((string) $eventCategory, true) === $proposalKey) {
+                        return true;
+                    }
+                }
+
+                return false;
             })
             ->sortByDesc(fn (Campaign $campaign) => $this->budgetOverlaps(
                 (int) $proposal->budgetMin,
@@ -361,17 +395,32 @@ class SponsorMatchingService
     private function persist(Proposal $proposal, array $results, string $hash): void
     {
         try {
+            $keptCompanyIds = collect($results)
+                ->pluck('company_id')
+                ->map(fn ($id): int => (int) $id)
+                ->all();
+
             SponsorMatch::query()
                 ->where('direction', self::DIRECTION)
                 ->where('idProposal', $proposal->idProposal)
+                ->when(
+                    $keptCompanyIds !== [],
+                    fn ($query) => $query->whereNotIn('company_user_id', $keptCompanyIds),
+                )
                 ->delete();
+
+            $existingByCompany = SponsorMatch::query()
+                ->where('direction', self::DIRECTION)
+                ->where('idProposal', $proposal->idProposal)
+                ->get()
+                ->keyBy('company_user_id');
 
             foreach ($results as $result) {
                 try {
-                    SponsorMatch::query()->create([
-                        'idProposal' => $proposal->idProposal,
+                    /** @var SponsorMatch|null $existing */
+                    $existing = $existingByCompany->get((int) $result['company_id']);
+                    $attributes = [
                         'idCampaign' => $result['campaign_id'],
-                        'company_user_id' => $result['company_id'],
                         'score' => $result['score'],
                         'reason' => $result['reason'],
                         'factors' => $result['factors'],
@@ -383,7 +432,26 @@ class SponsorMatchingService
                         'input_hash' => $hash,
                         'recomputed_at' => now(),
                         'generateAt' => now(),
+                    ];
+
+                    if ($existing instanceof SponsorMatch) {
+                        if ($existing->ai_bonus !== null && in_array((string) $existing->ai_status, ['ok', 'stale'], true)) {
+                            $attributes['ai_final_score'] = max(0, min(100, (int) $result['score'] + (int) $existing->ai_bonus));
+                            if ($existing->input_hash !== $hash && $existing->ai_status === 'ok') {
+                                $attributes['ai_status'] = 'stale';
+                            }
+                        }
+
+                        $existing->update($attributes);
+
+                        continue;
+                    }
+
+                    SponsorMatch::query()->create([
+                        'idProposal' => $proposal->idProposal,
+                        'company_user_id' => $result['company_id'],
                         'notifiedAt' => null,
+                        ...$attributes,
                     ]);
                 } catch (Throwable $e) {
                     Log::warning('Gagal menyimpan satu hasil matching: '.$e->getMessage());
@@ -421,9 +489,13 @@ class SponsorMatchingService
             ],
             'candidates' => $candidates->map(fn (array $candidate): array => [
                 'company' => (int) $candidate['company']->id,
+                'industry' => $candidate['profile']->industry,
+                'target_audience' => $candidate['campaign']?->target_audience ?? $candidate['profile']->target_audience,
                 'categories' => $candidate['categories'],
                 'funding' => [$candidate['funding_min'], $candidate['funding_max']],
                 'campaign' => $candidate['campaign']?->idCampaign,
+                'campaign_updated' => optional($candidate['campaign']?->updateAt)->toDateTimeString(),
+                'regions' => $candidate['campaign']?->regions ?? [],
             ])->values()->all(),
         ], JSON_UNESCAPED_UNICODE));
     }

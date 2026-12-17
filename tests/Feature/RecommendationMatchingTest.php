@@ -650,6 +650,113 @@ class RecommendationMatchingTest extends TestCase
         $this->assertNoGeminiRequest();
     }
 
+    public function test_company_recommendation_recomputes_when_active_campaign_adds_event_categories(): void
+    {
+        config(['services.gemini.key' => null]);
+
+        $musik = Kategori::create([
+            'name' => 'Musik',
+            'deskripsiKategori' => 'Konser dan festival musik.',
+        ]);
+
+        $company = User::factory()->company()->create();
+        $this->makeProfile($company, [
+            'categories' => [$this->kategori->idKategori],
+            'sponsorship_min' => null,
+            'sponsorship_max' => null,
+        ]);
+
+        $eo = User::factory()->create();
+        $proposal = $this->makeProposal($eo, [
+            'idKategori' => $musik->idKategori,
+            'title' => 'Konser Kampus Harmoni',
+        ]);
+
+        // Awal: profil perusahaan hanya minat Teknologi dan tanpa anggaran/campaign -> musik tidak cocok.
+        $initialProps = $this->actingAs($company)
+            ->get(route('company.recommendations.index'))
+            ->assertOk()
+            ->viewData('page')['props'];
+        $this->assertSame(0, $initialProps['recommendations']['total']);
+
+        // Perusahaan mengaktifkan campaign dengan `event_categories` berisi `musik` -> hash berubah otomatis.
+        $campaign = $this->makeCampaign($company, [
+            'idKategori' => $this->kategori->idKategori,
+            'event_categories' => ['musik'],
+            'objectives' => ['brand_awareness'],
+        ]);
+
+        $updatedProps = $this->actingAs($company)
+            ->get(route('company.recommendations.index'))
+            ->assertOk()
+            ->viewData('page')['props'];
+
+        $this->assertSame(1, $updatedProps['recommendations']['total']);
+        $item = $updatedProps['recommendations']['data'][0];
+        $this->assertSame($proposal->idProposal, $item['proposal_id']);
+        $this->assertSame($campaign->idCampaign, $item['campaign']['id']);
+        $this->assertNotContains('Kategori', $item['data_less']);
+
+        // Arah EO -> perusahaan juga mengenali campaign tersebut lewat `event_categories`.
+        $eoProps = $this->actingAs($eo)
+            ->get(route('recommendations.index', ['proposal' => $proposal->idProposal]))
+            ->assertOk()
+            ->viewData('page')['props'];
+
+        $this->assertSame(1, $eoProps['recommendations']['total']);
+        $this->assertSame($company->id, $eoProps['recommendations']['data'][0]['company_id']);
+        $this->assertSame($campaign->idCampaign, $eoProps['recommendations']['data'][0]['campaign']['id']);
+    }
+
+    public function test_refresh_preserves_existing_ai_analysis_for_both_directions(): void
+    {
+        config([
+            'services.gemini.key' => null,
+            'recommendation_ai.ranking.enabled' => true,
+        ]);
+
+        $eo = User::factory()->create();
+        $proposal = $this->makeProposal($eo);
+        $company = User::factory()->company()->create();
+        $this->makeProfile($company);
+
+        $this->actingAs($eo)->get(route('recommendations.index', ['proposal' => $proposal->idProposal]))->assertOk();
+        $this->actingAs($company)->get(route('company.recommendations.index'))->assertOk();
+
+        $eoMatch = SponsorMatch::query()
+            ->where('direction', SponsorMatch::DIRECTION_EO_TO_COMPANY)
+            ->where('idProposal', $proposal->idProposal)
+            ->firstOrFail();
+        $companyMatch = SponsorMatch::query()
+            ->where('direction', SponsorMatch::DIRECTION_COMPANY_TO_EO)
+            ->where('company_user_id', $company->id)
+            ->firstOrFail();
+
+        foreach ([$eoMatch, $companyMatch] as $match) {
+            $match->update([
+                'ai_status' => 'ok',
+                'ai_model' => 'gemini-flash-latest',
+                'ai_relevance' => 88,
+                'ai_confidence' => 0.85,
+                'ai_bonus' => 9,
+                'ai_final_score' => min(100, $match->score + 9),
+                'ai_reason' => 'Selaras dengan audiens mahasiswa.',
+            ]);
+        }
+
+        $this->actingAs($eo)->post(route('recommendations.refresh', ['proposal' => $proposal->idProposal]))->assertRedirect();
+        $this->actingAs($company)->post(route('company.recommendations.refresh'))->assertRedirect();
+
+        $this->assertSame('Selaras dengan audiens mahasiswa.', $eoMatch->fresh()->ai_reason);
+        $this->assertSame(9, $eoMatch->fresh()->ai_bonus);
+        $this->assertSame('ok', $eoMatch->fresh()->ai_status);
+
+        $this->assertSame('Selaras dengan audiens mahasiswa.', $companyMatch->fresh()->ai_reason);
+        $this->assertSame(9, $companyMatch->fresh()->ai_bonus);
+        $this->assertSame('ok', $companyMatch->fresh()->ai_status);
+        $this->assertNoGeminiRequest();
+    }
+
     public function test_profile_fallback_label_is_used_when_no_campaign_is_active(): void
     {
         config(['services.gemini.key' => null]);
