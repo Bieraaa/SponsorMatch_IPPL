@@ -209,7 +209,11 @@ const isActive = computed(
                     @click="emit('edit', campaign)"
                 >
                     <Pencil class="h-3.5 w-3.5" />
-                    Edit
+                    {{
+                        campaign.effective_status === 'draft'
+                            ? 'Edit Draft'
+                            : 'Edit'
+                    }}
                 </button>
 
                 <button

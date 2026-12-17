@@ -125,6 +125,41 @@ class ProposalEventService
     }
 
     /**
+     * Sinkronkan seluruh rangkaian acara saat proposal draft diperbarui.
+     *
+     * @param  array<int, array<string, mixed>>  $events
+     */
+    public function syncForProposal(Proposal $proposal, array $events): void
+    {
+        $this->assertCount(count($events));
+        $this->assertTotalBudget($proposal, $this->sum($events));
+
+        $existing = $proposal->events()->get()->keyBy('id');
+        $keptIds = [];
+
+        foreach (array_values($events) as $index => $item) {
+            $eventId = isset($item['id']) && is_numeric($item['id']) ? (int) $item['id'] : null;
+
+            if ($eventId !== null && $existing->has($eventId)) {
+                /** @var ProposalEvent $model */
+                $model = $existing->get($eventId);
+                $this->update($model, [...$item, 'sort_order' => $index]);
+                $keptIds[] = $eventId;
+            } else {
+                $created = $this->make($proposal, $item, $index);
+                $keptIds[] = (int) $created->id;
+            }
+        }
+
+        foreach ($existing as $id => $model) {
+            if (! in_array((int) $id, $keptIds, true)) {
+                $model->deleteAt = now();
+                $model->save();
+            }
+        }
+    }
+
+    /**
      * Total seluruh rangkaian harus ≤ total dana proposal.
      */
     public function assertBudget(Proposal $proposal, int $incomingTotal, ?int $excludeId = null): void
@@ -142,6 +177,19 @@ class ProposalEventService
                         ',',
                         '.',
                     ).'.',
+            ]);
+        }
+    }
+
+    /**
+     * Pastikan total seluruh rangkaian (saat diganti penuh) ≤ total dana proposal.
+     */
+    public function assertTotalBudget(Proposal $proposal, int $totalBudget): void
+    {
+        if ($totalBudget > (int) $proposal->budgetMax) {
+            throw ValidationException::withMessages([
+                'budget_needed' => 'Total dana rangkaian melebihi anggaran maksimum proposal (maks. Rp '
+                    .number_format((int) $proposal->budgetMax, 0, ',', '.').').',
             ]);
         }
     }

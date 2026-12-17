@@ -234,9 +234,19 @@ class CollaborationController extends Controller
         $disk = (string) config('sponsormatch.event_report.disk', 'local');
         abort_unless(Storage::disk($disk)->exists($report->file_path), 404, 'File laporan tidak ditemukan.');
 
-        $name = $report->file_name ?: 'laporan-event.pdf';
+        $rawName = $report->file_name ?: basename((string) $report->file_path) ?: 'laporan-event.pdf';
+        $safeName = preg_replace('/[^A-Za-z0-9._-]+/', '-', $rawName) ?: 'laporan-event.pdf';
 
-        return Storage::disk($disk)->download($report->file_path, $name);
+        if ($request->boolean('preview')) {
+            return Storage::disk($disk)->response($report->file_path, $safeName, [
+                'Content-Type' => 'application/pdf',
+                'Content-Disposition' => 'inline; filename="'.$safeName.'"',
+                'Cache-Control' => 'private, no-store, max-age=0',
+                'X-Content-Type-Options' => 'nosniff',
+            ]);
+        }
+
+        return Storage::disk($disk)->download($report->file_path, $safeName);
     }
 
     /**
@@ -381,6 +391,9 @@ class CollaborationController extends Controller
                     'goal_achieved' => $report->goal_achieved,
                     'submitted_at' => $report->submittedAt?->toIso8601String(),
                     'file_name' => $report->file_name,
+                    'preview_url' => filled($report->file_path)
+                        ? route('collaborations.report.download', ['tracking' => $tracking->idTracking, 'preview' => 1])
+                        : null,
                     'download_url' => filled($report->file_path)
                         ? route('collaborations.report.download', $tracking->idTracking)
                         : null,

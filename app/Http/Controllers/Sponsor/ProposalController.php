@@ -100,6 +100,7 @@ class ProposalController extends Controller
             'offers' => fn ($query) => $query->with('events')->orderByDesc('createdAt'),
             'followUps',
             'supportConfirmation',
+            'report',
             'campaign',
         ]);
         $user->loadMissing('companyProfile');
@@ -108,6 +109,11 @@ class ProposalController extends Controller
         $eoName = $proposal->user?->eoProfile?->eo_name ?: ($proposal->user?->name ?? 'Event Organizer');
         $companyName = $user->companyProfile?->companyName ?: $user->name;
         $support = $tracking->supportConfirmation;
+        $eventReport = $tracking->report;
+        $reportDisk = (string) config('sponsormatch.event_report.disk', 'local');
+        $reportFileAvailable = $eventReport !== null
+            && filled($eventReport->file_path)
+            && Storage::disk($reportDisk)->exists($eventReport->file_path);
         $proofConfig = config('sponsormatch.support_proof');
 
         // Catat kunjungan sponsor (KF-5.3) & kirim notifikasi EO Premium (KF-8.3).
@@ -177,6 +183,21 @@ class ProposalController extends Controller
                 ],
             ],
             'campaignTitle' => $tracking->campaign?->title,
+            'eventReport' => $eventReport !== null
+                ? [
+                    'description' => (string) ($eventReport->decription ?? ''),
+                    'goalAchieved' => $eventReport->goal_achieved,
+                    'submittedAt' => $eventReport->submittedAt?->toIso8601String(),
+                    'fileName' => $eventReport->file_name,
+                    'available' => $reportFileAvailable,
+                    'previewUrl' => $reportFileAvailable
+                        ? route('collaborations.report.download', ['tracking' => $tracking->idTracking, 'preview' => 1])
+                        : null,
+                    'downloadUrl' => $reportFileAvailable
+                        ? route('collaborations.report.download', $tracking->idTracking)
+                        : null,
+                ]
+                : null,
             'support' => $support !== null
                 ? [
                     'supportType' => $support->support_type,

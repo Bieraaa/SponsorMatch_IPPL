@@ -329,6 +329,69 @@ class CollaborationTest extends TestCase
         ]);
     }
 
+    public function test_participants_can_preview_and_download_event_report_inline_and_intruder_is_forbidden(): void
+    {
+        Storage::fake('local');
+
+        $eo = User::factory()->create();
+        $company = $this->company();
+        $intruder = User::factory()->create();
+        $tracking = $this->tracking($this->proposal($eo), $company, 'done');
+
+        Storage::disk('local')->put('event-reports/lpj-acara.pdf', '%PDF-1.4 lpj acara');
+        EventReport::create([
+            'idTracking' => $tracking->idTracking,
+            'decription' => 'Laporan pertanggungjawaban lengkap.',
+            'goal_achieved' => true,
+            'file_path' => 'event-reports/lpj-acara.pdf',
+            'submitted_at' => now(),
+        ]);
+
+        // Halaman kolaborasi menyertakan URL pratinjau dan unduh untuk perusahaan.
+        $companyProps = $this->actingAs($company)
+            ->get(route('collaborations.index'))
+            ->assertOk()
+            ->viewData('page')['props'];
+
+        $this->assertSame(
+            route('collaborations.report.download', $tracking),
+            $companyProps['items'][0]['report']['download_url'],
+        );
+        $this->assertSame(
+            route('collaborations.report.download', ['tracking' => $tracking, 'preview' => 1]),
+            $companyProps['items'][0]['report']['preview_url'],
+        );
+
+        // Pratinjau inline (?preview=1)
+        $previewResponse = $this->actingAs($company)
+            ->get(route('collaborations.report.download', ['tracking' => $tracking, 'preview' => 1]))
+            ->assertOk()
+            ->assertHeader('Content-Type', 'application/pdf');
+        $this->assertStringContainsString(
+            'inline',
+            (string) $previewResponse->headers->get('Content-Disposition'),
+        );
+
+        // Unduh file (tanpa preview)
+        $downloadResponse = $this->actingAs($company)
+            ->get(route('collaborations.report.download', $tracking))
+            ->assertOk();
+        $this->assertStringContainsString(
+            'attachment',
+            (string) $downloadResponse->headers->get('Content-Disposition'),
+        );
+
+        // EO pemilik proposal juga boleh melihat pratinjau
+        $this->actingAs($eo)
+            ->get(route('collaborations.report.download', ['tracking' => $tracking, 'preview' => 1]))
+            ->assertOk();
+
+        // Pihak luar ditolak
+        $this->actingAs($intruder)
+            ->get(route('collaborations.report.download', ['tracking' => $tracking, 'preview' => 1]))
+            ->assertForbidden();
+    }
+
     public function test_billing_page_is_a_static_preview_without_transactions(): void
     {
         // Isolasi dari .env lokal: test ini menguji kondisi belum dikonfigurasi.

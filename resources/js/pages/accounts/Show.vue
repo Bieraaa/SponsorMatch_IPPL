@@ -128,15 +128,13 @@ function formatDate(value: string | null): string {
             <section
                 class="mt-4 overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-sm"
             >
-                <div class="h-28 bg-gradient-to-r from-sm-navy to-sm-card" />
-
-                <div class="px-4 pb-5 sm:px-6 sm:pb-6">
+                <div class="p-4 sm:p-6">
                     <div
-                        class="-mt-10 flex flex-col gap-4 sm:-mt-12 sm:flex-row sm:items-end sm:justify-between"
+                        class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
                     >
                         <div class="flex items-end gap-3 sm:gap-4">
                             <Avatar
-                                class="size-20 rounded-2xl ring-4 ring-white sm:size-24"
+                                class="size-20 rounded-2xl border border-gray-200 bg-white sm:size-24"
                             >
                                 <AvatarImage
                                     v-if="account.avatar_url"

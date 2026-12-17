@@ -10,6 +10,7 @@ import {
     FileEdit,
     Filter,
     Megaphone,
+    Pencil,
     Plus,
     Search,
     Send,
@@ -56,6 +57,7 @@ const props = defineProps<{
 const emit = defineEmits<{
     select: [id: number];
     create: [];
+    edit: [id: number];
 }>();
 
 const searchInput = ref(props.filters.search);
@@ -577,6 +579,15 @@ function linkLabel(label: string): string {
                                     Lihat
                                 </button>
                                 <button
+                                    v-if="row.canEdit"
+                                    type="button"
+                                    class="inline-flex size-7 items-center justify-center rounded-md border border-gray-200 text-gray-600 transition-colors hover:bg-gray-50 hover:text-sm-navy"
+                                    title="Edit isi draft proposal"
+                                    @click.stop="emit('edit', row.id)"
+                                >
+                                    <Pencil class="size-3.5" />
+                                </button>
+                                <button
                                     type="button"
                                     class="inline-flex size-7 items-center justify-center rounded-md border border-gray-200 text-gray-500 transition-colors hover:bg-gray-50 hover:text-sm-navy"
                                     :title="
@@ -688,15 +699,26 @@ function linkLabel(label: string): string {
                     Event selesai
                 </span>
 
-                <button
-                    v-if="row.eventEnded && row.canSubmitReport"
-                    type="button"
-                    class="mt-2 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700"
-                    @click.stop="createReport(row)"
-                >
-                    <ClipboardCheck class="size-3.5" />
-                    Buat Laporan Event
-                </button>
+                <div class="flex flex-wrap gap-2">
+                    <button
+                        v-if="row.canEdit"
+                        type="button"
+                        class="mt-2 inline-flex items-center gap-1 rounded-md border border-gray-200 bg-white px-2.5 py-1 text-[11px] font-medium text-sm-navy transition-colors hover:bg-gray-50"
+                        @click.stop="emit('edit', row.id)"
+                    >
+                        <Pencil class="size-3" />
+                        Edit Draft
+                    </button>
+                    <button
+                        v-if="row.eventEnded && row.canSubmitReport"
+                        type="button"
+                        class="mt-2 inline-flex items-center gap-1 rounded-md border border-emerald-200 bg-emerald-50 px-2 py-1 text-[11px] font-medium text-emerald-700"
+                        @click.stop="createReport(row)"
+                    >
+                        <ClipboardCheck class="size-3.5" />
+                        Buat Laporan Event
+                    </button>
+                </div>
 
                 <dl class="mt-3 space-y-1.5 text-[11px]">
                     <div class="flex justify-between gap-2">

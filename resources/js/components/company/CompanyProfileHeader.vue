@@ -22,13 +22,9 @@ const rating = computed(() => Number(props.company.rating ?? 0).toFixed(1));
     <section
         class="overflow-hidden rounded-2xl border border-gray-200 bg-white shadow-[0_10px_30px_rgba(22,30,47,0.06)]"
     >
-        <div
-            class="h-24 bg-gradient-to-r from-sm-navy via-sm-card to-sm-red-dark"
-        />
-
-        <div class="px-5 pb-5 sm:px-7">
+        <div class="p-5 sm:p-7">
             <div
-                class="-mt-9 flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+                class="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
             >
                 <div class="flex items-end gap-4">
                     <div

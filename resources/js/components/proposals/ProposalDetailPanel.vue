@@ -42,6 +42,7 @@ const props = withDefaults(
 const emit = defineEmits<{
     close: [];
     closeAutoFocus: [event: Event];
+    edit: [detail: ProposalDetail];
 }>();
 
 const statusStyle: Record<ProposalStatusKey, string> = {
@@ -272,6 +273,7 @@ function destroy(): void {
                     @follow-up="followUp"
                     @toggle-report="showReport = !showReport"
                     @publish="publish"
+                    @edit="emit('edit', detail)"
                     @send="openSend"
                     @create-report="createReport"
                     @delete="destroy"

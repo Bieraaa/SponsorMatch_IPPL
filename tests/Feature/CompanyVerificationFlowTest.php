@@ -217,6 +217,25 @@ class CompanyVerificationFlowTest extends TestCase
         $proposal = Proposal::query()->where('idUser', $eo->id)->firstOrFail();
         $this->assertSame('draft', $proposal->status);
 
+        // EO belum terverifikasi juga boleh mengedit isi proposal yang masih draft
+        $this->actingAs($eo)
+            ->patch(route('proposals.update', $proposal), [
+                'title' => 'Proposal Draft EO Revisi',
+                'idKategori' => $kategori->idKategori,
+                'location' => 'Yogyakarta',
+                'needType' => 'Dana',
+                'desctiption' => 'Deskripsi acara seminar diperbarui.',
+                'target_audience' => 'Mahasiswa',
+                'budgetMin' => 6000000,
+                'budgetMax' => 12000000,
+                'start_date' => now()->addMonth()->toDateString(),
+                'end_date' => now()->addMonth()->addDay()->toDateString(),
+            ])
+            ->assertRedirect();
+
+        $this->assertSame('Proposal Draft EO Revisi', $proposal->fresh()->title);
+        $this->assertSame('Yogyakarta', $proposal->fresh()->location);
+
         // Ditolak saat mencoba menerbitkan atau mengirim proposal
         $this->actingAs($eo)
             ->post(route('proposals.publish', $proposal))

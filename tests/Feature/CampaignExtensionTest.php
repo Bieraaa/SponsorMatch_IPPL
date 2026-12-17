@@ -236,6 +236,33 @@ class CampaignExtensionTest extends TestCase
         $this->assertSame(Campaign::STATUS_PAUSED, $campaign->fresh()->status);
     }
 
+    public function test_editing_draft_campaign_allows_clearing_optional_arrays_via_present_flags(): void
+    {
+        $company = User::factory()->company()->create();
+
+        $campaign = $this->campaign($company, [
+            'status' => Campaign::STATUS_DRAFT,
+            'objectives' => ['brand_awareness', 'lead_generation'],
+            'event_categories' => ['teknologi'],
+            'regions' => ['Jakarta'],
+        ]);
+
+        $this->actingAs($company)
+            ->patch(route('company.campaigns.update', $campaign), [
+                'title' => 'Campaign Draft Bersih',
+                'objectives_present' => '1',
+                'event_categories_present' => '1',
+                'regions_present' => '1',
+            ])
+            ->assertRedirect(route('company.campaigns.index'));
+
+        $campaign->refresh();
+        $this->assertSame('Campaign Draft Bersih', $campaign->title);
+        $this->assertSame([], $campaign->objectives);
+        $this->assertSame([], $campaign->event_categories);
+        $this->assertSame([], $campaign->regions);
+    }
+
     /**
      * @param  array<string, mixed>  $overrides
      * @return array<string, mixed>

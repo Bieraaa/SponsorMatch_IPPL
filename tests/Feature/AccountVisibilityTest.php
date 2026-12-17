@@ -77,4 +77,22 @@ class AccountVisibilityTest extends TestCase
             $this->assertTrue($hidden->canBeViewedBy($hidden));
         }
     }
+
+    public function test_visible_account_and_company_profile_pages_render_for_visitors(): void
+    {
+        $eo = User::factory()->create(['name' => 'EO Terbuka']);
+        $company = User::factory()->company()->create(['name' => 'Perusahaan Terbuka']);
+        CompanyProfile::create([
+            'idUser' => $company->id,
+            'companyName' => 'PT Terbuka Jaya',
+        ]);
+
+        $this->actingAs($company)
+            ->get(route('accounts.show', $eo))
+            ->assertOk();
+
+        $this->actingAs($eo)
+            ->get(route('companies.show', $company->id))
+            ->assertOk();
+    }
 }

@@ -284,6 +284,9 @@ Route::middleware([
     Route::post('proposals', [ProposalController::class, 'store'])
         ->name('proposals.store');
 
+    Route::patch('proposals/{proposal}', [ProposalController::class, 'update'])
+        ->name('proposals.update');
+
     // Ekstraksi isi PDF → isi form otomatis (sebelum route dengan parameter).
     Route::post('proposals/ekstrak', [ProposalController::class, 'extract'])
         ->name('proposals.ekstrak');

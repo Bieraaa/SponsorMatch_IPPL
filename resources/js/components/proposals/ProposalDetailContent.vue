@@ -12,6 +12,7 @@ import {
     ListChecks,
     Lock,
     MapPin,
+    Pencil,
     Target,
     Trash2,
     Users,
@@ -38,6 +39,7 @@ const emit = defineEmits<{
     followUp: [];
     toggleReport: [];
     publish: [];
+    edit: [];
     send: [];
     createReport: [];
     delete: [];
@@ -567,6 +569,15 @@ function formatBytes(size: number | null): string {
         <section
             class="mt-5 flex flex-wrap gap-2 border-t border-gray-100 pt-4"
         >
+            <button
+                v-if="detail.actions.canEdit"
+                type="button"
+                class="inline-flex flex-1 items-center justify-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 py-2 text-[13px] font-medium text-sm-navy transition-colors hover:bg-gray-50"
+                @click="emit('edit')"
+            >
+                <Pencil class="h-4 w-4" />
+                Edit Draft
+            </button>
             <button
                 v-if="detail.status === 'draft' && detail.document.available"
                 type="button"

@@ -41,7 +41,7 @@ import type {
     ExtractionSectionKey,
 } from '@/types/extraction';
 import { formatTokenReset, type TokenUsage } from '@/lib/subscription';
-import type { ProposalKategori } from '@/types/proposal';
+import type { ProposalDetail, ProposalKategori } from '@/types/proposal';
 
 /**
  * Dialog "+ Tambah Proposal".
@@ -67,21 +67,29 @@ const props = withDefaults(
     defineProps<{
         kategori: ProposalKategori[];
         open: boolean;
+        proposal?: ProposalDetail | null;
         pdfMaxKb?: number;
         usage?: TokenUsage;
     }>(),
     {
+        proposal: null,
         pdfMaxKb: 30720,
     },
 );
 
+const isEditing = computed(() => props.proposal !== null);
+
 const pdfMaxMb = computed(() => Math.max(1, Math.round(props.pdfMaxKb / 1024)));
 
 /**
- * Peringatan token mingguan sebelum submit. Akun Premium / tanpa batas tidak
- * menampilkan apa pun.
+ * Peringatan token mingguan sebelum submit. Akun Premium / tanpa batas atau
+ * mode edit draft tidak memakai kuota baru.
  */
 const tokenWarning = computed<string | null>(() => {
+    if (isEditing.value) {
+        return null;
+    }
+
     const usage = props.usage;
 
     if (!usage || usage.is_premium || usage.unlimited) {
@@ -104,6 +112,7 @@ const emit = defineEmits<{
 
 /** Satu baris rangkaian acara (semua nilai disimpan sebagai string digit). */
 type EventDraft = {
+    id?: number | null;
     title: string;
     type: string;
     description: string;
@@ -144,6 +153,7 @@ const eventTypes = [
 
 function emptyEvent(): EventDraft {
     return {
+        id: null,
         title: '',
         type: '',
         description: '',
@@ -256,7 +266,51 @@ function hasMeaningfulDraft(value: ProposalForm): boolean {
     );
 }
 
+function populateFromProposal(proposal: ProposalDetail): ProposalForm {
+    return {
+        title: proposal.title ?? '',
+        tema: proposal.tema ?? '',
+        idKategori: proposal.idKategori ? String(proposal.idKategori) : '',
+        needType: proposal.needType || 'Dana',
+        budgetMin: proposal.offer.budgetMin
+            ? String(Math.round(proposal.offer.budgetMin))
+            : '',
+        budgetMax: proposal.offer.budgetMax
+            ? String(Math.round(proposal.offer.budgetMax))
+            : '',
+        start_date: proposal.startDate ? proposal.startDate.slice(0, 10) : '',
+        end_date: proposal.endDate ? proposal.endDate.slice(0, 10) : '',
+        location: proposal.event.location ?? '',
+        target_audience: proposal.event.targetAudience ?? '',
+        desctiption: proposal.description ?? '',
+        benefits: proposal.benefitsText ?? '',
+        events: (proposal.events?.events ?? [])
+            .slice(0, MAX_EVENTS)
+            .map((item) => ({
+                id: item.id ?? null,
+                title: item.title ?? '',
+                type: item.type ?? '',
+                description: item.description ?? '',
+                starts_at: item.starts_at ? item.starts_at.slice(0, 10) : '',
+                ends_at: item.ends_at ? item.ends_at.slice(0, 10) : '',
+                location: item.location ?? '',
+                expected_participants:
+                    item.expected_participants != null
+                        ? String(item.expected_participants)
+                        : '',
+                budget_needed:
+                    item.budget_needed != null
+                        ? String(Math.round(item.budget_needed))
+                        : '',
+            })),
+    };
+}
+
 function saveDraft(): void {
+    if (isEditing.value) {
+        return;
+    }
+
     if (!hasMeaningfulDraft(form)) {
         localStorage.removeItem(DRAFT_KEY);
         draftSavedAt.value = null;
@@ -272,6 +326,10 @@ function saveDraft(): void {
 }
 
 function scheduleSaveDraft(): void {
+    if (isEditing.value) {
+        return;
+    }
+
     if (draftSaveTimer) {
         clearTimeout(draftSaveTimer);
     }
@@ -409,14 +467,21 @@ watch(
     () => props.open,
     (isOpen) => {
         if (!isOpen) {
-            scheduleSaveDraft();
+            if (!isEditing.value) {
+                scheduleSaveDraft();
+            }
             return;
         }
 
         draftSavedAt.value = null;
-        const draft = loadDraft();
-        Object.assign(form, draft ?? emptyForm());
-        draftRestored.value = draft !== null;
+        if (props.proposal) {
+            Object.assign(form, populateFromProposal(props.proposal));
+            draftRestored.value = false;
+        } else {
+            const draft = loadDraft();
+            Object.assign(form, draft ?? emptyForm());
+            draftRestored.value = draft !== null;
+        }
         selectedFile.value = null;
         tempFileToken.value = null;
         fileError.value = null;
@@ -440,7 +505,7 @@ watch(
 watch(
     form,
     () => {
-        if (props.open) {
+        if (props.open && !isEditing.value) {
             scheduleSaveDraft();
         }
     },
@@ -815,17 +880,25 @@ function handleFormError(errors: Record<string, string>): void {
             class="max-h-[92vh] w-[calc(100%-1.5rem)] grid-cols-1 overflow-x-hidden overflow-y-auto bg-white p-5 text-sm-navy sm:max-w-3xl sm:p-6"
         >
             <DialogHeader class="min-w-0">
-                <DialogTitle class="text-base font-semibold text-sm-navy"
-                    >Tambah Proposal</DialogTitle
-                >
+                <DialogTitle class="text-base font-semibold text-sm-navy">{{
+                    isEditing ? 'Edit Draft Proposal' : 'Tambah Proposal'
+                }}</DialogTitle>
                 <DialogDescription class="text-xs text-gray-500">
-                    Proposal baru disimpan sebagai <strong>Draft</strong>. Kamu
-                    bisa mengirimnya ke sponsor setelah dokumennya siap.
+                    <template v-if="isEditing">
+                        Perbarui isi proposal yang masih berstatus
+                        <strong>Draft</strong>. Perubahan tidak memakai kuota
+                        token baru.
+                    </template>
+                    <template v-else>
+                        Proposal baru disimpan sebagai <strong>Draft</strong>.
+                        Kamu bisa mengirimnya ke sponsor setelah dokumennya
+                        siap.
+                    </template>
                 </DialogDescription>
             </DialogHeader>
 
             <div
-                v-if="draftRestored"
+                v-if="draftRestored && !isEditing"
                 class="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-200 bg-amber-50 px-3 py-2 text-[11px] text-amber-800"
             >
                 <span class="flex items-center gap-1.5">
@@ -850,20 +923,40 @@ function handleFormError(errors: Record<string, string>): void {
 
             <Form
                 :key="formKey"
-                v-bind="ProposalController.store.form()"
+                :action="
+                    isEditing && proposal
+                        ? ProposalController.update.url(proposal.id)
+                        : ProposalController.store.url()
+                "
+                method="post"
                 v-slot="{ errors, processing, progress }"
                 class="min-w-0 space-y-4"
                 :options="{ preserveScroll: true }"
                 @error="handleFormError"
                 @success="
                     () => {
+                        const wasEditing = isEditing;
                         Object.assign(form, emptyForm());
                         tempFileToken = null;
-                        clearDraft();
+                        if (!wasEditing) {
+                            clearDraft();
+                        }
                         emit('update:open', false);
                     }
                 "
             >
+                <input
+                    v-if="isEditing"
+                    type="hidden"
+                    name="_method"
+                    value="patch"
+                />
+                <input
+                    v-if="isEditing"
+                    type="hidden"
+                    name="events_present"
+                    value="1"
+                />
                 <input
                     v-if="tempFileToken"
                     type="hidden"
@@ -923,6 +1016,33 @@ function handleFormError(errors: Record<string, string>): void {
                                 class="mt-2 block w-full text-[12px] text-gray-600 file:mr-3 file:rounded-lg file:border-0 file:bg-sm-navy file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-white hover:file:bg-sm-card"
                                 @change="onFileChange"
                             />
+
+                            <div
+                                v-if="
+                                    isEditing &&
+                                    proposal?.document.available &&
+                                    !selectedFile &&
+                                    !tempFileToken
+                                "
+                                class="mt-1.5 flex items-center gap-1 text-[11px] text-sm-navy/80"
+                            >
+                                <CheckCircle2
+                                    class="size-3.5 shrink-0 text-emerald-600"
+                                />
+                                <span class="truncate">
+                                    Dokumen saat ini:
+                                    <strong>{{
+                                        proposal.document.fileName
+                                    }}</strong>
+                                    <template v-if="proposal.document.size">
+                                        ·
+                                        {{
+                                            formatBytes(proposal.document.size)
+                                        }}
+                                    </template>
+                                    (biarkan kosong jika tidak ingin mengganti).
+                                </span>
+                            </div>
 
                             <div
                                 v-if="selectedFile"
@@ -1435,6 +1555,12 @@ function handleFormError(errors: Record<string, string>): void {
                             :key="index"
                             class="rounded-lg border border-gray-200 bg-white p-2.5"
                         >
+                            <input
+                                v-if="item.id"
+                                type="hidden"
+                                :name="`events[${index}][id]`"
+                                :value="item.id"
+                            />
                             <div
                                 class="flex items-center justify-between gap-2"
                             >
@@ -1732,7 +1858,9 @@ function handleFormError(errors: Record<string, string>): void {
                         :disabled="
                             processing ||
                             extracting ||
-                            (!selectedFile && !tempFileToken) ||
+                            ((!isEditing || !proposal?.document.available) &&
+                                !selectedFile &&
+                                !tempFileToken) ||
                             fileInvalid
                         "
                         class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sm-red px-4 text-[13px] font-medium text-white transition-colors hover:bg-sm-red-dark disabled:opacity-60"
@@ -1755,7 +1883,11 @@ function handleFormError(errors: Record<string, string>): void {
                         <template v-else-if="processing">
                             Menyimpan...
                         </template>
-                        <template v-else> Simpan Draft </template>
+                        <template v-else>
+                            {{
+                                isEditing ? 'Simpan Perubahan' : 'Simpan Draft'
+                            }}
+                        </template>
                     </button>
                 </div>
             </Form>

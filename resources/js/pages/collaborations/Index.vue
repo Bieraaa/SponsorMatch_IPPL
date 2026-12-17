@@ -8,6 +8,8 @@ import {
     CircleAlert,
     ClipboardCheck,
     Download,
+    ExternalLink,
+    Eye,
     FileText,
     Handshake,
     MapPin,
@@ -37,6 +39,7 @@ type CollaborationReport = {
     goal_achieved: boolean | null;
     submitted_at: string | null;
     file_name: string | null;
+    preview_url: string | null;
     download_url: string | null;
 };
 
@@ -113,6 +116,8 @@ const props = defineProps<{
 type Filter = 'all' | 'active' | 'completed';
 const activeFilter = ref<Filter>('all');
 const reportOpen = ref(false);
+const reportPreviewOpen = ref(false);
+const previewGroup = ref<CollaborationGroup | null>(null);
 const reviewOpen = ref(false);
 const activeItem = ref<CollaborationItem | null>(null);
 const activeGroup = ref<CollaborationGroup | null>(null);
@@ -207,6 +212,23 @@ function openReport(group: CollaborationGroup): void {
     reportForm.reset();
     reportForm.clearErrors();
     reportOpen.value = true;
+}
+
+function openReportPreview(group: CollaborationGroup): void {
+    if (!group.report?.preview_url) {
+        return;
+    }
+
+    previewGroup.value = group;
+    reportPreviewOpen.value = true;
+}
+
+function closeReportPreview(open: boolean): void {
+    reportPreviewOpen.value = open;
+
+    if (!open) {
+        previewGroup.value = null;
+    }
 }
 
 // Diarahkan dari halaman Proposal Saya saat event sudah selesai: langsung
@@ -442,6 +464,15 @@ function submitFeedback(item: CollaborationItem): void {
                         >
                             <ClipboardCheck class="h-4 w-4" />
                             Unggah Laporan PDF
+                        </button>
+                        <button
+                            v-if="group.report?.preview_url"
+                            type="button"
+                            class="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-emerald-600 px-4 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                            @click="openReportPreview(group)"
+                        >
+                            <Eye class="h-4 w-4" />
+                            Lihat Laporan
                         </button>
                         <a
                             v-if="group.report?.download_url"
@@ -820,6 +851,65 @@ function submitFeedback(item: CollaborationItem): void {
                         </button>
                     </DialogFooter>
                 </form>
+            </DialogContent>
+        </Dialog>
+
+        <!-- Modal Pratinjau Laporan Pertanggungjawaban (PDF) -->
+        <Dialog :open="reportPreviewOpen" @update:open="closeReportPreview">
+            <DialogContent
+                class="flex h-[90vh] w-[calc(100%-1.5rem)] max-w-5xl flex-col gap-3 overflow-hidden p-4 sm:max-w-5xl sm:p-5"
+            >
+                <DialogHeader class="shrink-0 pr-8">
+                    <DialogTitle class="truncate text-base text-sm-navy">
+                        Laporan Pertanggungjawaban:
+                        {{ previewGroup?.title ?? 'Event' }}
+                    </DialogTitle>
+                    <DialogDescription class="text-xs text-gray-500">
+                        {{
+                            previewGroup?.report?.file_name ??
+                            'Dokumen laporan pertanggungjawaban event (PDF)'
+                        }}
+                    </DialogDescription>
+                </DialogHeader>
+
+                <div
+                    v-if="previewGroup?.report?.description"
+                    class="shrink-0 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-950/85"
+                >
+                    {{ previewGroup.report.description }}
+                </div>
+
+                <div
+                    v-if="previewGroup?.report?.preview_url"
+                    class="min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-gray-100"
+                >
+                    <iframe
+                        :src="previewGroup.report.preview_url"
+                        :title="`Pratinjau laporan ${previewGroup.title}`"
+                        class="h-full w-full bg-white"
+                    />
+                </div>
+
+                <div class="flex shrink-0 flex-wrap justify-end gap-2">
+                    <a
+                        v-if="previewGroup?.report?.preview_url"
+                        :href="previewGroup.report.preview_url"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-sm-navy hover:bg-gray-50"
+                    >
+                        <ExternalLink class="size-3.5" />
+                        Buka di Tab Baru
+                    </a>
+                    <a
+                        v-if="previewGroup?.report?.download_url"
+                        :href="previewGroup.report.download_url"
+                        class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sm-red px-3.5 text-xs font-semibold text-white hover:bg-sm-red-dark"
+                    >
+                        <Download class="size-3.5" />
+                        Unduh Laporan PDF
+                    </a>
+                </div>
             </DialogContent>
         </Dialog>
     </PageShell>

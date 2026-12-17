@@ -27,6 +27,7 @@ class EnsureUserIsVerified
      */
     private const EO_DRAFT_ROUTES = [
         'proposals.store',
+        'proposals.update',
         'proposals.ekstrak',
         'proposals.events.store',
         'proposals.events.update',

@@ -88,6 +88,16 @@ type ProposalEventDetail = {
     sponsorBenefits: string | null;
 };
 
+type EventReportDetail = {
+    description: string;
+    goalAchieved: boolean | null;
+    submittedAt: string | null;
+    fileName: string | null;
+    available: boolean;
+    previewUrl: string | null;
+    downloadUrl: string | null;
+};
+
 type Support = {
     supportType: string;
     summary: string;
@@ -147,6 +157,7 @@ const props = defineProps<{
     proposal: Proposal;
     offers: Offer[];
     campaignTitle: string | null;
+    eventReport?: EventReportDetail | null;
     support: Support | null;
     supportTypes: string[];
     eventOptions: EventOption[];
@@ -294,6 +305,7 @@ function download(): void {
 }
 
 const previewModalOpen = ref(false);
+const reportModalOpen = ref(false);
 const showInlinePdf = ref(true);
 
 const pdfPreviewUrl = computed(() => {
@@ -453,6 +465,65 @@ const offerStatusStyle: Record<string, string> = {
                         class="mt-2 text-[13px] leading-relaxed whitespace-pre-line text-amber-950/85"
                     >
                         {{ tracking.message }}
+                    </p>
+                </section>
+
+                <!-- Laporan pertanggungjawaban event dari EO (bila sudah dikirim) -->
+                <section
+                    v-if="eventReport"
+                    class="rounded-2xl border border-emerald-200 bg-white p-5 shadow-sm"
+                >
+                    <div
+                        class="flex flex-wrap items-start justify-between gap-3"
+                    >
+                        <div>
+                            <h2
+                                class="flex items-center gap-2 text-[15px] font-semibold text-sm-navy"
+                            >
+                                <BadgeCheck class="size-4 text-emerald-600" />
+                                Laporan Pertanggungjawaban Event
+                            </h2>
+                            <p
+                                v-if="eventReport.submittedAt"
+                                class="mt-0.5 text-xs text-gray-500"
+                            >
+                                Dikirim
+                                {{ formatDate(eventReport.submittedAt) }}
+                                <template v-if="eventReport.fileName">
+                                    · {{ eventReport.fileName }}
+                                </template>
+                            </p>
+                        </div>
+
+                        <div
+                            v-if="eventReport.available"
+                            class="flex flex-wrap items-center gap-2"
+                        >
+                            <button
+                                v-if="eventReport.previewUrl"
+                                type="button"
+                                class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-emerald-600 px-3.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700"
+                                @click="reportModalOpen = true"
+                            >
+                                <Eye class="size-3.5" />
+                                Lihat Laporan
+                            </button>
+                            <a
+                                v-if="eventReport.downloadUrl"
+                                :href="eventReport.downloadUrl"
+                                class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3.5 text-xs font-semibold text-sm-navy transition-colors hover:bg-gray-50"
+                            >
+                                <Download class="size-3.5" />
+                                Unduh Laporan
+                            </a>
+                        </div>
+                    </div>
+
+                    <p
+                        v-if="eventReport.description"
+                        class="mt-3 rounded-xl border border-emerald-100 bg-emerald-50/50 p-3.5 text-[13px] leading-relaxed whitespace-pre-line text-sm-navy"
+                    >
+                        {{ eventReport.description }}
                     </p>
                 </section>
 
@@ -1243,6 +1314,64 @@ const offerStatusStyle: Record<string, string> = {
                         <Download class="size-3.5" />
                         Unduh PDF
                     </button>
+                </div>
+            </DialogContent>
+        </Dialog>
+
+        <!-- Modal Pratinjau Laporan Pertanggungjawaban EO -->
+        <Dialog v-model:open="reportModalOpen">
+            <DialogContent
+                class="flex h-[90vh] w-[calc(100%-1.5rem)] max-w-5xl flex-col gap-3 overflow-hidden p-4 sm:max-w-5xl sm:p-5"
+            >
+                <DialogHeader class="shrink-0 pr-8">
+                    <DialogTitle class="truncate text-base text-sm-navy">
+                        Laporan Pertanggungjawaban: {{ proposal.title }}
+                    </DialogTitle>
+                    <DialogDescription class="text-xs text-gray-500">
+                        {{
+                            eventReport?.fileName ??
+                            'Dokumen laporan pertanggungjawaban event (PDF)'
+                        }}
+                    </DialogDescription>
+                </DialogHeader>
+
+                <div
+                    v-if="eventReport?.description"
+                    class="shrink-0 rounded-xl border border-emerald-100 bg-emerald-50/60 px-3.5 py-2.5 text-xs leading-relaxed text-emerald-950/85"
+                >
+                    {{ eventReport.description }}
+                </div>
+
+                <div
+                    v-if="eventReport?.previewUrl"
+                    class="min-h-0 flex-1 overflow-hidden rounded-xl border border-gray-200 bg-gray-100"
+                >
+                    <iframe
+                        :src="eventReport.previewUrl"
+                        :title="`Pratinjau laporan ${proposal.title}`"
+                        class="h-full w-full bg-white"
+                    />
+                </div>
+
+                <div class="flex shrink-0 flex-wrap justify-end gap-2">
+                    <a
+                        v-if="eventReport?.previewUrl"
+                        :href="eventReport.previewUrl"
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        class="inline-flex h-9 items-center gap-1.5 rounded-lg border border-gray-200 bg-white px-3 text-xs font-semibold text-sm-navy hover:bg-gray-50"
+                    >
+                        <ExternalLink class="size-3.5" />
+                        Buka di Tab Baru
+                    </a>
+                    <a
+                        v-if="eventReport?.downloadUrl"
+                        :href="eventReport.downloadUrl"
+                        class="inline-flex h-9 items-center gap-1.5 rounded-lg bg-sm-red px-3.5 text-xs font-semibold text-white hover:bg-sm-red-dark"
+                    >
+                        <Download class="size-3.5" />
+                        Unduh Laporan PDF
+                    </a>
                 </div>
             </DialogContent>
         </Dialog>

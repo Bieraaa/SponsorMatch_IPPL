@@ -858,6 +858,7 @@ class ProposalService
             'eventEndDate' => $proposal->end_date?->format('Y-m-d'),
             'eventEnded' => $this->eventEnded($proposal),
             'canSendMore' => $this->canSendMore($proposal),
+            'canEdit' => $proposal->status === 'draft',
             'canSubmitReport' => $this->canSubmitReport($proposal),
             'canDelete' => ! $accepted,
             'deleteBlockedReason' => $accepted
@@ -1062,11 +1063,16 @@ class ProposalService
             'id' => $proposal->idProposal,
             'nomor' => (string) $number,
             'title' => $proposal->title,
+            'tema' => $proposal->tema,
+            'idKategori' => (int) $proposal->idKategori,
             'status' => $status->value,
             'statusLabel' => $status->label(),
             'kategori' => $proposal->kategori?->name,
             'description' => $proposal->desctiption,
             'needType' => $proposal->needType,
+            'startDate' => $proposal->start_date?->format('Y-m-d'),
+            'endDate' => $proposal->end_date?->format('Y-m-d'),
+            'benefitsText' => (string) ($proposal->benefits ?? ''),
             'event' => [
                 'name' => $campaign?->title ?? $proposal->title,
                 'kategori' => $campaign?->kategori?->name ?? $proposal->kategori?->name,
@@ -1115,6 +1121,7 @@ class ProposalService
                 'canFollowUp' => $tracking !== null && $this->canManualFollowUp($tracking) && in_array($tracking->stage, ['sent', 'viewed'], true),
                 'followUpBlockedReason' => $tracking !== null ? $this->manualFollowUpBlockedReason($tracking) : null,
                 'canSendMore' => $this->canSendMore($proposal),
+                'canEdit' => $proposal->status === 'draft',
                 'canSubmitReport' => $this->canSubmitReport($proposal),
                 'canDelete' => ! $this->hasAcceptedCollaboration($proposal),
                 'deleteBlockedReason' => $this->hasAcceptedCollaboration($proposal)

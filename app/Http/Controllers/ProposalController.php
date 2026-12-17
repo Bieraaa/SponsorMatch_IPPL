@@ -671,6 +671,137 @@ class ProposalController extends Controller
      */
     public function store(Request $request): RedirectResponse
     {
+        $validated = $this->validateProposalPayload($request, requirePdf: true);
+
+        // Pra-cek murah: bila kuota sudah habis, tolak SEBELUM menyimpan
+        // berkas. Pengecekan final tetap ada di dalam transaksi lewat
+        // `FeatureGate::consume()` setelah kunci user diambil.
+        $this->gate->ensureQuotaAvailable($request->user(), 'proposal_upload');
+
+        [$filePath, $movedFromTempPath, $tempToken] = $this->resolveSubmittedPdf($request, $validated);
+
+        try {
+            $proposal = DB::transaction(function () use ($request, $validated, $filePath): Proposal {
+                // Kunci baris user pelaku supaya dua request paralel tidak
+                // sama-sama lolos dari kuota yang sama.
+                $lockedUser = User::query()
+                    ->whereKey($request->user()->id)
+                    ->lockForUpdate()
+                    ->firstOrFail();
+
+                $proposal = Proposal::create([
+                    'idUser' => $lockedUser->id,
+                    ...$this->proposalAttributes($validated),
+                    'file_path' => $filePath,
+                    'status' => 'draft',
+                ]);
+
+                $this->gate->consume($lockedUser, 'proposal_upload', 'proposal', $proposal->idProposal);
+
+                // Rangkaian acara TIDAK memakai token; dibuat dalam transaksi
+                // yang sama dengan proposal induk.
+                $this->events->createMany($proposal, $validated['events'] ?? []);
+
+                return $proposal;
+            });
+        } catch (\Throwable $exception) {
+            $this->rollbackSubmittedPdf($filePath, $movedFromTempPath);
+
+            throw $exception;
+        }
+
+        if ($tempToken !== null && $tempToken !== '') {
+            Cache::forget($this->tempPdfCacheKey($tempToken));
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => $request->user()->isVerifiedAccount()
+                ? 'Proposal "'.$proposal->title.'" dibuat dan disimpan sebagai draft.'
+                : 'Proposal "'.$proposal->title.'" disimpan sebagai draft. Lengkapi verifikasi di halaman Profil untuk menerbitkan dan mengirimnya.',
+        ]);
+
+        return to_route('proposals.index', ['status' => 'draft', 'selected' => $proposal->idProposal]);
+    }
+
+    /**
+     * Perbarui isi proposal yang masih berstatus draft.
+     */
+    public function update(Request $request, Proposal $proposal): RedirectResponse
+    {
+        $user = $request->user();
+
+        if ((int) $proposal->idUser !== (int) $user->id) {
+            abort(403, 'Anda tidak berhak mengubah proposal ini.');
+        }
+
+        if ($proposal->status !== 'draft') {
+            if ($request->expectsJson()) {
+                abort(422, 'Hanya proposal berstatus draft yang isinya dapat diedit.');
+            }
+
+            Inertia::flash('toast', [
+                'type' => 'error',
+                'message' => 'Hanya proposal berstatus draft yang isinya dapat diedit.',
+            ]);
+
+            return back();
+        }
+
+        $validated = $this->validateProposalPayload($request, requirePdf: false);
+        [$newFilePath, $movedFromTempPath, $tempToken] = $this->resolveSubmittedPdf($request, $validated);
+        $oldFilePath = (string) $proposal->file_path;
+        $syncEvents = $request->boolean('events_present') || $request->has('events');
+
+        try {
+            DB::transaction(function () use ($proposal, $validated, $newFilePath, $syncEvents): void {
+                $attributes = $this->proposalAttributes($validated);
+
+                if ($newFilePath !== '') {
+                    $attributes['file_path'] = $newFilePath;
+                }
+
+                $proposal->fill($attributes);
+                $proposal->save();
+
+                if ($syncEvents) {
+                    $this->events->syncForProposal($proposal, $validated['events'] ?? []);
+                } else {
+                    $this->events->assertTotalBudget(
+                        $proposal,
+                        (int) $proposal->events()->sum('budget_needed'),
+                    );
+                }
+            });
+        } catch (\Throwable $exception) {
+            $this->rollbackSubmittedPdf($newFilePath, $movedFromTempPath);
+
+            throw $exception;
+        }
+
+        if ($tempToken !== null && $tempToken !== '') {
+            Cache::forget($this->tempPdfCacheKey($tempToken));
+        }
+
+        if ($newFilePath !== '' && $oldFilePath !== '' && $oldFilePath !== $newFilePath) {
+            Storage::disk('local')->delete($oldFilePath);
+        }
+
+        Inertia::flash('toast', [
+            'type' => 'success',
+            'message' => 'Perubahan draft proposal "'.$proposal->title.'" berhasil disimpan.',
+        ]);
+
+        return to_route('proposals.index', ['status' => 'draft', 'selected' => $proposal->idProposal]);
+    }
+
+    /**
+     * Validasi & normalisasi payload pembuatan/pembaruan proposal.
+     *
+     * @return array<string, mixed>
+     */
+    private function validateProposalPayload(Request $request, bool $requirePdf): array
+    {
         // Input anggaran diformat dengan pemisah ribuan di browser
         // ("100.000.000"). Sebelum divalidasi sebagai integer, bersihkan
         // semua karakter non-angka supaya user bisa mengetik dengan nyaman
@@ -683,8 +814,6 @@ class ProposalController extends Controller
             }
         }
 
-        // Rangkaian acara dikirim sebagai JSON array dari dialog create.
-        // Diterima juga bila browser mengirimkannya sebagai string JSON.
         $rawEvents = $request->input('events');
 
         if (is_string($rawEvents)) {
@@ -700,6 +829,17 @@ class ProposalController extends Controller
 
         $this->events->assertCount(count($eventsInput));
 
+        $fileRules = [
+            'nullable',
+            'file',
+            'mimes:pdf',
+            'max:'.(int) config('sponsormatch.pdf.max_kb', 30720),
+        ];
+
+        if ($requirePdf) {
+            array_unshift($fileRules, 'required_without:temp_file_token');
+        }
+
         $rules = [
             'title' => ['required', 'string', 'max:255'],
             'tema' => ['nullable', 'string', 'max:255'],
@@ -713,13 +853,7 @@ class ProposalController extends Controller
             'start_date' => ['required', 'date'],
             'end_date' => ['required', 'date', 'after_or_equal:start_date'],
             'benefits' => ['nullable', 'string', 'max:2000'],
-            'file' => [
-                'required_without:temp_file_token',
-                'nullable',
-                'file',
-                'mimes:pdf',
-                'max:'.(int) config('sponsormatch.pdf.max_kb', 30720),
-            ],
+            'file' => $fileRules,
             'temp_file_token' => ['nullable', 'uuid'],
             'events' => ['sometimes', 'array'],
         ];
@@ -741,12 +875,13 @@ class ProposalController extends Controller
                 }
             }
 
+            $rules['events.'.$index.'.id'] = ['nullable', 'integer'];
             $rules = array_merge($rules, $this->events->rules('events.'.$index.'.'));
         }
 
         $request->merge(['events' => $normalized]);
 
-        $validated = $request->validate($rules, [
+        return $request->validate($rules, [
             'file.required' => 'Dokumen proposal PDF wajib diunggah.',
             'file.required_without' => 'Dokumen proposal PDF wajib diunggah.',
             'file.mimes' => 'Dokumen proposal harus berupa file PDF.',
@@ -754,15 +889,38 @@ class ProposalController extends Controller
                 .(int) round((int) config('sponsormatch.pdf.max_kb', 30720) / 1024)
                 .' MB.',
         ]);
+    }
 
-        // Pra-cek murah: bila kuota sudah habis, tolak SEBELUM menyimpan
-        // berkas. Pengecekan final tetap ada di dalam transaksi lewat
-        // `FeatureGate::consume()` setelah kunci user diambil.
-        $this->gate->ensureQuotaAvailable($request->user(), 'proposal_upload');
+    /**
+     * @param  array<string, mixed>  $validated
+     * @return array<string, mixed>
+     */
+    private function proposalAttributes(array $validated): array
+    {
+        return [
+            'idKategori' => $validated['idKategori'],
+            'title' => $validated['title'],
+            'tema' => $validated['tema'] ?? null,
+            'desctiption' => $validated['desctiption'],
+            'target_audience' => $validated['target_audience'],
+            'location' => $validated['location'],
+            'needType' => $validated['needType'],
+            'budgetMin' => $validated['budgetMin'],
+            'budgetMax' => $validated['budgetMax'],
+            'benefits' => $validated['benefits'] ?? '',
+            'start_date' => $validated['start_date'],
+            'end_date' => $validated['end_date'],
+        ];
+    }
 
-        // File disimpan SEBELUM transaksi agar path bisa ikut dibuat. Bila
-        // transaksi gagal (mis. kuota habis karena request paralel), file
-        // dikembalikan/dihapus supaya tidak ada file yatim.
+    /**
+     * Simpan file PDF baru (unggah langsung atau dari token ekstraksi).
+     *
+     * @param  array<string, mixed>  $validated
+     * @return array{0: string, 1: string|null, 2: string|null}
+     */
+    private function resolveSubmittedPdf(Request $request, array $validated): array
+    {
         $filePath = '';
         $movedFromTempPath = null;
         $tempToken = is_string($validated['temp_file_token'] ?? null)
@@ -782,7 +940,7 @@ class ProposalController extends Controller
 
             if ($tempPath === null) {
                 throw ValidationException::withMessages([
-                    'file' => 'Dokumen PDF sementara sudah kedaluwarsa. Pilih kembali file PDF proposal lalu klik Simpan Draft.',
+                    'file' => 'Dokumen PDF sementara sudah kedaluwarsa. Pilih kembali file PDF proposal lalu simpan.',
                 ]);
             }
 
@@ -792,63 +950,20 @@ class ProposalController extends Controller
             $movedFromTempPath = $tempPath;
         }
 
-        try {
-            $proposal = DB::transaction(function () use ($request, $validated, $filePath): Proposal {
-                // Kunci baris user pelaku supaya dua request paralel tidak
-                // sama-sama lolos dari kuota yang sama.
-                $lockedUser = User::query()
-                    ->whereKey($request->user()->id)
-                    ->lockForUpdate()
-                    ->firstOrFail();
+        return [$filePath, $movedFromTempPath, $tempToken];
+    }
 
-                $proposal = Proposal::create([
-                    'idUser' => $lockedUser->id,
-                    'idKategori' => $validated['idKategori'],
-                    'title' => $validated['title'],
-                    'tema' => $validated['tema'] ?? null,
-                    'desctiption' => $validated['desctiption'],
-                    'target_audience' => $validated['target_audience'],
-                    'location' => $validated['location'],
-                    'needType' => $validated['needType'],
-                    'budgetMin' => $validated['budgetMin'],
-                    'budgetMax' => $validated['budgetMax'],
-                    'benefits' => $validated['benefits'] ?? '',
-                    'file_path' => $filePath,
-                    'status' => 'draft',
-                    'start_date' => $validated['start_date'],
-                    'end_date' => $validated['end_date'],
-                ]);
-
-                $this->gate->consume($lockedUser, 'proposal_upload', 'proposal', $proposal->idProposal);
-
-                // Rangkaian acara TIDAK memakai token; dibuat dalam transaksi
-                // yang sama dengan proposal induk.
-                $this->events->createMany($proposal, $validated['events'] ?? []);
-
-                return $proposal;
-            });
-        } catch (\Throwable $exception) {
-            if ($movedFromTempPath !== null && Storage::disk('local')->exists($filePath)) {
-                Storage::disk('local')->move($filePath, $movedFromTempPath);
-            } elseif ($filePath !== '') {
-                Storage::disk('local')->delete($filePath);
-            }
-
-            throw $exception;
+    private function rollbackSubmittedPdf(string $filePath, ?string $movedFromTempPath): void
+    {
+        if ($filePath === '') {
+            return;
         }
 
-        if ($tempToken !== null && $tempToken !== '') {
-            Cache::forget($this->tempPdfCacheKey($tempToken));
+        if ($movedFromTempPath !== null && Storage::disk('local')->exists($filePath)) {
+            Storage::disk('local')->move($filePath, $movedFromTempPath);
+        } elseif (Storage::disk('local')->exists($filePath)) {
+            Storage::disk('local')->delete($filePath);
         }
-
-        Inertia::flash('toast', [
-            'type' => 'success',
-            'message' => $request->user()->isVerifiedAccount()
-                ? 'Proposal "'.$proposal->title.'" dibuat dan disimpan sebagai draft.'
-                : 'Proposal "'.$proposal->title.'" disimpan sebagai draft. Lengkapi verifikasi di halaman Profil untuk menerbitkan dan mengirimnya.',
-        ]);
-
-        return to_route('proposals.index', ['status' => 'draft', 'selected' => $proposal->idProposal]);
     }
 
     /**

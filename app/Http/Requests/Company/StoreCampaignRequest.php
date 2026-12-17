@@ -40,6 +40,8 @@ class StoreCampaignRequest extends FormRequest
                 $merge[$field] = array_values(array_filter(
                     array_map('trim', explode(',', $raw)),
                 ));
+            } elseif (! $this->has($field) && $this->boolean($field.'_present')) {
+                $merge[$field] = [];
             }
         }
 
@@ -85,7 +87,8 @@ class StoreCampaignRequest extends FormRequest
     {
         $banner = config('sponsormatch.campaign_banner');
         $presence = $required ? 'required' : 'sometimes';
-        $activeOnly = Rule::requiredIf($this->input('status') === Campaign::STATUS_ACTIVE);
+        $isActive = $this->input('status') === Campaign::STATUS_ACTIVE;
+        $activeOnly = $isActive ? ['required', 'array', 'min:1'] : ['nullable', 'array'];
         $taxonomyKeys = array_keys((array) config('recommendation.taxonomy', []));
 
         return [
@@ -93,10 +96,10 @@ class StoreCampaignRequest extends FormRequest
             'description' => [$presence, 'string', 'max:3000'],
             'idKategori' => [$presence, 'integer', 'exists:kategori,idKategori'],
             'purpose' => ['nullable', 'string', 'max:1000'],
-            'objectives' => [$activeOnly, 'array', 'min:1', 'max:6'],
+            'objectives' => [...$activeOnly, 'max:6'],
             'objectives.*' => ['string', Rule::in(array_keys(Campaign::OBJECTIVES))],
             'target_audience' => ['nullable', 'string', 'max:500'],
-            'event_categories' => [$activeOnly, 'array', 'min:1', 'max:'.count($taxonomyKeys)],
+            'event_categories' => [...$activeOnly, 'max:'.count($taxonomyKeys)],
             'event_categories.*' => ['string', Rule::in($taxonomyKeys)],
             'budgetMin' => [$presence, 'integer', 'min:0'],
             'budgetMax' => [$presence, 'integer', 'min:0', 'gte:budgetMin'],

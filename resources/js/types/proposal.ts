@@ -106,6 +106,7 @@ export type ProposalRow = {
     /** Event sudah lewat → tidak bisa kirim ke sponsor baru. */
     eventEnded: boolean;
     canSendMore: boolean;
+    canEdit: boolean;
     /** Masih ada kolaborasi berjalan yang bisa dibuatkan laporan. */
     canSubmitReport: boolean;
     canDelete: boolean;
@@ -175,11 +176,16 @@ export type ProposalDetail = {
     /** Nomor urut proposal milik user ini (1, 2, 3, ...), bukan id database. */
     nomor: string;
     title: string;
+    tema?: string | null;
+    idKategori: number;
     status: ProposalStatusKey;
     statusLabel: string;
     kategori: string | null;
     description: string;
     needType: string;
+    startDate: string | null;
+    endDate: string | null;
+    benefitsText: string;
     event: {
         name: string;
         kategori: string | null;
@@ -226,6 +232,7 @@ export type ProposalDetail = {
         canFollowUp: boolean;
         followUpBlockedReason?: string | null;
         canSendMore: boolean;
+        canEdit: boolean;
         /** Masih ada kolaborasi berjalan yang bisa dibuatkan laporan. */
         canSubmitReport: boolean;
         canDelete: boolean;

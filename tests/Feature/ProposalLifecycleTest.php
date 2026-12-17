@@ -10,6 +10,7 @@ use App\Models\ProposalViewLog;
 use App\Models\TrackingPipeline;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use Inertia\Testing\AssertableInertia as Assert;
 use Tests\TestCase;
@@ -468,6 +469,156 @@ class ProposalLifecycleTest extends TestCase
             ->assertSessionHasErrors();
 
         $this->assertSame(0, TrackingPipeline::count());
+    }
+
+    public function test_owner_can_edit_draft_proposal_and_events_and_non_draft_or_other_user_is_rejected(): void
+    {
+        Storage::fake('local');
+        $owner = User::factory()->create();
+        $intruder = User::factory()->create();
+
+        $draft = $this->proposal($owner, [
+            'status' => 'draft',
+            'file_path' => 'proposals/awal.pdf',
+        ]);
+        $existingEvent = ProposalEvent::create([
+            'proposal_id' => $draft->idProposal,
+            'title' => 'Pembukaan Lama',
+            'type' => 'opening',
+            'sort_order' => 1,
+        ]);
+
+        $newPdf = UploadedFile::fake()->createWithContent(
+            'revisi.pdf',
+            "%PDF-1.4\n1 0 obj<<>>endobj\n%%EOF",
+        );
+
+        $this->actingAs($owner)
+            ->patch(route('proposals.update', $draft), [
+                'title' => 'Proposal Draft Diperbarui',
+                'tema' => 'Kolaborasi Berdampak',
+                'idKategori' => $this->kategori->idKategori,
+                'needType' => 'Dana & produk',
+                'budgetMin' => 15000000,
+                'budgetMax' => 60000000,
+                'start_date' => now()->addWeeks(3)->toDateString(),
+                'end_date' => now()->addWeeks(4)->toDateString(),
+                'location' => 'Surabaya',
+                'target_audience' => 'Mahasiswa dan komunitas kreatif.',
+                'desctiption' => 'Deskripsi proposal yang sudah diperbarui.',
+                'benefits' => 'Logo panggung, booth utama',
+                'events_present' => '1',
+                'events' => [
+                    [
+                        'id' => $existingEvent->id,
+                        'title' => 'Opening Baru',
+                        'type' => 'opening',
+                        'budget_needed' => 20000000,
+                    ],
+                    [
+                        'title' => 'Workshop Utama',
+                        'type' => 'workshop',
+                        'budget_needed' => 15000000,
+                    ],
+                ],
+                'file' => $newPdf,
+            ])
+            ->assertRedirect();
+
+        $draft->refresh();
+        $this->assertSame('draft', $draft->status);
+        $this->assertSame('Proposal Draft Diperbarui', $draft->title);
+        $this->assertSame('Kolaborasi Berdampak', $draft->tema);
+        $this->assertSame('Surabaya', $draft->location);
+        $this->assertSame('Dana & produk', $draft->needType);
+        $this->assertNotSame('proposals/awal.pdf', $draft->file_path);
+        Storage::disk('local')->assertExists($draft->file_path);
+        $this->assertSame(2, $draft->events()->count());
+        $this->assertDatabaseHas('proposal_events', [
+            'id' => $existingEvent->id,
+            'proposal_id' => $draft->idProposal,
+            'title' => 'Opening Baru',
+        ]);
+        $this->assertDatabaseHas('proposal_events', [
+            'proposal_id' => $draft->idProposal,
+            'title' => 'Workshop Utama',
+        ]);
+
+        // Orang lain tidak boleh mengedit draft.
+        $this->actingAs($intruder)
+            ->patch(route('proposals.update', $draft), [
+                'title' => 'Dibajak',
+                'idKategori' => $this->kategori->idKategori,
+                'needType' => 'Dana',
+                'budgetMin' => 1000000,
+                'budgetMax' => 2000000,
+                'location' => 'Jakarta',
+                'target_audience' => 'Umum',
+                'desctiption' => 'Deskripsi',
+            ])
+            ->assertForbidden();
+
+        // Proposal yang sudah terbit tidak boleh diedit isinya lewat update draft.
+        $published = $this->proposal($owner, ['status' => 'published']);
+        $this->actingAs($owner)
+            ->patch(route('proposals.update', $published), [
+                'title' => 'Ubah Terbit',
+                'idKategori' => $this->kategori->idKategori,
+                'needType' => 'Dana',
+                'budgetMin' => 1000000,
+                'budgetMax' => 2000000,
+                'location' => 'Jakarta',
+                'target_audience' => 'Umum',
+                'desctiption' => 'Deskripsi',
+            ])
+            ->assertRedirect();
+        $this->assertSame('Proposal Uji', $published->fresh()->title);
+
+        $this->actingAs($owner)
+            ->patchJson(route('proposals.update', $published), [
+                'title' => 'Ubah Terbit',
+                'idKategori' => $this->kategori->idKategori,
+                'needType' => 'Dana',
+                'budgetMin' => 1000000,
+                'budgetMax' => 2000000,
+                'location' => 'Jakarta',
+                'target_audience' => 'Umum',
+                'desctiption' => 'Deskripsi',
+            ])
+            ->assertUnprocessable();
+        $this->assertSame('Proposal Uji', $published->fresh()->title);
+    }
+
+    public function test_sponsor_show_includes_event_report_preview_and_download_links(): void
+    {
+        Storage::fake('local');
+        $eo = User::factory()->create();
+        $company = User::factory()->company()->create();
+        $proposal = $this->proposal($eo, ['status' => 'published']);
+        $tracking = $this->tracking($proposal, $company, 'done');
+
+        Storage::disk('local')->put('event-reports/laporan.pdf', '%PDF-1.4 laporan');
+        \App\Models\EventReport::create([
+            'idTracking' => $tracking->idTracking,
+            'decription' => 'Acara berlangsung sukses dihadiri 800 peserta.',
+            'goal_achieved' => true,
+            'file_path' => 'event-reports/laporan.pdf',
+            'submittedAt' => now(),
+        ]);
+
+        $this->actingAs($company)
+            ->get(route('sponsor.proposals.show', $tracking))
+            ->assertOk()
+            ->assertInertia(fn (Assert $page) => $page
+                ->component('sponsor/proposals/Show')
+                ->where('eventReport.description', 'Acara berlangsung sukses dihadiri 800 peserta.')
+                ->where('eventReport.goalAchieved', true)
+                ->where('eventReport.available', true)
+                ->where('eventReport.downloadUrl', route('collaborations.report.download', $tracking))
+                ->where('eventReport.previewUrl', route('collaborations.report.download', [
+                    'tracking' => $tracking,
+                    'preview' => 1,
+                ])));
     }
 
     /**

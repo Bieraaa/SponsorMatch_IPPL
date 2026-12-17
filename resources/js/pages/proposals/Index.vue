@@ -52,8 +52,61 @@ const props = defineProps<{
 
 const resetLabel = computed(() => formatTokenReset(props.usage.resets_at));
 
-/** Dialog tambah proposal. */
+/** Dialog tambah / edit draft proposal. */
 const createOpen = ref(false);
+const editingProposal = ref<ProposalDetail | null>(null);
+const pendingEditId = ref<number | null>(null);
+
+function openCreateDialog(): void {
+    editingProposal.value = null;
+    createOpen.value = true;
+}
+
+function openEditFromDetail(detail: ProposalDetail): void {
+    if (!detail.actions.canEdit) {
+        return;
+    }
+
+    detailOpen.value = false;
+    editingProposal.value = detail;
+    createOpen.value = true;
+}
+
+function editFromTable(id: number): void {
+    if (
+        props.selectedProposal?.id === id &&
+        props.selectedProposal.actions.canEdit
+    ) {
+        editingProposal.value = props.selectedProposal;
+        createOpen.value = true;
+        return;
+    }
+
+    pendingEditId.value = id;
+
+    router.get(
+        proposalsIndex().url,
+        { ...query.value, selected: id },
+        {
+            preserveState: true,
+            preserveScroll: true,
+            replace: true,
+            only: ['selectedProposal'],
+            onSuccess: () => {
+                if (
+                    props.selectedProposal?.id === id &&
+                    props.selectedProposal.actions.canEdit
+                ) {
+                    editingProposal.value = props.selectedProposal;
+                    createOpen.value = true;
+                }
+            },
+            onFinish: () => {
+                pendingEditId.value = null;
+            },
+        },
+    );
+}
 
 onMounted(() => {
     if (new URLSearchParams(window.location.search).has('buat')) {
@@ -118,6 +171,10 @@ let lastTriggerElement: HTMLElement | null = null;
 watch(
     () => props.selectedProposal,
     (value) => {
+        if (pendingEditId.value !== null) {
+            return;
+        }
+
         if (value !== null) {
             detailOpen.value = true;
             lastSelectedId.value = value.id;
@@ -318,7 +375,8 @@ function changeChartProposal(proposalId: number | null): void {
                 "
                 :loading="loading"
                 @select="select"
-                @create="createOpen = true"
+                @create="openCreateDialog"
+                @edit="editFromTable"
             />
         </div>
 
@@ -328,10 +386,12 @@ function changeChartProposal(proposalId: number | null): void {
             :loading="detailLoading"
             @close="closeDetail"
             @close-auto-focus="restoreDetailFocus"
+            @edit="openEditFromDetail"
         />
 
         <ProposalCreateDialog
             v-model:open="createOpen"
+            :proposal="editingProposal"
             :kategori="kategori"
             :pdf-max-kb="pdfConfig.max_kb"
             :usage="usage"

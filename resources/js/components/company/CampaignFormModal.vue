@@ -503,6 +503,9 @@ function submit(): void {
             const payload: Record<string, unknown> = {
                 ...data,
                 _method: 'patch',
+                objectives_present: '1',
+                event_categories_present: '1',
+                regions_present: '1',
             };
 
             if (!(data.banner instanceof File)) {
